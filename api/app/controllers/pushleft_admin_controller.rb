@@ -269,6 +269,7 @@ class PushleftAdminController < ActionController::API
         { name: "company", type: "string", list: true },
         { name: "industry", type: "string", read: ->(s) { s.industry_label } },
         { name: "industry_note", type: "text" },
+        { name: "platforms", type: "string", label: "Devices", read: ->(s) { s.platform_labels.join(", ").presence } },
         { name: "status", type: "enum", is: "status", list: true, filter: true,
           options: [ { value: WaitlistSignup::STATUS_PENDING, label: "Pending", tone: "warn" },
                      { value: WaitlistSignup::STATUS_INVITED, label: "Invited" },

@@ -59,7 +59,7 @@ module Api
 
       def waitlist_params
         permitted = params.permit(
-          :name, :company, :email, :industry, :industry_note,
+          :name, :company, :email, :industry, :industry_note, platforms: [],
           email_services: [:gmail_count, :office365_count, { others: [] }],
           social_accounts: [:whatsapp_count, :meta_count, :messenger_count, { others: [] }]
         )
@@ -70,6 +70,7 @@ module Api
           email: permitted[:email],
           industry: permitted[:industry],
           industry_note: permitted[:industry_note].to_s.strip.first(2000).presence,
+          platforms: Array(permitted[:platforms]).map(&:to_s) & WaitlistSignup::PLATFORM_LABELS.keys,
           email_services: clean_email_services(permitted[:email_services]),
           social_accounts: clean_social_accounts(permitted[:social_accounts])
         }

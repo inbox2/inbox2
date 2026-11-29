@@ -602,6 +602,7 @@ class WaitlistDetailScreen(SaasScreen):
             f"[b]{s.get('name','')}[/b]   <{s.get('email','')}>   {status}\n"
             f"company {s.get('company') or '—'}   industry {s.get('industry_label') or s.get('industry') or '—'}\n"
             f"what they're after: {note}\n"
+            f"devices: {', '.join(s.get('platform_labels') or []) or '—'}\n"
             f"email services: {self._services(s.get('email_services') or {})}\n"
             f"social accounts: {self._socials(s.get('social_accounts') or {})}\n"
             + (f"invited {_fmt_when(s.get('invited_at'))}\n" if s.get("invited_at") else "")

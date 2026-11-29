@@ -18,6 +18,17 @@ const INDUSTRIES = [
   { value: 'other', label: 'Other' },
 ];
 
+// Keys match WaitlistSignup::PLATFORM_LABELS.
+const PLATFORMS = [
+  { value: 'macos', label: 'macOS' },
+  { value: 'windows', label: 'Windows' },
+  { value: 'iphone', label: 'iPhone' },
+  { value: 'ipad', label: 'iPad' },
+  { value: 'android', label: 'Android' },
+  { value: 'visionos', label: 'visionOS' },
+  { value: 'other', label: 'Other' },
+];
+
 // Brand icons shipped in ui/web/public/channels (same set the desktop app uses).
 const EMAIL_PROVIDERS = [
   { key: 'gmail', label: 'Gmail / Google Workspace', icon: '/channels/gmail.svg' },
@@ -58,6 +69,7 @@ export default function WaitlistPage() {
   const [email, setEmail] = useState('');
   const [industry, setIndustry] = useState('');
   const [note, setNote] = useState('');
+  const [platforms, setPlatforms] = useState([]);
 
   const [emailCounts, setEmailCounts] = useState({ gmail: 0, office365: 0 });
   const [otherServices, setOtherServices] = useState([]);
@@ -145,6 +157,7 @@ export default function WaitlistPage() {
         email,
         industry,
         industry_note: note,
+        platforms,
         email_services: {
           gmail_count: emailCounts.gmail,
           office365_count: emailCounts.office365,
@@ -190,7 +203,7 @@ export default function WaitlistPage() {
             <p className={styles.subtitle}>
               {step === 1
                 ? "inbox2 is invite-only while we roll out. Tell us a little about you."
-                : 'Which channels does your team run on? Tick what you use.'}
+                : 'Which devices and channels does your team use? Tick each one.'}
             </p>
             {error && <div className={styles.error} role="alert">{error}</div>}
 
@@ -207,6 +220,21 @@ export default function WaitlistPage() {
                 </>
               ) : (
                 <>
+                  <fieldset className={styles.section}>
+                    <legend className={styles.sectionTitle}>Which devices will you use inbox2 on?</legend>
+                    <div className={styles.platformGrid}>
+                      {PLATFORMS.map((pl) => (
+                        <label key={pl.value} className={styles.providerMain}>
+                          <MgmtCheckbox
+                            checked={platforms.includes(pl.value)}
+                            onChange={(e) => setPlatforms((list) => (e.target.checked ? [...list, pl.value] : list.filter((v) => v !== pl.value)))}
+                          />
+                          <span className={styles.providerLabel}>{pl.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+
                   <fieldset className={styles.section}>
                     <legend className={styles.sectionTitle}>Which email services do you use?</legend>
                     <div className={styles.countHeader}><span>How many?</span></div>

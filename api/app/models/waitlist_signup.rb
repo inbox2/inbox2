@@ -26,6 +26,17 @@ class WaitlistSignup < ApplicationRecord
     "other" => "Other"
   }.freeze
 
+  # "Which devices will you use inbox2 on?" (WaitlistPage PLATFORMS) → label.
+  PLATFORM_LABELS = {
+    "macos" => "macOS",
+    "windows" => "Windows",
+    "iphone" => "iPhone",
+    "ipad" => "iPad",
+    "android" => "Android",
+    "visionos" => "visionOS",
+    "other" => "Other"
+  }.freeze
+
   belongs_to :user, optional: true
 
   normalizes :email, with: ->(e) { e.to_s.strip.downcase }
@@ -59,6 +70,10 @@ class WaitlistSignup < ApplicationRecord
 
   def industry_label
     INDUSTRY_LABELS.fetch(industry, industry.presence)
+  end
+
+  def platform_labels
+    Array(platforms).map { |p| PLATFORM_LABELS.fetch(p, p) }
   end
 
   def mark_registered!(user)

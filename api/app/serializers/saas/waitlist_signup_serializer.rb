@@ -3,7 +3,7 @@ module Saas
   # plus lifecycle state. Exposes only public ids (E5); never the raw invite token.
   class WaitlistSignupSerializer < ::ApplicationSerializer
     attributes :name, :company, :email, :industry, :industry_label, :industry_note,
-      :status, :invited_at, :registered_at, :created_at
+      :platforms, :platform_labels, :status, :invited_at, :registered_at, :created_at
 
     attribute :email_services do |s|
       s.email_services || {}

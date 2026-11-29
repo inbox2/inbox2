@@ -38,6 +38,15 @@ RSpec.describe "Api::V1::Waitlist", type: :request do
       expect(html).to include("Developer / Engineering", "one inbox for sales@", "Gmail × 2")
     end
 
+    it "stores the known platforms only and the admin email lists them" do
+      post "/api/v1/waitlist", params: valid_params.merge(platforms: %w[macos iphone bogus])
+      s = WaitlistSignup.last
+      expect(s.platforms).to eq(%w[macos iphone])
+
+      html = WaitlistMailerService.send(:render, "admin_notification", signup: s)
+      expect(html).to include("macOS · iPhone")
+    end
+
     it "does not leak existence: duplicate email returns the same 202 and creates nothing new" do
       create(:waitlist_signup, email: "dana@example.com")
       expect {

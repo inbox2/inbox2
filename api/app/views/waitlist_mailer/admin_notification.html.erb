@@ -68,6 +68,9 @@
                   <tr><td style="<%= value %>"><%= signup.industry_note %></td></tr>
                 <% end %>
 
+                <tr><td style="<%= label %>">Devices</td></tr>
+                <tr><td style="<%= value %>"><%= signup.platform_labels.any? ? signup.platform_labels.join(" · ") : "—" %></td></tr>
+
                 <tr><td style="<%= label %>">Email services</td></tr>
                 <tr><td style="<%= value %>"><%= email_rows.any? ? email_rows.join(" · ") : "—" %></td></tr>
 

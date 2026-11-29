@@ -2083,6 +2083,7 @@ class CreateInitialSchema < ActiveRecord::Migration[8.1]
       t.string "key", null: false
       t.string "name", null: false
       t.datetime "registered_at"
+      t.string "platforms", default: [], null: false, array: true
       t.jsonb "social_accounts", default: {}, null: false
       t.string "status", default: "pending", null: false
       t.datetime "updated_at", null: false
