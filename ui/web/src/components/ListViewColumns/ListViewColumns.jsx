@@ -7,6 +7,7 @@ import ChannelEmptyState from '../ChannelEmptyState/ChannelEmptyState';
 import Button from '../Button/Button';
 import { accountIconSrc, channelShortLabel } from '../../lib/providerTypes';
 import { filterUnread } from '../../lib/unreadFilter';
+import { markOpenedByClick, clearOpenedByClick } from '../../hooks/useMarkRead';
 import styles from './ListViewColumns.module.css';
 
 export default function ListViewColumns({
@@ -159,6 +160,7 @@ export default function ListViewColumns({
       if (nextPos && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
         columnRowRef.current[nextPos.col] = nextPos.row;
       }
+      clearOpenedByClick(); // keyboard selection: the dwell applies
       onSelect?.(next);
     }
   }, [columns, selectedId, findPosition, onSelect, onOpen]);
@@ -260,6 +262,8 @@ export default function ListViewColumns({
                       conv={conv}
                       onClick={(c, e) => {
                         if (onRowClick?.(c, e, visible, idx)) return;
+                        // Pointer clicks only: MiniCard also calls this for Space.
+                        if (e?.type === 'click') markOpenedByClick(c.id);
                         onSelect?.(c);
                       }}
                       onOpen={onOpen}

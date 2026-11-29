@@ -34,9 +34,9 @@ function EmailCard({ conversation, onClick, onContextMenu, onHover, onHoverEnd, 
     listeners?.onPointerDown?.(e);
   }, [listeners]);
 
-  const handleClick = useCallback(() => {
+  const handleClick = useCallback((e) => {
     if (didDragRef.current) return;
-    onClick?.(conversation);
+    onClick?.(conversation, e);
   }, [onClick, conversation]);
 
   // When dnd-kit signals dragging, mark it

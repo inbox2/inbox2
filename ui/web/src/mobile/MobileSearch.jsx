@@ -6,7 +6,7 @@ import useAuth from '../hooks/useAuth';
 import useDebounce from '../hooks/useDebounce';
 import useSelectedConversationDetail from '../hooks/useSelectedConversationDetail';
 import useConversationActions from '../hooks/useConversationActions';
-import useMarkRead from '../hooks/useMarkRead';
+import useMarkRead, { markOpenedByClick } from '../hooks/useMarkRead';
 import api from '../lib/localFirstApi';
 import log from '../lib/log';
 import { parse, isBare, toApiParams } from '../lib/searchQuery';
@@ -102,6 +102,7 @@ export default function MobileSearch() {
   const open = useCallback((conv) => {
     const next = new URLSearchParams(searchParams);
     next.set('c', conv.id);
+    markOpenedByClick(conv.id); // a tap is a click: read at once
     if (tablet) { setSearchParams(next, { replace: true }); return; }
     pushedThread.current = true;
     setSearchParams(next);

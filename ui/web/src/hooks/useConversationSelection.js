@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
+import { markOpenedByClick } from './useMarkRead';
 import useNavigationStore from '../stores/navigationStore';
 
 // Multi-select (cmd/ctrl-toggle, shift-range) + right-click context-menu state
@@ -47,6 +48,8 @@ export default function useConversationSelection({ orderedConversations, selecte
       return; // Don't navigate on cmd/ctrl-click
     }
     clearSelection();
+    // Pointer clicks only: keyboard opens and programmatic selects keep the dwell.
+    if (e?.type === 'click') markOpenedByClick(conv.id);
     navigateToConv(conv);
     lastClickedIndexRef.current = index;
   }, [orderedConversations, clearSelection, navigateToConv]);

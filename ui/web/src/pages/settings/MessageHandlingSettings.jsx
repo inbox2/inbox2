@@ -44,6 +44,9 @@ export default function MessageHandlingSettings() {
             value={delaySeconds}
             onChange={(e) => setDelaySeconds(e.target.value)}
           />
+          <p className={styles.settingsHint}>
+            The wait applies when you move through messages with the keyboard. A message you click is marked read at once.
+          </p>
         </div>
       )}
     </>

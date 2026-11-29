@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import useNavigationStore from '../stores/navigationStore';
 import { CONV_STATUS } from '../lib/conversationStatus';
+import { clearOpenedByClick } from './useMarkRead';
 import { CONV_ACTION } from '../lib/conversationActions';
 
 export default function useInboxKeyboardNav({
@@ -44,6 +45,7 @@ export default function useInboxKeyboardNav({
 
     focusedIndexRef.current = nextIndex;
     const conv = list[nextIndex];
+    clearOpenedByClick(); // keyboard selection: the dwell applies
 
     if (shiftHeld) {
       setSelectedIds(prev => {

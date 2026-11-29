@@ -8,7 +8,7 @@ import useInboxConversations from '../hooks/useInboxConversations';
 import useViewsAndTags from '../hooks/useViewsAndTags';
 import useFolderViews from '../hooks/useFolderViews';
 import useConversationActions from '../hooks/useConversationActions';
-import useMarkRead from '../hooks/useMarkRead';
+import useMarkRead, { markOpenedByClick } from '../hooks/useMarkRead';
 import { resolveWorkspace } from '../lib/workspace';
 import { CONV_ACTION, disabledFolderActions, viewFolderRole } from '../lib/conversationActions';
 import { FOLDER_ROLE } from '../lib/folderRoles';
@@ -121,6 +121,7 @@ function MobileMailScreen() {
   const pushedThread = useRef(false);
   const openConversation = useCallback((conv) => {
     setWasUnread(!conv.read);
+    markOpenedByClick(conv.id); // a tap is a click: read at once
     if (tablet) {
       useNavigationStore.getState().navigateTo({ conversationId: conv.id }, { replace: true, replaceStack: true });
       return;

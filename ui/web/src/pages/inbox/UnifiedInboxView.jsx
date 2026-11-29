@@ -12,7 +12,7 @@ import useUndoStore from '../../stores/undoStore';
 import useInboxDragDrop from '../../hooks/useInboxDragDrop';
 import useHoverPreview from '../../hooks/useHoverPreview';
 import useColumnSelection from '../../hooks/useColumnSelection';
-import useMarkRead from '../../hooks/useMarkRead';
+import useMarkRead, { markOpenedByClick } from '../../hooks/useMarkRead';
 import usePendingCompose from '../../hooks/usePendingCompose';
 import { UNIFIED_VIEW_MODE, UNIFIED_UNREAD_ONLY, UNIFIED_COLUMN_FOLDERS, PREVIEW_PANE_MODE } from '../../lib/storageKeys';
 import { unifiedColumnAccounts } from '../../lib/addressFolders';
@@ -509,6 +509,13 @@ export default function UnifiedInboxView() {
     }
   }, [allAccounts]);
 
+  // Grid and matrix cards: a pointer click is read at once in the inbox. A
+  // matrix MiniCard also calls this for Space (no event): that keeps the dwell.
+  const handleCardPointerClick = useCallback((conv, e) => {
+    if (e?.type === 'click') markOpenedByClick(conv.id);
+    handleCardClick(conv);
+  }, [handleCardClick]);
+
   // Hover quick-actions on a row (mark read/unread, archive, delete). The verb
   // is computed in the row from CONV_ACTION; we just route it to the channel.
   const handleQuickAction = useCallback((conv, action) => {
@@ -750,7 +757,7 @@ export default function UnifiedInboxView() {
                     <EmailCard
                       key={conv.id}
                       conversation={conv}
-                      onClick={handleCardClick}
+                      onClick={handleCardPointerClick}
                       onContextMenu={handleRowContextMenu}
                       onHover={handleCardHover}
                       onHoverEnd={handleCardHoverEnd}
@@ -764,7 +771,7 @@ export default function UnifiedInboxView() {
               <div className={styles.matrixWrap}>
                 <EisenhowerMatrix
                   conversations={allConversations}
-                  onCardClick={handleCardClick}
+                  onCardClick={handleCardPointerClick}
                   onContextMenu={handleRowContextMenu}
                   onHover={handleCardHover}
                   onHoverEnd={handleCardHoverEnd}
