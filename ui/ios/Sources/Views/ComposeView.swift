@@ -1,4 +1,5 @@
 import SwiftUI
+import ImageIO
 import PhotosUI
 import UniformTypeIdentifiers
 
@@ -63,6 +64,7 @@ struct ComposeView: View {
     @AppStorage("compose.lastFromKey") private var lastFromKey = ""
 
     @State private var fromAccountKey: String?
+    @State private var domainLogos: [String: UIImage] = [:]
     @State private var conversationId: String?
     @State private var fromEmailOverride: String?
     @State private var replyToMessageKey: String?
@@ -144,6 +146,9 @@ struct ComposeView: View {
         /// Provider slug for the channel logo ("gmail", "microsoft", …); empty
         /// for a domain identity, which wears the inbox2 mark.
         var provider: String = ""
+        /// A domain identity's logo: the domain's icon, else the org icon on its
+        /// primary domain (the inbox strip's precedence).
+        var iconURL: String? = nil
         var isDomain: Bool { AccountKey.isDomain(id) }
     }
 
@@ -154,14 +159,20 @@ struct ComposeView: View {
         var domain: [FromIdentity] = []
         if cloud.isSignedIn, let u = cloud.user {
             for org in cloud.orgs {
+                func icon(_ email: String) -> String? {
+                    let host = email.split(separator: "@").last.map { $0.lowercased() } ?? ""
+                    let dom = org.domains?.first { $0.name.lowercased() == host }
+                    return dom?.iconUrl ?? (host == org.domain?.lowercased() ? org.iconUrl : nil)
+                }
                 // The server's send-as list (all share the org key); older
                 // payloads lack it → username@ the org's domain.
                 if let list = org.fromAddresses {
-                    for email in list { domain.append(FromIdentity(id: org.id, email: email, label: org.name)) }
+                    for email in list { domain.append(FromIdentity(id: org.id, email: email, label: org.name, iconURL: icon(email))) }
                     continue
                 }
                 guard let orgDomain = org.domain, !orgDomain.isEmpty else { continue }
-                domain.append(FromIdentity(id: org.id, email: "\(u.username)@\(orgDomain)", label: org.name))
+                let email = "\(u.username)@\(orgDomain)"
+                domain.append(FromIdentity(id: org.id, email: email, label: org.name, iconURL: icon(email)))
             }
         }
         return offline + domain
@@ -328,12 +339,16 @@ struct ComposeView: View {
     }
 
     private var selectedIdentity: FromIdentity? {
-        identities.first(where: { $0.id == resolvedFromKey })
+        // An org's addresses share its key: match the exact address first.
+        identities.first(where: { $0.id == resolvedFromKey && $0.email == fromEmail })
+            ?? identities.first(where: { $0.id == resolvedFromKey })
     }
 
     /// The channel's mark: its brand logo, or the inbox2 tile for a domain address.
     @ViewBuilder private func identityAvatar(_ ident: FromIdentity, size: CGFloat) -> some View {
-        if ident.isDomain {
+        if ident.isDomain, let url = ident.iconURL {
+            ChannelAvatar(logoAsset: "ch-unified", avatarURL: url, size: size)
+        } else if ident.isDomain {
             InboxLogoTile(size: size)
         } else {
             ChannelAvatar(logoAsset: ChannelAvatar.brandLogo(for: ident.provider),
@@ -345,7 +360,9 @@ struct ComposeView: View {
     /// Menu rows render their icon through the system's own sizing, which ignores
     /// a sized view — an Image is the only thing UIKit will draw there.
     @ViewBuilder private func identityLogo(_ ident: FromIdentity) -> some View {
-        if let ui = BundledImage.named(ident.isDomain ? "ch-unified" : ChannelAvatar.brandLogo(for: ident.provider)) {
+        if let url = ident.iconURL, let ui = domainLogos[url] {
+            Image(uiImage: ui).renderingMode(.original)
+        } else if let ui = BundledImage.named(ident.isDomain ? "ch-unified" : ChannelAvatar.brandLogo(for: ident.provider)) {
             Image(uiImage: ui).renderingMode(.original)
         } else {
             Image(systemName: "person.crop.circle")
@@ -369,7 +386,7 @@ struct ComposeView: View {
                         // the list reads as channels rather than a wall of
                         // addresses (same as the desktop From picker).
                         Label {
-                            Text(ident.isDomain ? "\(ident.email)  ·  \(ident.label)" : ident.email)
+                            Text(ident.email)
                         } icon: {
                             identityLogo(ident)
                         }
@@ -387,6 +404,34 @@ struct ComposeView: View {
         }
         .padding(.vertical, Space.s2)
         .composeRow(p)
+        .task(id: Set(identities.compactMap(\.iconURL))) { await loadDomainLogos() }
+    }
+
+    /// Domain logos for the From menu, drawn as small circles (a menu row only
+    /// draws a ready UIImage, not an AsyncImage).
+    private func loadDomainLogos() async {
+        for raw in Set(identities.compactMap(\.iconURL)) where domainLogos[raw] == nil {
+            guard let url = URL(string: raw),
+                  let (data, _) = try? await URLSession.shared.data(from: url),
+                  // Downsample while decoding: an uploaded icon can be thousands of pixels.
+                  let src = CGImageSourceCreateWithData(data as CFData, nil),
+                  let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceCreateThumbnailWithTransform: true,
+                      kCGImageSourceThumbnailMaxPixelSize: 128,
+                  ] as CFDictionary) else { continue }
+            let img = UIImage(cgImage: cg)
+            let side: CGFloat = 28
+            let fmt = UIGraphicsImageRendererFormat.default()
+            let circle = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: fmt).image { _ in
+                UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: side, height: side)).addClip()
+                // Fill the circle, cropping a non-square icon's margin (as the strip does).
+                let scale = max(side / img.size.width, side / img.size.height) * 1.1
+                let w = img.size.width * scale, h = img.size.height * scale
+                img.draw(in: CGRect(x: (side - w) / 2, y: (side - h) / 2, width: w, height: h))
+            }
+            domainLogos[raw] = circle
+        }
     }
 
     /// Send: accent glyph, or a lavender dome keycap under Groovebox.
