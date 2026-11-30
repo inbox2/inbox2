@@ -90,6 +90,36 @@ const diskServiceWorker = {
   },
 };
 
+const apiProxy = {
+  '/api': {
+    target: apiOrigin,
+    changeOrigin: true,
+    agent: proxyAgent, // IPv4-only — see proxyAgent above
+    // The API session is an HttpOnly cookie. When proxying to a remote origin
+    // (prod default) the Set-Cookie carries Domain=api.inbox2.com, which the
+    // browser rejects on localhost — so the session is lost on every reload
+    // and /console bounces to /login. Strip the Domain so the cookie binds to
+    // localhost, and drop Secure so it survives http://localhost in all browsers.
+    cookieDomainRewrite: '',
+    configure: (proxy) => {
+      proxy.on('proxyRes', (proxyRes) => {
+        const sc = proxyRes.headers['set-cookie'];
+        if (sc) {
+          proxyRes.headers['set-cookie'] = sc.map((c) =>
+            c.replace(/;\s*Secure/gi, '').replace(/;\s*SameSite=None/gi, '; SameSite=Lax'),
+          );
+        }
+      });
+    },
+  },
+  '/cable': {
+    target: apiOrigin.replace(/^http/, 'ws'),
+    ws: true,
+    changeOrigin: true,
+    agent: proxyAgent,
+  },
+};
+
 export default defineConfig({
   customLogger: logger,
   plugins: [react(), diskEngineIsolation, diskServiceWorker],
@@ -108,36 +138,10 @@ export default defineConfig({
     fs: {
       allow: [path.resolve(dirname, '..', '..')],
     },
-    proxy: {
-      '/api': {
-        target: apiOrigin,
-        changeOrigin: true,
-        agent: proxyAgent, // IPv4-only — see proxyAgent above
-        // The API session is an HttpOnly cookie. When proxying to a remote origin
-        // (prod default) the Set-Cookie carries Domain=api.inbox2.com, which the
-        // browser rejects on localhost — so the session is lost on every reload
-        // and /console bounces to /login. Strip the Domain so the cookie binds to
-        // localhost, and drop Secure so it survives http://localhost in all browsers.
-        cookieDomainRewrite: '',
-        configure: (proxy) => {
-          proxy.on('proxyRes', (proxyRes) => {
-            const sc = proxyRes.headers['set-cookie'];
-            if (sc) {
-              proxyRes.headers['set-cookie'] = sc.map((c) =>
-                c.replace(/;\s*Secure/gi, '').replace(/;\s*SameSite=None/gi, '; SameSite=Lax'),
-              );
-            }
-          });
-        },
-      },
-      '/cable': {
-        target: apiOrigin.replace(/^http/, 'ws'),
-        ws: true,
-        changeOrigin: true,
-        agent: proxyAgent,
-      },
-    },
+    proxy: apiProxy,
   },
+  // The Disk e2e serves a built bundle (e2e/disk/playwright.config.js); it talks to its own Rails the same way.
+  preview: { proxy: apiProxy },
   build: {
     // Two pages: the app, and the isolated Disk exact-view engine host.
     rolldownOptions: {

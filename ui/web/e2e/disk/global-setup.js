@@ -5,7 +5,7 @@ import { BASE, RAILS, SEED, STATE } from './env.js'
 
 /* Writes one Playwright storage state per seeded person (the seed minted their
  * sessions; the dev web build reads its bearer from localStorage), then warms
- * Vite so the first spec does not pay the cold compile inside its timeout. */
+ * the lazy chunks so the first spec does not pay for them inside its timeout. */
 export default async function globalSetup() {
   if (!fs.existsSync(SEED)) throw new Error('No seed: run `yarn e2e:disk` (prepare.mjs seeds), not playwright on its own.')
   const seed = JSON.parse(fs.readFileSync(SEED, 'utf8'))
@@ -33,7 +33,7 @@ export default async function globalSetup() {
       await page.goto(`${BASE}/disk/c`, { timeout: 180_000 })
       await page.getByRole('heading', { name: 'My disk' }).waitFor({ timeout: 180_000 })
       const status = await page.evaluate(async (pw) => {
-        const m = await import('/src/lib/e2eeStore.js')
+        const m = await (window.__e2eModules?.['/src/lib/e2eeStore.js']?.() ?? import('/src/lib/e2eeStore.js'))
         if ((await m.refreshIdentity()) === 'none') await m.setupIdentity(pw)
         return m.refreshIdentity()
       }, seed.password)

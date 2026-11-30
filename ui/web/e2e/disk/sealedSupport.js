@@ -63,8 +63,10 @@ export async function addHolder(page, shareName, person, role = 'edit') {
 export const ORG_ID = () => seed.orgs[SEAL].id
 
 // The app's own instance of a module: after a hot reload Vite serves it as /src/x.js?t=...,
-// and a plain import('/src/x.js') would get a second, empty copy. Runs in the page.
+// and a plain import('/src/x.js') would get a second, empty copy. The built bundle
+// (the default) has no /src URLs: main.jsx maps those paths. Runs in the page.
 const APP_IMPORT = `window.__appImport = (p) => {
+  if (window.__e2eModules?.[p]) return window.__e2eModules[p]()
   const hit = performance.getEntriesByType('resource').map((e) => e.name).filter((n) => new URL(n).pathname === p).at(-1)
   return import(hit || p)
 }`

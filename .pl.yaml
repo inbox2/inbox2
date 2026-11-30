@@ -84,7 +84,7 @@ schedules:
       # ponytail: each rerun sets the container up again (about a minute from the cache).
       rerun: scripts/ci/tests.sh rerun {file} {classname} {name}
       attempts: 2
-      artifacts: [api/log/test.log, ui/web/e2e/disk/.state/results/**]
+      artifacts: [api/log/test.log, reports/dmesg.txt, ui/web/e2e/disk/.state/results/**]
 roles:
   release:
     kind: release

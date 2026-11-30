@@ -2,6 +2,16 @@ if (import.meta.env.DEV) {
   import("react-grab");
 }
 
+// The Disk e2e build only (VITE_E2E): the specs reach the app's own module
+// instances by source path, which a bundle has no URL for.
+if (import.meta.env.VITE_E2E) {
+  window.__e2eModules = {
+    '/src/lib/e2eeStore.js': () => import('./lib/e2eeStore.js'),
+    '/src/lib/disk/sealed.js': () => import('./lib/disk/sealed.js'),
+    '/src/stores/sealedStore.js': () => import('./stores/sealedStore.js'),
+  };
+}
+
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';

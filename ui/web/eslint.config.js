@@ -18,7 +18,7 @@ const CHECKBOX_RULE = {
   message: 'Raw checkboxes are off the catalog: use MgmtCheckbox (components/management) or Checkbox.',
 }
 
-export default defineConfig([globalIgnores(['dist', 'storybook-static', 'test-results', 'playwright-report']), {
+export default defineConfig([globalIgnores(['dist', 'storybook-static', 'test-results', 'playwright-report', 'e2e/disk/.state']), {
   // Node-context tooling: vite config, the Playwright config, and the e2e specs.
   files: ['vite.config.js', 'playwright.config.js', 'e2e/**/*.js'],
   languageOptions: {

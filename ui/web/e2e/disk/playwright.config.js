@@ -8,6 +8,7 @@ import { API, BASE, ENGINE_PORT, FAKE, FAKE_PORT, HERE, RAILS, RAILS_PORT, SAMPL
  * database, seed, samples), then this config, which starts its own Rails, Vite
  * engine host and fake providers on 4620-4623 and talks to nothing else. See README.md. */
 const engineDir = path.join(STATE, 'engine')
+const DIST = path.join(STATE, 'dist')
 const hasEngine = fs.existsSync(path.join(engineDir, 'manifest.json'))
 
 export default defineConfig({
@@ -50,17 +51,24 @@ export default defineConfig({
       stderr: 'pipe',
     },
     {
-      command: `yarn dev --port ${WEB_PORT} --strictPort`,
+      // A built bundle by default: the Vite dev server compiles each module on its first
+      // request, which on the nightly runner's slow disk pushed specs past their timeouts
+      // (2026-11-30). NODE_ENV=development keeps import.meta.env.DEV true in the build (the
+      // bearer in localStorage that the seeded sessions use; --mode alone does not). E2E_DISK_DEV=1 serves source instead.
+      command: process.env.E2E_DISK_DEV
+        ? `yarn dev --port ${WEB_PORT} --strictPort`
+        : `NODE_ENV=development npx vite build --mode development --outDir ${DIST} --emptyOutDir --logLevel warn && npx vite preview --mode development --outDir ${DIST} --port ${WEB_PORT} --strictPort`,
       cwd: WEB,
       env: {
         INBOX2_API_ORIGIN: RAILS,
+        VITE_E2E: '1',
         ...(hasEngine ? { VITE_DISK_ENGINE_URL: `http://localhost:${ENGINE_PORT}` } : {}),
       },
       url: BASE,
       stdout: 'ignore',
       stderr: 'ignore', // Vite forwards every browser console line; failures keep their own traces
       reuseExistingServer: !!process.env.E2E_DISK_REUSE, // debugging: start the servers yourself (README)
-      timeout: 120_000,
+      timeout: 600_000, // includes the build
     },
     {
       // Google Drive, Microsoft 365 and Dropbox as far as the importers see them (F10).

@@ -12,7 +12,7 @@ test.describe('F11 admin and offboarding', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Disk' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Space' })).toBeVisible()
     await expect(page.getByText(/Files .*, older versions .*, Trash .*\./)).toBeVisible()
-    const byShare = page.locator('table').filter({ has: page.getByRole('columnheader', { name: 'Share', exact: true }) })
+    const byShare = page.locator('table').filter({ has: page.getByRole('columnheader', { name: 'Share', exact: true }) }).filter({ has: page.getByRole('columnheader', { name: 'Members', exact: true }) })  // the activity table has a Share column too
     await expect(byShare).toContainText('Marketing')
     const parts = usage.members.reduce((s, r) => s + r.bytes, 0) + usage.shares.reduce((s, r) => s + r.bytes, 0)
     expect(parts).toBe(usage.quota.used_bytes)

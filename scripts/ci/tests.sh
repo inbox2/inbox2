@@ -20,8 +20,10 @@ mkdir -p reports/junit .ci-cache
 services() {
   if ! docker inspect -f '{{.State.Running}}' ci-postgres 2>/dev/null | grep -q true; then
     docker rm -f ci-postgres >/dev/null 2>&1
-    # 15: the Ruby image's pg_dump is 15, and the Disk suite runs pg_dump.
-    docker run -d --name ci-postgres -p 127.0.0.1:5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:15 >/dev/null \
+    # 15: the Ruby image's pg_dump is 15, and the Disk suite runs pg_dump. No fsync: a
+    # synced write is slow on the runner's disk, and a test database is thrown away.
+    docker run -d --name ci-postgres -p 127.0.0.1:5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:15 \
+      -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null \
       || { echo "postgres did not start" >&2; exit 1; }
   fi
   docker compose -f docker/docker-compose.yml --profile storage up -d garage

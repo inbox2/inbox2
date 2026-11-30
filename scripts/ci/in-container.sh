@@ -92,6 +92,8 @@ else
     ( $lane ) || { echo "<== $lane failed"; status=1; }
   done
 fi
+# A browser killed for memory inside the runner's VM shows only here, and the VM is gone after the run.
+dmesg 2>/dev/null | grep -iE 'oom|killed process' > $ROOT/reports/dmesg.txt || true
 # Files written here belong to root; hand them back to whoever started the run.
 chown -R "${CI_UID:-0}" $ROOT/reports $ROOT/ui/web/e2e/disk/.state 2>/dev/null
 exit $status
