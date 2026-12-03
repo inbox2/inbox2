@@ -656,9 +656,20 @@ struct ComposeView: View {
                     draftStore.delete(id: draftId)   // sent — drop any saved draft
                     markThreadRead()
                     close()
-                } else { sendError = "Couldn't send (\(status))." }
+                } else { sendError = Self.sendFailureText(status) }
             }
         }
+    }
+
+    /// A failed send says what to do where the cause is known, and keeps the
+    /// provider's own words after it: a bare "failed" gave nothing to go on.
+    // ponytail: only the sign-in case is mapped; add others as they show up.
+    static func sendFailureText(_ reason: String) -> String {
+        let r = reason.lowercased()
+        if ["401", "invalid_grant", "unauthorized", "reauth", "authentication"].contains(where: r.contains) {
+            return "Couldn't send: the account's sign-in has expired. Sign in again in Settings › Accounts. (\(reason))"
+        }
+        return "Couldn't send. The mail server said: \(reason)"
     }
 
     /// Answering a thread means you've read it — every message in it. Routed through

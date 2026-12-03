@@ -566,11 +566,14 @@ final class EngineModel: ObservableObject {
                     bodyHtml: nil, bodyPlain: bodyPlain, attachments: attachments,
                     replyToMessageKey: replyToMessageKey
                 )
-                let status = (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])?["status"] as? String ?? "queued"
-                Log.action.info("send result: \(status, privacy: .public)")
+                let obj = (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]) ?? [:]
+                let status = obj["status"] as? String ?? "queued"
+                let reason = (obj["error_message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                Log.action.info("send result: \(status, privacy: .public) \(reason ?? "", privacy: .private)")
                 // Anything the outbox accepted (sent or queued) is a success from
-                // the UI's view; only an outright failure status is an error.
-                return (status != "failed", status)
+                // the UI's view; only an outright failure status is an error, and
+                // then the provider's reason is what the person needs to see.
+                return (status != "failed", status == "failed" ? (reason ?? status) : status)
             } catch {
                 Log.action.error("send failed: \(String(describing: error), privacy: .public)")
                 return (false, "\(error)")
