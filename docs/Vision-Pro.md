@@ -48,6 +48,14 @@ Card actions are the desktop card's:
 | Sign-in link | Open & delete (deletes only once the link opened) · Archive · Delete |
 | Meeting invite | An Accept / Decline strip above the actions. MX invites arrive parsed; a channel invite is read from its ICS attachment after the card shows. |
 
+**Focus (zones).** While a notify-zone runs, the panel's top card is the desktop
+zone-start card on glass (`Sources/Vision/PanelZoneCard.swift`): "You're in the zone" as a
+solid tag in the category colour, the zone's name and note, the voxel focus art, a live
+countdown with "left · start – end", a progress bar and the category rail, then quiet
+**Done** and **Open calendar** links. It stays as "Zone ended" until Done (`ZoneStore.cardZone`,
+the same rule as the iPhone's `ZoneBanner`, which the main window does not show on visionOS).
+A zone starting reopens the panel if it was closed, and the zone notification is list-only.
+
 Actions go through `NotificationManager.perform`, the same durable queue as the iPhone's
 notification buttons, so an action taken offline still lands.
 
