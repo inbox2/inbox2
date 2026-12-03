@@ -781,6 +781,18 @@ RSpec.describe "Api::V1::CalendarEvents", type: :request do
       expect(response.parsed_body["event"]["organized_by_me"]).to be(false)
     end
 
+    it "tells the client how the member answered the invite" do
+      declined = create_event(title: "Declined", organizer_email: "boss@elsewhere.com")
+      declined.attendees.create!(email: "EVOWNER@ev.com", response_status: CalendarAttendee::RESPONSE_DECLINED)
+      other = create_event(title: "Not mine", organizer_email: "boss@elsewhere.com")
+      other.attendees.create!(email: "someone@x.com", response_status: CalendarAttendee::RESPONSE_ACCEPTED)
+
+      get "/api/v1/orgs/#{org.key}/events", headers: headers
+      by_title = response.parsed_body["events"].index_by { |e| e["title"] }
+      expect(by_title["Declined"]["my_response_status"]).to eq(CalendarAttendee::RESPONSE_DECLINED)
+      expect(by_title["Not mine"]["my_response_status"]).to be_nil
+    end
+
     it "assigns an iCalendar UID so inbound replies can be correlated" do
       post "/api/v1/orgs/#{org.key}/events",
            params: { calendar_id: calendar.key, title: "Kickoff",

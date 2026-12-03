@@ -56,12 +56,26 @@ countdown with "left · start – end", a progress bar and the category rail, th
 the same rule as the iPhone's `ZoneBanner`, which the main window does not show on visionOS).
 A zone starting reopens the panel if it was closed, and the zone notification is list-only.
 
+**Meetings.** The desktop's meeting reminder (`useMeetingReminders`) as a panel card
+(`Sources/Vision/MeetingReminders.swift`). Every 30 s while the app runs it reads both
+calendars two hours ahead: the channel calendar from SQLite and the MX calendar from
+`GET orgs/:id/events`. A card goes up at each lead time: the event's own popup reminders
+(MX), else 10 minutes before and at the start. The card shows the call's logo, "Meeting in
+9 minutes" as an amber tag (red once it starts), the title, a live countdown with "to start ·
+time · provider", place · organizer · who is coming, and **Join** (only when there is a
+link) · **Snooze 5m** · **Ignore**. A tap opens the calendar. It goes by itself 5 minutes into
+the meeting; declined channel meetings get no card. The rules are the desktop's
+`meetingAlerts.js`, ported to `Models/MeetingReminderPlan.swift` and tested in
+`MeetingReminderPlanTests`; what fired is kept in `inbox2_meeting_alerts_fired` so a relaunch
+does not replay it. A new card reopens the panel. The iPhone's opt-in meeting alarm still
+rings as before, at its own lead time and with its own sound.
+
 Actions go through `NotificationManager.perform`, the same durable queue as the iPhone's
 notification buttons, so an action taken offline still lands.
 
-The system mail banner is turned off on visionOS while the app runs (`willPresent`
-returns list-only for `MAIL`/`OTP_*`): the panel already shows that mail. Meeting alarms
-still present as banners.
+The system banners are turned off on visionOS while the app runs (`willPresent` returns
+list-only for `MAIL`/`OTP_*` and the zone thread): the panel already shows
+them.
 
 ## Where incoming mail comes from
 

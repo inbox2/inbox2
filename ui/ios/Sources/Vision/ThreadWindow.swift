@@ -65,10 +65,15 @@ struct ThreadWindow: View {
 struct OpensCommandPanel: ViewModifier {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.supportsMultipleWindows) private var multiple
+    @ObservedObject private var meetings = MeetingReminders.shared
 
     func body(content: Content) -> some View {
         content
             .task { if multiple { openWindow(id: "panel") } }
+            // Meeting reminders for both calendars, while the app runs; a new card
+            // brings the panel back.
+            .task { await MeetingReminders.shared.run(engine: EngineModel.shared) }
+            .onChange(of: meetings.raised) { _, _ in if multiple { openWindow(id: "panel") } }
             // A zone starting brings the panel back: its focus card is the reminder.
             .task {
                 var shown: String?

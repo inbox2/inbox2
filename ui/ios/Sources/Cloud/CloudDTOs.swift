@@ -626,3 +626,42 @@ struct AddressFolder: Codable, Identifiable, Equatable, Sendable {
 }
 
 struct AddressFoldersResponse: Decodable { let folders: [AddressFolder] }
+
+/// One event from the MX calendar (`GET orgs/:id/events`), as much as a meeting
+/// reminder needs (Apple Vision Pro's panel, `MeetingReminders`).
+struct CloudCalendarEvent: Decodable {
+    let id: String
+    let title: String?
+    let description: String?
+    let location: String?
+    let startAt: String
+    let endAt: String?
+    let allDay: Bool?
+    let status: String?
+    let organizerName: String?
+    /// The member's own answer (accepted / declined / …), nil when not invited.
+    let myResponseStatus: String?
+    let attendees: [Attendee]?
+    let reminders: [Reminder]?
+
+    struct Attendee: Decodable {
+        let email: String?
+        let name: String?
+        let responseStatus: String?
+        enum CodingKeys: String, CodingKey { case email, name; case responseStatus = "response_status" }
+    }
+    struct Reminder: Decodable {
+        let method: String?
+        let minutesBefore: Int?
+        enum CodingKeys: String, CodingKey { case method; case minutesBefore = "minutes_before" }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, description, location, status, attendees, reminders
+        case startAt = "start_at", endAt = "end_at", allDay = "all_day", organizerName = "organizer_name"
+        case myResponseStatus = "my_response_status"
+    }
+    /// The org it was fetched from (set by `CloudSession.calendarEvents`).
+    var orgId: String? = nil
+}
+struct CloudCalendarEventsResponse: Decodable { let events: [CloudCalendarEvent] }

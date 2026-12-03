@@ -11,6 +11,7 @@ struct CommandPanel: View {
     @EnvironmentObject private var engine: EngineModel
     @EnvironmentObject private var cloud: CloudSession
     @ObservedObject private var queue = CommandQueue.shared
+    @ObservedObject private var meetings = MeetingReminders.shared
     @State private var showHandled = false
 
     var body: some View {
@@ -19,7 +20,8 @@ struct CommandPanel: View {
             ScrollView {
                 LazyVStack(spacing: Space.s3) {
                     PanelZoneCard()
-                    if queue.cards.isEmpty { empty }
+                    ForEach(meetings.cards) { PanelMeetingCard(card: $0) }
+                    if queue.cards.isEmpty, meetings.cards.isEmpty { empty }
                     ForEach(queue.cards) { card in
                         IncomingCardView(card: card)
                             .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
@@ -38,7 +40,7 @@ struct CommandPanel: View {
         .onChange(of: engine.dataVersion) { _, _ in Task { await queue.reconcile() } }
         .onChange(of: cloud.revision) { _, _ in Task { await queue.reconcile() } }
         #if DEBUG
-        .task { if UserDefaults.standard.bool(forKey: "inbox2.panelDemo"), queue.cards.isEmpty { queue.fillDemo(); ZoneStore.shared.fillDemo() } }
+        .task { if UserDefaults.standard.bool(forKey: "inbox2.panelDemo"), queue.cards.isEmpty { queue.fillDemo(); ZoneStore.shared.fillDemo(); MeetingReminders.shared.fillDemo() } }
         #endif
     }
 

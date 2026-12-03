@@ -439,6 +439,24 @@ final class CloudSession: ObservableObject {
 
     /// MX counterpart of the engine's `addInviteToCalendar`: file an emailed event on
     /// the member's calendar. Returns success.
+    /// MX calendar events starting in [from, to] across every org this session can
+    /// reach, each tagged with its org. `failed` names the orgs that could not be
+    /// read this time, so a caller can tell "no meetings" from "could not look".
+    func calendarEvents(from: Date, to: Date) async -> (events: [CloudCalendarEvent], failed: Set<String>) {
+        guard isSignedIn else { return ([], []) }
+        var events: [CloudCalendarEvent] = [], failed: Set<String> = []
+        for org in orgs {
+            do {
+                events += try await client.calendarEvents(orgId: org.id, from: from, to: to)
+                    .map { var e = $0; e.orgId = org.id; return e }
+            } catch {
+                await handleAuthError(error)
+                failed.insert(org.id)
+            }
+        }
+        return (events, failed)
+    }
+
     func importCalendarEvent(orgId: String, messageId: String) async -> Bool {
         do { try await client.importCalendarEvent(orgId: orgId, messageId: messageId); return true }
         catch { await handleAuthError(error); return false }

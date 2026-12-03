@@ -11,3 +11,5 @@ Resources/dropblock-game.html
 *.xcuserstate
 .DS_Store
 ShareExtension/Info.plist
+build-ios/
+build-test/

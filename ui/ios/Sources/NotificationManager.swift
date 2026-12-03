@@ -329,11 +329,11 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
                                             willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         #if os(visionOS)
-        // The command panel already shows incoming mail (the MX APNs alert included);
-        // a banner would be the same mail twice. Meeting alarms still present.
+        // The command panel already shows incoming mail (the MX APNs alert included)
+        // and zones; a banner would be the same thing twice. The opt-in meeting
+        // alarm keeps its banner and sound: its lead time is its own.
         let mail: Set<String> = [Self.mailCategory, Self.otpCodeCategory, Self.otpLinkCategory]
         if mail.contains(notification.request.content.categoryIdentifier) { return completionHandler([.list]) }
-        // A zone start shows as the panel's focus card.
         if notification.request.content.threadIdentifier == "zones" { return completionHandler([.list]) }
         #endif
         completionHandler([.banner, .sound, .list])

@@ -295,6 +295,7 @@ targets:
       # Foundation/SwiftUI, so they compile in the hostless target (MeetingAlarms
       # itself isn't here — it needs the notification centre and the engine).
       - path: Sources/Models/MeetingAlarmPlan.swift
+      - path: Sources/Models/MeetingReminderPlan.swift
       - path: Sources/Models/CalendarEvent.swift
       - path: Sources/Models/CalendarClock.swift
       - path: Sources/Models/AccountKey.swift

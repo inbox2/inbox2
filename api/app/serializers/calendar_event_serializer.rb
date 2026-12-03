@@ -48,6 +48,14 @@ class CalendarEventSerializer < ::ApplicationSerializer
     params[:my_addresses] && event.organized_by?(params[:my_addresses])
   end
 
+  # The member's own answer to the invite (accepted / declined / …), nil when they are
+  # not an attendee or the caller passed no member. A client skips reminders for
+  # meetings it declined (Apple Vision Pro's panel).
+  attribute :my_response_status do |event|
+    addresses = params[:my_addresses]
+    addresses && event.attendees.find { |a| addresses.any? { |m| m.to_s.casecmp?(a.email.to_s) } }&.response_status
+  end
+
   many :attendees, serializer: CalendarAttendeeSerializer
   many :reminders, serializer: CalendarReminderSerializer
 end

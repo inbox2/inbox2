@@ -220,6 +220,15 @@ actor CloudClient {
 
     /// Put an emailed event (a PUBLISH .ics, which asks for no answer) onto the
     /// member's own calendar. No REPLY is sent — nobody asked for one.
+    /// MX calendar events starting in [from, to] (recurring series expanded server-side).
+    func calendarEvents(orgId: String, from: Date, to: Date) async throws -> [CloudCalendarEvent] {
+        let f = ISO8601DateFormatter()
+        let q = "start=\(f.string(from: from))&end=\(f.string(from: to))&per_page=200"
+            .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        let r: CloudCalendarEventsResponse = try await request("GET", "/orgs/\(orgId)/events?\(q)", authed: true)
+        return r.events
+    }
+
     func importCalendarEvent(orgId: String, messageId: String) async throws {
         // A detected meeting's time is the sender's wall clock: the server reads it in our zone.
         try await requestVoid("POST", "/orgs/\(orgId)/messages/\(messageId)/calendar-import",
