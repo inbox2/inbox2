@@ -274,6 +274,7 @@ struct ComposeView: View {
                 addAttachments(result)
             }
             .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, matching: .any(of: [.images, .videos]))
+            #if !os(visionOS)   // no camera picker on Apple Vision Pro
             .fullScreenCover(isPresented: $capturing) {
                 CameraPicker { data in
                     let name = "photo-\(Int(Date().timeIntervalSince1970)).jpg"
@@ -282,6 +283,7 @@ struct ComposeView: View {
                 }
                 .ignoresSafeArea()
             }
+            #endif
             .onChange(of: photoItems) { _, items in
                 guard !items.isEmpty else { return }
                 // Clear the selection only *after* the bytes are in: the items are
@@ -527,9 +529,11 @@ struct ComposeView: View {
                     Button { importing = true } label: { Label("Files", systemImage: "folder") }
                     Button { pickingPhotos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
                     // Hidden where there's no camera to open (the simulator, mainly).
+                    #if !os(visionOS)
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
                         Button { capturing = true } label: { Label("Camera", systemImage: "camera") }
                     }
+                    #endif
                 } label: {
                     secondaryButton(Label("Attach", systemImage: "paperclip"))
                 }
@@ -708,6 +712,7 @@ struct ComposeView: View {
     }
 }
 
+#if !os(visionOS)
 /// Attach → Camera. SwiftUI has no camera picker (`PhotosPicker` only reads the
 /// library), so this is the UIKit one; the shot is handed back JPEG-encoded.
 private struct CameraPicker: UIViewControllerRepresentable {
@@ -742,6 +747,7 @@ private struct CameraPicker: UIViewControllerRepresentable {
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { parent.dismiss() }
     }
 }
+#endif
 
 /// Reports the swipe-down a sheet refused (`interactiveDismissDisabled`) — SwiftUI
 /// has no callback for it, UIKit does.

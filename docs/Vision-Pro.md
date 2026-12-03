@@ -1,0 +1,92 @@
+# Apple Vision Pro
+
+inbox2 on Apple Vision Pro is the iOS app (`ui/ios/`), built for visionOS from the same
+target. It adds three things the iPhone does not have: a **command panel** for incoming
+mail, a **window per thread**, and the full iOS UI as the **main window**. Decided on
+2026-12-03: one target, `#if os(visionOS)` for what differs, one window per item.
+
+## Windows
+
+| Scene | id | What it is |
+|---|---|---|
+| `WindowGroup` | `main` | The iOS app as it is (tabs, inbox, calendar, settings). An **Incoming** ornament under it brings the panel back. |
+| `Window` | `panel` | The command panel. Plain style (each card is its own glass), placed as a utility panel next to you, one only. Opens with the app. |
+| `WindowGroup(for: ThreadRef)` | `thread` | One thread. Opening the same thread again brings its window forward. |
+
+Code: `Sources/Vision/` (`CommandQueue.swift`, `CommandPanel.swift`, `ThreadWindow.swift`)
+and the `#if os(visionOS)` scenes in `Inbox2App.swift`.
+
+## The command panel
+
+The desktop notification popup ([Notifications.md](Notifications.md)), rethought for a
+room. On the desktop, cards time out after 8 to 14 seconds because the popup floats over
+your work. On Vision Pro you place the panel and look at it when you choose, so **cards
+stay until they are handled**:
+
+- New mail goes on top, one card per thread (a newer message replaces the card).
+- Handled here: the card goes to the **Handled** list at the bottom, which has **Undo** (archive and delete
+  bring the thread back, read makes it unread again). It keeps the last 12.
+- Handled anywhere else (main window, thread window, another device): the card goes on
+  the next data change (`CommandQueue.reconcile`, read or out of the inbox).
+- **Tap** a card to see more of it. **Double-tap** opens the thread in its own window.
+  Long-press gives the same actions plus "Remove from panel".
+
+Card actions are the desktop card's:
+
+| Mail | Actions |
+|---|---|
+| Ordinary | Read · Archive · Delete · Reply (opens the thread window with the reply composer up, `MessageView.startReply`) |
+| Sign-in code | Copy & delete · Archive · Delete. The code is shown large. |
+| Sign-in link | Open & delete (deletes only once the link opened) · Archive · Delete |
+| Meeting invite | An Accept / Decline strip above the actions. MX invites arrive parsed; a channel invite is read from its ICS attachment after the card shows. |
+
+Actions go through `NotificationManager.perform`, the same durable queue as the iPhone's
+notification buttons, so an action taken offline still lands.
+
+The system mail banner is turned off on visionOS while the app runs (`willPresent`
+returns list-only for `MAIL`/`OTP_*`): the panel already shows that mail. Meeting alarms
+still present as banners.
+
+## Where incoming mail comes from
+
+- **Channel mail** (Gmail, Microsoft, IMAP): the engine's `new-message` event, as on the
+  iPhone. On visionOS `EngineModel` sends it to `CommandQueue.ingest` instead of
+  posting a notification.
+- **MX mail**: the desktop gets MX alerts from Rails over ActionCable; the iOS app has no
+  cable client. Instead the engine raises `new-message` from the MX mirror
+  (`SyncEngine.mx_alerts`, turned on by the FFI `set_mx_alerts(true)`, which only visionOS
+  calls). In each delta pull, a message the mirror has not held before rings when it is
+  inbound, not a draft, its thread is not archived, trash or spam, and it is less than
+  15 minutes old (`mx_alert_from` in `core/src/sync/store/mx.rs`, tested there). Sealed
+  mail rings after the device opens it, with no sign-in detection.
+  - Known gap: Rails' per-folder bells (`AddressFolders#notify_for?`) are not mirrored, so a
+    muted shared-address folder still shows on the panel. New threads held for Jev triage
+    show at once, not after filing.
+
+## What does not come along
+
+| Feature | Why |
+|---|---|
+| Kokoro TTS, on-device LLM (sherpa-onnx, MediaPipe) | No visionOS slices. Bridge falls back to the system voice and OpenAI lanes. |
+| Live Activities, widgets, share extension | No ActivityKit on visionOS. `Sources/Vision/NoLiveActivities.swift` keeps the callers unchanged. |
+| CarPlay | Not on visionOS. |
+| Haptics | No haptic engine; `NoHaptics.swift` makes the calls no-ops. |
+| Camera attach | No camera picker; Files and Photos remain. |
+| Calendar long-press-drag range select | No long-press on look-and-pinch. Tap a slot instead. |
+
+## Build
+
+- Rust core: `ui/desktop/core/build-ios-xcframework.sh` builds the `xros` and
+  `xros-simulator` slices too. visionOS is a tier-3 Rust target, so it uses nightly with
+  `-Zbuild-std` (the script installs nightly and `rust-src`). Set `INBOX2_NO_VISIONOS=1` to skip it.
+- `project.yml`: the `Inbox2` target lists `xros xrsimulator` and device family `7`. The
+  iOS-only dependencies have `destinationFilters: [iOS]`. visionOS uses its own bridging header
+  (`Vendor/swift/Vision-Bridging-Header.h`, only the exception catcher). A post-build
+  script sets `UIApplicationSupportsMultipleScenes` to true in the built plist for xros only.
+  The iPhone/iPad keep one scene.
+- Simulator: `xcodebuild -scheme Inbox2 -sdk xrsimulator -destination 'generic/platform=visionOS Simulator' -derivedDataPath build-xr`,
+  then `simctl install` and launch. `-inbox2.panelDemo YES` (Debug) fills the panel with invented cards.
+- TestFlight: `bin/ios-release --platform visionOS --upload`. CI (`.github/workflows/ios.yml`) runs it after
+  the iOS upload on every push that changes `ui/ios` or the core.
+  - One-time: the app record in App Store Connect needs the visionOS platform added
+    (App → Add Platform → visionOS) before the first upload is accepted.

@@ -1,3 +1,4 @@
+#if canImport(ActivityKit)   // not on Apple Vision Pro: Sources/Vision/NoLiveActivities.swift
 import ActivityKit
 import Foundation
 
@@ -176,3 +177,4 @@ final class MailActivityManager {
         await refresh()
     }
 }
+#endif

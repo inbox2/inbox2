@@ -6,6 +6,8 @@ New-message notifications fire when the Rust sync engine detects a previously-un
 
 > **MX mail** takes a second trigger into the same bus. Rails' `MobilePushSender.new_message` — the one place that decides who is alerted for a thread (visible-to audience, no hidden threads, sealed mail content-free or `{from, subject}` preview, new threads held until Jev triage files them) — also broadcasts the finished alert as `{type: "new_message", …}` on the user's own `push_sync_<user>` stream. `lib/pushSync.js` maps it to the engine's `NewMessageNotification` shape (`providerType: 'inbox2'`, `orgId`, `orgSlug` = the domain's workspace slug, no `accountKey`) and emits `new-message`. Desktop and browser both get it; it is not gated on the mobile-push plan. On the card, `lib/notificationActions.js` routes MX: open → the domain inbox (`alertMailTarget`), Read/Archive/Delete → `bulkConversations` (engine-queued on a mirrored desktop), no Triage button (MX triage is tag-based).
 
+> **Apple Vision Pro** ([Vision-Pro.md](Vision-Pro.md)) shows these alerts on a command panel instead of a popup: cards stay until handled, and MX alerts come from the engine's mirror (`set_mx_alerts`), not from ActionCable.
+
 ## Trigger path
 
 ```

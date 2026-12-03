@@ -210,7 +210,12 @@ final class EngineModel: ObservableObject {
                 // after the last sync event lands.
                 if event == "sync" && self.syncing { self.scheduleSyncStop(after: 1.5) }
                 if event == "new-message" {
+                    // Apple Vision Pro: incoming mail lands on the command panel, not a banner.
+                    #if os(visionOS)
+                    CommandQueue.shared.ingest(payloadJSON: payload)
+                    #else
                     NotificationManager.shared.postNewMessage(payloadJSON: payload)
+                    #endif
                 }
                 if event == "model-download", let d = ModelDownload(payloadJSON: payload) {
                     self.modelDownloads[d.id] = d
@@ -241,6 +246,10 @@ final class EngineModel: ObservableObject {
             // tokens against it — not the `localhost` URL seeded from a desktop dump.
             let engine = try InboxEngine(dataDir: dataDir.path, listener: listener, llm: BridgeLLM(dataDir: dataDir), cloudApiBase: AppConfig.apiBase)
             self.engine = engine
+            #if os(visionOS)
+            // The panel needs MX mail too, and has no ActionCable client: the mirror raises it.
+            engine.setMxAlerts(on: true)
+            #endif
             self.status = "running"
             Log.engine.info("engine started; data dir \(self.dataDir.path, privacy: .public)")
             // Tell the model manager what device it's on so it can resolve which

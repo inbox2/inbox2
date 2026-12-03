@@ -1,3 +1,4 @@
+#if canImport(ActivityKit)   // not on Apple Vision Pro: Sources/Vision/NoLiveActivities.swift
 import ActivityKit
 import AppIntents
 import Foundation
@@ -42,3 +43,4 @@ struct ZoneDoneIntent: LiveActivityIntent {
         return .result()
     }
 }
+#endif

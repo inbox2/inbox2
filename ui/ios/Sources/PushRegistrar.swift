@@ -134,6 +134,7 @@ final class PushRegistrar: NSObject, UIApplicationDelegate {
 
     /// Ask Rails to push-start the Mail Live Activity with this content — the only
     /// way a card can appear while the app is in the background.
+    #if canImport(ActivityKit)
     static func requestLiveActivityStart(_ state: MailActivityAttributes.ContentState) async {
         guard let token = UserDefaults.standard.string(forKey: deviceTokenKey),
               let bearer = ImageProxy.bearer(apiKey: Keychain.get(PrivacyStore.apiKeyAccount)),
@@ -154,6 +155,7 @@ final class PushRegistrar: NSObject, UIApplicationDelegate {
             Log.cloud.info("live-activity start request failed: \(String(describing: error), privacy: .public)")
         }
     }
+    #endif
 
     func application(_ application: UIApplication,
                      didFailToRegisterForRemoteNotificationsWithError error: Error) {

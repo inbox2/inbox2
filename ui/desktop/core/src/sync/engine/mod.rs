@@ -161,6 +161,9 @@ pub struct SyncEngine {
     /// E2EE domain keys the signed-in member unlocked, per org — memory only,
     /// handed over by the client that holds the identity key (docs/MX-Sync.md).
     pub(crate) mx_domain_keys: parking_lot::RwLock<std::collections::HashMap<String, Vec<crate::sync::seal::DomainKey>>>,
+    /// Raise `new-message` for MX mail a delta pull brings (off by default: the
+    /// desktop gets MX alerts from Rails over ActionCable; Apple Vision Pro turns it on).
+    pub(crate) mx_alerts: std::sync::atomic::AtomicBool,
 }
 
 /// How many recent `sync` events the engine retains for Console backfill.
@@ -376,6 +379,7 @@ impl SyncEngine {
             brief_cache: parking_lot::Mutex::new(None),
             dek: parking_lot::RwLock::new(None),
             mx_domain_keys: parking_lot::RwLock::new(std::collections::HashMap::new()),
+            mx_alerts: std::sync::atomic::AtomicBool::new(false),
         }
     }
 

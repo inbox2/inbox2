@@ -1080,7 +1080,9 @@ struct InboxListView: View {
         .contentMargins(.top, split == nil ? nil : 0, for: .scrollContent)
         .ignoresSafeArea(.container, edges: underStatusBar ? .top : [])
         // Up there the system's soft top edge would fade the header out.
+        #if !os(visionOS)
         .scrollEdgeEffectHidden(underStatusBar, for: .top)
+        #endif
         .modifier(CollapseOnScroll(collapsed: $collapsed))
     }
 

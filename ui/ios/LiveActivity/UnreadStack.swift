@@ -69,6 +69,7 @@ enum UnreadStack {
 /// the background if needed), like `MailActivityActionIntent`, so the widget never
 /// touches the engine. `verb` is an engine verb (`archive`, `set_quadrant:LATER`, …)
 /// or `UnreadStack.snoozeVerb`.
+#if canImport(ActivityKit)
 struct UnreadStackIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Handle unread mail"
     static var openAppWhenRun: Bool = false
@@ -95,3 +96,4 @@ struct UnreadStackIntent: LiveActivityIntent {
         return .result()
     }
 }
+#endif

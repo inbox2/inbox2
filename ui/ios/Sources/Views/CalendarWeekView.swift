@@ -234,7 +234,9 @@ struct CalendarWeekView: View {
         return ZStack(alignment: .topLeading) {
             Color.clear.contentShape(Rectangle())
                 .frame(width: colW, height: gridHeight)
+                #if !os(visionOS)
                 .gesture(RangePress { state, point in pressChanged(i, state, point) })
+                #endif
 
             ForEach(zoneStore.zones(on: d)) { z in
                 let top = y(z.start, in: d)

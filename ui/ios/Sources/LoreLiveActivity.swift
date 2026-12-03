@@ -1,3 +1,4 @@
+#if canImport(ActivityKit)   // not on Apple Vision Pro: Sources/Vision/NoLiveActivities.swift
 import ActivityKit
 import Foundation
 
@@ -61,3 +62,4 @@ final class LoreActivityManager {
         sync(LoreToday.build(loader.conversations.filter { $0.id != conversationKey }))
     }
 }
+#endif

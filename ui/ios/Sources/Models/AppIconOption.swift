@@ -1,4 +1,6 @@
+#if canImport(ActivityKit)
 import ActivityKit
+#endif
 import SwiftUI
 
 /// The app icons a user can pick in Settings › Theme.
@@ -89,6 +91,7 @@ enum AppIconOption: String, CaseIterable, Identifiable {
     /// A Live Activity is a rendered snapshot. Re-publish its unchanged content
     /// after the selection changes so the lock screen and Dynamic Island redraw now.
     @MainActor private static func refreshLiveActivities() async {
+        #if canImport(ActivityKit)
         for activity in Activity<MailActivityAttributes>.activities {
             await activity.update(ActivityContent(state: activity.content.state,
                                                   staleDate: activity.content.staleDate))
@@ -97,5 +100,6 @@ enum AppIconOption: String, CaseIterable, Identifiable {
             await activity.update(ActivityContent(state: activity.content.state,
                                                   staleDate: activity.content.staleDate))
         }
+        #endif
     }
 }

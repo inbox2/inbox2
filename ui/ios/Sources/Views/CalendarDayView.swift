@@ -197,7 +197,9 @@ struct CalendarDayView: View {
             Color.clear.contentShape(Rectangle())
                 .frame(width: contentW, height: gridHeight)
                 .offset(x: gutter)
+                #if !os(visionOS)   // look-and-pinch has no long-press-drag; tap a slot instead
                 .gesture(RangePress { state, point in pressChanged(state, point) })
+                #endif
 
             ForEach(zoneStore.zones(on: day)) { z in
                 let top = y(z.start)
@@ -454,6 +456,7 @@ struct DayZoneBand: View {
 /// UIKit long-press (0.3 s) reporting its location — SwiftUI's `LongPressGesture`
 /// has none. Once it begins the scroll view's pan can't, so plain scrolls still
 /// scroll and only a held finger starts a selection.
+#if !os(visionOS)
 struct RangePress: UIGestureRecognizerRepresentable {
     let onChange: (UIGestureRecognizer.State, CGPoint) -> Void
 
@@ -467,6 +470,7 @@ struct RangePress: UIGestureRecognizerRepresentable {
         onChange(recognizer.state, context.converter.localLocation)
     }
 }
+#endif
 
 extension ThemePalette {
     /// Groovebox: the pastel for a colour key — the ring pastels + pink + LED green,

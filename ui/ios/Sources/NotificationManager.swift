@@ -328,6 +328,12 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        #if os(visionOS)
+        // The command panel already shows incoming mail (the MX APNs alert included);
+        // a banner would be the same mail twice. Meeting alarms still present.
+        let mail: Set<String> = [Self.mailCategory, Self.otpCodeCategory, Self.otpLinkCategory]
+        if mail.contains(notification.request.content.categoryIdentifier) { return completionHandler([.list]) }
+        #endif
         completionHandler([.banner, .sound, .list])
     }
 

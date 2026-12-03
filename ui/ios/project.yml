@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.inbox2
   deploymentTarget:
     iOS: "26.0"
+    visionOS: "26.0"
   createIntermediateGroups: true
 
 # The build number: 1 by default; bin/ios-publish-ipad overrides it per publish so
@@ -17,6 +18,7 @@ targets:
     platform: iOS
     sources:
       - path: Sources
+        excludes: ["CarPlay/**"]
       - path: Resources
         buildPhase: resources
       # Cross-process hand-off helper shared with the ShareExtension target (App Group).
@@ -26,7 +28,13 @@ targets:
       # Vendored sherpa-onnx Swift API helper (free-lane Kokoro TTS). The xcframeworks
       # it links are fetched by bin/fetch-sherpa-onnx (gitignored); the .h alongside it
       # is the Swift↔C bridging header (a header, not a compiled source).
+      # No visionOS slice of sherpa-onnx: Apple Vision Pro speaks with the system voice.
       - path: Vendor/swift
+        excludes: [SherpaOnnx.swift]
+      - path: Vendor/swift/SherpaOnnx.swift
+        destinationFilters: [iOS]
+      - path: Sources/CarPlay
+        destinationFilters: [iOS]
     # The space-shooter Bridge game is native SceneKit (Sources/Game/) — no web bundle
     # step. (DropBlock remains a web/desktop-only game; it was removed from iOS.)
     info:
@@ -142,6 +150,18 @@ targets:
         # out-of-process and hands back only what the user picked.)
         NSFaceIDUsageDescription: Inbox2 uses Face ID to unlock your key for sealed mail.
         NSCameraUsageDescription: Inbox2 opens the camera when you attach a photo to a message you're writing.
+    # Apple Vision Pro opens a command panel and a window per thread, so it needs
+    # multiple scenes; the iPhone/iPad keep one (Info.plist above). Set in the built
+    # plist, for xros only, before signing.
+    postBuildScripts:
+      - name: Vision Pro multiple scenes
+        basedOnDependencyAnalysis: false
+        # The plist as input, so this runs after Xcode writes it.
+        inputFiles: ["$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)"]
+        script: |
+          case "$PLATFORM_NAME" in xr*)
+            /usr/libexec/PlistBuddy -c "Set :UIApplicationSceneManifest:UIApplicationSupportsMultipleScenes true" "$TARGET_BUILD_DIR/$INFOPLIST_PATH" ;;
+          esac
     # APNs (docs/Cloud-Push.md "Mobile push"). Debug builds run against the
     # development (sandbox) APNs gateway; archive/distribution signing flips
     # aps-environment to production automatically.
@@ -189,8 +209,18 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: Vendor/swift/SherpaOnnx-Bridging-Header.h
         # Silence the script-sandbox warning for the (resource-only) build.
         ENABLE_USER_SCRIPT_SANDBOXING: NO
-        TARGETED_DEVICE_FAMILY: "1,2"
+        # Apple Vision Pro (2026-12-03, docs/Vision-Pro.md): the same target, with a
+        # command panel + one window per thread (Sources/Vision/). The Rust core carries
+        # xros slices (build-ios-xcframework.sh); sherpa-onnx, MediaPipe, the share
+        # extension, widgets and CarPlay do not come along.
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator xros xrsimulator"
+        TARGETED_DEVICE_FAMILY: "1,2,7"
+        XROS_DEPLOYMENT_TARGET: "26.0"
+        "SWIFT_OBJC_BRIDGING_HEADER[sdk=xr*]": Vendor/swift/Vision-Bridging-Header.h
+        EXCLUDED_ARCHS[sdk=xrsimulator*]: x86_64
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # visionOS draws its own depth from a layered image stack (the iOS icon as the back layer).
+        "ASSETCATALOG_COMPILER_APPICON_NAME[sdk=xr*]": AppIcon-vision
         # Automatic signing with the developer's team so device builds/runs work
         # without passing DEVELOPMENT_TEAM/CODE_SIGN_STYLE flags on the CLI or
         # configuring signing by hand in Xcode after each project regeneration.
@@ -208,15 +238,19 @@ targets:
       configs:
         Debug:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG BRIDGE_KOKORO
+          "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=xr*]": DEBUG
         Release:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: BRIDGE_KOKORO
+          "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=xr*]": ""
     dependencies:
       # The "Send to Inbox2" share-sheet extension, embedded in the app's PlugIns.
       - target: ShareExtension
         embed: true
+        destinationFilters: [iOS]
       # WidgetKit extension hosting the Mail Live Activity UI.
       - target: Inbox2Widgets
         embed: true
+        destinationFilters: [iOS]
       # The shared Rust core (engine + rules), built by
       # ../desktop/core/build-ios-xcframework.sh.
       - framework: ../desktop/target/InboxCore.xcframework
@@ -229,9 +263,11 @@ targets:
       - framework: Vendor/sherpa-onnx.xcframework
         embed: false
         link: true
+        destinationFilters: [iOS]
       - framework: Vendor/onnxruntime.xcframework
         embed: false
         link: true
+        destinationFilters: [iOS]
       # ── Bridge free-lane neural engines (optional) ──────────────────────────────
       # The code is already written + gated, so the app builds without these. Add a
       # dependency to light up that free lane (see docs/model-manager.md §6):
@@ -242,6 +278,7 @@ targets:
       #   unchanged. Vendored manifest — see `packages:` at the bottom of this file.
       - package: MediaPipeGenAI
         product: MediaPipeGenAI
+        destinationFilters: [iOS]
       # TTS — Kokoro/sherpa-onnx is vendored (xcframework + SherpaOnnx.swift + bridging
       #   header), not SPM. After vendoring, add BRIDGE_KOKORO to the flags below.
 

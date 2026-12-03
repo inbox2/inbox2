@@ -33,6 +33,10 @@ struct MessageView: View {
     var embedded = false
     /// How the reader leaves when it isn't a pushed screen (iPad: clear the column).
     var onClose: (() -> Void)? = nil
+    /// Open the reply composer once the thread has loaded (Apple Vision Pro: a card's
+    /// Reply opens the thread's window straight into its reply).
+    var startReply = false
+    @State private var replyStarted = false
 
     @EnvironmentObject private var markRead: MarkReadManager
     // Read-aloud + voice triage runs through the shared app-level controller, so the
@@ -287,6 +291,12 @@ struct MessageView: View {
         }
     }
 
+    private func beginStartReply() {
+        guard startReply, !replyStarted else { return }
+        replyStarted = true
+        composeDraft = replyDraft(all: false)
+    }
+
     private func load() {
         // `.task(id: convo.id)` re-runs this on re-navigation; reset the gate so a
         // fresh thread shows the spinner, not the previous thread's resolved state.
@@ -299,6 +309,7 @@ struct MessageView: View {
                 await MainActor.run {
                     messages = t.messages
                     loaded = true
+                    beginStartReply()
                     sealedLocked = t.sealedLocked
                     if sealedLocked, triedSavedKey != convo.id { triedSavedKey = convo.id; Task { await useSavedKey(orAsk: false) } }
                     scrollToOpenMessage()
@@ -310,6 +321,7 @@ struct MessageView: View {
                 let msgs = await engine.store.read { $0.messages(conversationKey: convo.id) }
                 messages = msgs
                 loaded = true
+                beginStartReply()
                 scrollToOpenMessage()
                 Log.ui.info("opened conversation \(convo.id, privacy: .public) — \(msgs.count) message(s)")
             }

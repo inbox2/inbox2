@@ -475,11 +475,15 @@ impl SyncEngine {
         let mut cursor = state.cursor.clone().unwrap_or_default();
         let mut expired = false;
         let mut drained = false;
+        let mut fresh: Vec<String> = Vec::new();
         for _ in 0..PULL_PAGES_PER_PASS {
             let page: PullPage = mx_get(ctx, org, "sync/pull", &[("since", cursor.as_str())]).await?;
             self.still_mirrored(org, user_key)?;
             report.pulled += page.records.conversations.len() + page.records.messages.len() + page.records.notes.len();
             report.deleted += page.deleted.len();
+            if self.mx_alerts.load(std::sync::atomic::Ordering::Relaxed) {
+                fresh.extend(store.mx_unseen(&page.records.messages)?);
+            }
             store.mx_apply(org, &page.records, false)?;
             store.mx_apply_deleted(org, &page.deleted)?;
             store.mx_set_cursor(org, &page.cursor)?;
@@ -570,6 +574,13 @@ impl SyncEngine {
         }
 
         self.mx_open_sealed(org);
+
+        // After opening sealed mail, so its alert can carry the text.
+        for key in &fresh {
+            if let Some(alert) = store.mx_alert(org, key)? {
+                self.emit(crate::sync::engine::event::NEW_MESSAGE, alert);
+            }
+        }
 
         report.more = !drained || !state.backfill_done || !hydrate.is_empty();
         if report != (MxSyncReport { backfill_done: report.backfill_done, ..Default::default() }) {

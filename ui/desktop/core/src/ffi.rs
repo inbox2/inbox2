@@ -875,6 +875,12 @@ impl InboxEngine {
         self.rt.block_on(self.engine.mx_tick());
     }
 
+    /// Raise `new-message` for MX mail the mirror pulls in (Apple Vision Pro's
+    /// command panel). Off by default: other clients get MX alerts from Rails.
+    pub fn set_mx_alerts(&self, on: bool) {
+        self.engine.mx_alerts.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// archive / trash / spam / open / mark_read / mark_unread on MX threads: in the
     /// mirror before this returns, queued durably, sent as soon as the network allows.
     /// Offline is not an error.

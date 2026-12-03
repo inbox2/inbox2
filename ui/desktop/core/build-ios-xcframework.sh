@@ -15,10 +15,24 @@ cd "$(dirname "$0")" # core/
 
 FEAT="--features mobile-ffi"
 WS_TARGET="../target" # workspace target dir (ui/desktop/target)
+HDR="$WS_TARGET/uniffi-headers"
 
 echo "▸ building static libs for device + simulator"
 cargo build --release $FEAT --target aarch64-apple-ios
 cargo build --release $FEAT --target aarch64-apple-ios-sim
+
+# Apple Vision Pro: visionOS is a tier-3 Rust target (no prebuilt std), so it builds
+# std from source on nightly. INBOX2_NO_VISIONOS=1 skips it (an iOS-only build).
+VISION=()
+if [ -z "${INBOX2_NO_VISIONOS:-}" ]; then
+  echo "▸ building static libs for Apple Vision Pro (nightly, build-std)"
+  rustup toolchain install nightly --profile minimal --component rust-src >/dev/null
+  for t in aarch64-apple-visionos aarch64-apple-visionos-sim; do
+    cargo +nightly build -Zbuild-std=std,panic_abort --release $FEAT --target "$t"
+  done
+  VISION=(-library "$WS_TARGET/aarch64-apple-visionos/release/libinbox2_core.a" -headers "$HDR"
+          -library "$WS_TARGET/aarch64-apple-visionos-sim/release/libinbox2_core.a" -headers "$HDR")
+fi
 
 echo "▸ generating Swift bindings"
 cargo build $FEAT # host lib for the bindgen --library input
@@ -28,7 +42,6 @@ cargo run $FEAT --bin uniffi-bindgen -- generate \
   --language swift --out-dir "$WS_TARGET/uniffi-swift"
 
 echo "▸ assembling the xcframework"
-HDR="$WS_TARGET/uniffi-headers"
 rm -rf "$HDR" && mkdir -p "$HDR"
 cp "$WS_TARGET/uniffi-swift/inbox2_coreFFI.h" "$HDR/"
 # xcframework expects the modulemap named module.modulemap
@@ -39,6 +52,7 @@ rm -rf "$OUT"
 xcodebuild -create-xcframework \
   -library "$WS_TARGET/aarch64-apple-ios/release/libinbox2_core.a" -headers "$HDR" \
   -library "$WS_TARGET/aarch64-apple-ios-sim/release/libinbox2_core.a" -headers "$HDR" \
+  "${VISION[@]}" \
   -output "$OUT"
 
 echo "✓ $OUT"

@@ -331,6 +331,44 @@ impl SyncStore {
         Ok(pending)
     }
 
+    /// Message keys in `messages` this mirror has never held: what a delta brings
+    /// that is new to the device. Read before the page is applied.
+    pub fn mx_unseen(&self, messages: &[Value]) -> Result<Vec<String>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare("SELECT EXISTS(SELECT 1 FROM mx_messages WHERE key = ?1)")?;
+        let mut out = Vec::new();
+        for key in messages.iter().filter_map(|m| text(m, "id")) {
+            if !stmt.query_row(params![key], |r| r.get::<_, bool>(0))? {
+                out.push(key.to_string());
+            }
+        }
+        Ok(out)
+    }
+
+    /// The `new-message` alert for one freshly pulled MX message, in the engine's
+    /// `NewMessageNotification` shape plus `orgId` (docs/Notifications.md), or None
+    /// when it must not ring: outbound, a draft, a thread out of the inbox (Rails'
+    /// INBOX_HIDDEN_STATUSES), or older than [`MX_ALERT_WINDOW_SECS`] (a device back
+    /// from a week offline must not ring for the week).
+    /// ponytail: Rails' per-folder bells (AddressFolders) are not mirrored, so a
+    /// muted shared-address folder still rings here; carry a `rings` flag on the
+    /// sync payload if that matters.
+    pub fn mx_alert(&self, org: &str, key: &str) -> Result<Option<Value>> {
+        let conn = self.conn.lock();
+        let row: Option<(String, Option<String>, String)> = conn
+            .query_row(
+                "SELECT m.payload, m.plain, c.payload FROM mx_messages m
+                 JOIN mx_conversations c ON c.key = m.conversation_key
+                 WHERE m.key = ?1 AND m.organization_id = ?2",
+                params![key, org],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let Some((msg, plain, conv)) = row else { return Ok(None) };
+        let (Ok(msg), Ok(conv)) = (serde_json::from_str::<Value>(&msg), serde_json::from_str::<Value>(&conv)) else { return Ok(None) };
+        Ok(mx_alert_from(org, &msg, plain.and_then(|p| serde_json::from_str(&p).ok()).as_ref(), &conv, chrono::Utc::now()))
+    }
+
     /// Threads `sync/threads` reported as not visible: gone, whatever we held.
     pub fn mx_drop_threads(&self, org: &str, keys: &[String]) -> Result<()> {
         let deleted: Vec<MxDeleted> =
@@ -772,6 +810,56 @@ fn upsert_conversation(tx: &Transaction, org: &str, c: &Value, full_thread: bool
 /// A message or note. Skipped when its thread isn't held — the server always
 /// ships the parent alongside, so that only happens for a thread the settle
 /// guard or a concurrent delete kept out, and reconcile picks it up.
+/// How old a freshly pulled message may be and still ring.
+pub const MX_ALERT_WINDOW_SECS: i64 = 15 * 60;
+
+fn mx_alert_from(org: &str, msg: &Value, plain: Option<&Value>, conv: &Value, now: chrono::DateTime<chrono::Utc>) -> Option<Value> {
+    if msg.get("is_inbound").and_then(Value::as_bool) != Some(true) || msg.get("is_draft").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    if matches!(text(conv, "status"), Some("trash" | "spam" | "archived")) {
+        return None;
+    }
+    let at = text(msg, "created_at").and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())?;
+    if (now - at.with_timezone(&chrono::Utc)).num_seconds() > MX_ALERT_WINDOW_SECS {
+        return None;
+    }
+    let sealed = text(msg, "encryption_scheme").is_some_and(|s| s != "none");
+    // Sealed text exists only once this device opened it (`plain`); never guess it.
+    let header = plain.and_then(|p| p.get("header"));
+    let body = plain.and_then(|p| p.get("body"));
+    let (subject, from, body_plain, body_html) = if sealed {
+        (header.and_then(|h| text(h, "subject")), header.and_then(|h| text(h, "from")),
+         body.and_then(|b| text(b, "plain")), body.and_then(|b| text(b, "html")))
+    } else {
+        (text(msg, "subject"), text(msg, "from_address"), text(msg, "body_plain"), text(msg, "body_html"))
+    };
+    let snippet: Option<String> = body_plain.map(|b| b.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(180).collect());
+    // Sign-in detection never runs on sealed mail (Rails' rule, docs/Notifications.md).
+    let otp = (!sealed).then(|| crate::otp::detect(subject, body_plain, body_html, snippet.as_deref())).flatten();
+    let has_attachment = msg.get("attachments").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
+    let mut alert = serde_json::json!({
+        "key": text(conv, "id")?,
+        "messageKey": text(msg, "id")?,
+        "orgId": org,
+        "providerType": "inbox2",
+        "accountKey": "",
+        "email": "",
+        "subject": subject,
+        "from_address": from,
+        "snippet": snippet,
+        "updated_at": text(msg, "created_at"),
+        "hasAttachment": has_attachment,
+    });
+    if let Some(otp) = otp {
+        alert["otp"] = serde_json::to_value(otp).ok()?;
+    }
+    if let Some(invite) = msg.get("invite").filter(|v| !v.is_null()).filter(|_| !sealed) {
+        alert["invite"] = invite.clone();
+    }
+    Some(alert)
+}
+
 fn upsert_child(tx: &Transaction, org: &str, table: &str, v: &Value) -> Result<()> {
     let (Some(key), Some(thread)) = (text(v, "id"), text(v, "conversation_id")) else { return Ok(()) };
     let parent: bool = tx.query_row(
@@ -1329,4 +1417,37 @@ mod tests {
         assert_eq!(one::<String>(&s, "SELECT group_concat(key || ':' || status) FROM mx_conversations"), "conv_a:open");
         assert_eq!(one::<i64>(&s, "SELECT COUNT(*) FROM mx_messages"), 0);
     }
+
+    #[test]
+    fn mx_alert_rings_only_for_new_inbound_inbox_mail() {
+        use serde_json::json;
+        let now = chrono::Utc::now();
+        let fresh = (now - chrono::Duration::minutes(1)).to_rfc3339();
+        let msg = json!({ "id": "msg_1", "is_inbound": true, "is_draft": false, "created_at": fresh,
+            "subject": "Your code", "from_address": "Acme <no-reply@acme.test>",
+            "body_plain": "Your sign-in code is 482910", "encryption_scheme": "none" });
+        let conv = json!({ "id": "conv_1", "status": "open" });
+        let a = mx_alert_from("org_1", &msg, None, &conv, now).expect("rings");
+        assert_eq!(a["key"], "conv_1");
+        assert_eq!(a["messageKey"], "msg_1");
+        assert_eq!(a["orgId"], "org_1");
+        assert_eq!(a["otp"]["code"], "482910");
+
+        let mut out = msg.clone();
+        out["is_inbound"] = json!(false);
+        assert!(mx_alert_from("org_1", &out, None, &conv, now).is_none(), "outbound");
+        assert!(mx_alert_from("org_1", &msg, None, &json!({ "id": "conv_1", "status": "spam" }), now).is_none(), "hidden thread");
+        let mut old = msg.clone();
+        old["created_at"] = json!((now - chrono::Duration::hours(2)).to_rfc3339());
+        assert!(mx_alert_from("org_1", &old, None, &conv, now).is_none(), "stale");
+
+        // Sealed: text only from what this device opened, and no sign-in detection.
+        let sealed = json!({ "id": "msg_2", "is_inbound": true, "created_at": fresh, "encryption_scheme": "x25519",
+            "subject": null, "body_plain": null });
+        let plain = json!({ "header": { "subject": "Code inside", "from": "a@b.test" }, "body": { "plain": "code 482910" } });
+        let a = mx_alert_from("org_1", &sealed, Some(&plain), &conv, now).expect("rings");
+        assert_eq!(a["subject"], "Code inside");
+        assert!(a.get("otp").is_none());
+    }
 }
+

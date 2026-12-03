@@ -1,3 +1,4 @@
+#if canImport(ActivityKit)   // not on Apple Vision Pro: Sources/Vision/NoLiveActivities.swift
 import ActivityKit
 import AppIntents
 import Foundation
@@ -59,3 +60,4 @@ struct MailActivityActionIntent: LiveActivityIntent {
         return .result()
     }
 }
+#endif

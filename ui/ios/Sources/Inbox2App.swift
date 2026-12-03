@@ -119,8 +119,11 @@ struct Inbox2App: App {
     static let refreshTaskId = "com.inbox2.refresh"
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: "main") {
             ThemedRoot()
+                #if os(visionOS)
+                .modifier(OpensCommandPanel())
+                #endif
                 .environmentObject(engine)
                 .environmentObject(themeManager)
                 .environmentObject(markRead)
@@ -174,10 +177,12 @@ struct Inbox2App: App {
                     PushRegistrar.cloud = cloud
                     // Bridge the shared objects to the CarPlay scene (created by UIKit,
                     // outside the SwiftUI environment — same weak-static pattern).
+                    #if !os(visionOS)
                     CarPlayLink.engine = engine
                     CarPlayLink.voice = voice
                     CarPlayLink.speaker = speaker
                     CarPlayLink.router = bridgeRouter
+                    #endif
                 }
                 // Jev triage metadata from the org: label names for MX rows + the
                 // classifiable Spaces pushed to the engine (sign-in / org switch;
@@ -286,7 +291,44 @@ struct Inbox2App: App {
             await MeetingAlarms.shared.reconcile(engine: engine, force: true)
             await Self.scheduleAppRefresh()
         }
+
+        #if os(visionOS)
+        // The command panel (docs/Vision-Pro.md): one, placed beside you as a utility
+        // panel, plain so its cards float as glass of their own.
+        Window("Incoming", id: "panel") {
+            visionWindow(CommandPanel())
+        }
+        .windowStyle(.plain)
+        .defaultSize(width: 440, height: 780)
+        .defaultWindowPlacement { _, _ in WindowPlacement(.utilityPanel) }
+
+        // One window per thread; opening a thread again brings its window forward.
+        WindowGroup(id: "thread", for: ThreadRef.self) { $ref in
+            if let ref { visionWindow(ThreadWindow(ref: ref)) }
+        }
+        .defaultSize(width: 820, height: 920)
+        #endif
     }
+
+    #if os(visionOS)
+    /// The app's shared objects and theme, for windows beside the main one.
+    private func visionWindow<V: View>(_ content: V) -> some View {
+        VisionThemed { content }
+            .environmentObject(engine)
+            .environmentObject(themeManager)
+            .environmentObject(markRead)
+            .environmentObject(drafts)
+            .environmentObject(chrome)
+            .environmentObject(cloud)
+            .environmentObject(privacy)
+            .environmentObject(voice)
+            .environmentObject(launch)
+            .environmentObject(speaker)
+            .environmentObject(bridgeRouter)
+            .environmentObject(voicePresence)
+            .environmentObject(readAloud)
+    }
+    #endif
 
     /// Pre-compose the daily brief now and every 30s while the app stays active, so the
     /// Bridge "speak my day" tap is instant. The core skips the (LLM) compose when the

@@ -5,6 +5,7 @@
 #   bin/ios-release                    # archive + export a signed .ipa
 #   bin/ios-release --upload           # …then upload to App Store Connect (TestFlight)
 #   bin/ios-release --xcframework      # rebuild InboxCore.xcframework first (after core changes)
+#   bin/ios-release --platform visionOS --upload   # the same app for Apple Vision Pro
 #
 # Signing: automatic, team KF53B4S5HD, using the "Apple Distribution" cert in the
 # keychain. -allowProvisioningUpdates lets Xcode create the App Store provisioning
@@ -25,10 +26,7 @@ SCHEME=Inbox2
 CONFIG=Release
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IOS_DIR="$ROOT/ui/ios"
-BUILD_DIR="$IOS_DIR/build/release"
-ARCHIVE="$BUILD_DIR/Inbox2.xcarchive"
-EXPORT_DIR="$BUILD_DIR/export"
-
+PLATFORM=iOS
 ASC_KEY_ID="${ASC_KEY_ID:-H9PLG58DB9}"
 ASC_ISSUER_ID="${ASC_ISSUER_ID:-d5f5385b-5e34-4d70-925d-0debd3a3e090}"
 
@@ -39,11 +37,21 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --upload)      DO_UPLOAD=1 ;;
     --xcframework) DO_XCFRAMEWORK=1 ;;
+    --platform)    PLATFORM="$2"; shift ;;
     -h|--help)     sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
   shift
 done
+
+case "$PLATFORM" in
+  iOS)      ALTOOL_TYPE=ios;      FW_PLATFORM=iPhoneOS ;;
+  visionOS) ALTOOL_TYPE=visionos; FW_PLATFORM=XROS ;;
+  *) echo "unknown platform: $PLATFORM (iOS or visionOS)" >&2; exit 2 ;;
+esac
+BUILD_DIR="$IOS_DIR/build/release-$PLATFORM"
+ARCHIVE="$BUILD_DIR/Inbox2.xcarchive"
+EXPORT_DIR="$BUILD_DIR/export"
 
 P8="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
 [ -f "$P8" ] || { echo "✗ API key not found at $P8" >&2; exit 1; }
@@ -71,10 +79,10 @@ if command -v xcodegen >/dev/null 2>&1; then
 fi
 
 # ── Archive ──────────────────────────────────────────────────────────────────
-echo "▸ archiving ($CONFIG) for generic iOS device"
+echo "▸ archiving ($CONFIG) for generic $PLATFORM device"
 rm -rf "$ARCHIVE"
 xcodebuild -project "$IOS_DIR/Inbox2.xcodeproj" -scheme "$SCHEME" \
-  -configuration "$CONFIG" -destination 'generic/platform=iOS' \
+  -configuration "$CONFIG" -destination "generic/platform=$PLATFORM" \
   -archivePath "$ARCHIVE" "${ASC_AUTH[@]}" \
   archive
 [ -d "$ARCHIVE" ] || { echo "✗ archive failed (no $ARCHIVE)" >&2; exit 1; }
@@ -85,6 +93,7 @@ xcodebuild -project "$IOS_DIR/Inbox2.xcodeproj" -scheme "$SCHEME" \
 APP_DIR="$ARCHIVE/Products/Applications/Inbox2.app"
 MIN_OS=$(plutil -extract MinimumOSVersion raw "$APP_DIR/Info.plist")
 for FW in "$APP_DIR"/Frameworks/*.framework; do
+  [ -d "$FW" ] || continue   # visionOS links no MediaPipe: no frameworks
   PLIST="$FW/Info.plist"
   fill() { /usr/libexec/PlistBuddy -c "Print :$1" "$PLIST" >/dev/null 2>&1 || plutil -replace "$1" -string "$2" "$PLIST"; }
   fill MinimumOSVersion "$MIN_OS"
@@ -93,7 +102,7 @@ for FW in "$APP_DIR"/Frameworks/*.framework; do
   fill CFBundleInfoDictionaryVersion 6.0
   fill CFBundleName "$(basename "$FW" .framework)"
   plutil -replace CFBundlePackageType -string FMWK "$PLIST"
-  plutil -replace CFBundleSupportedPlatforms -json '["iPhoneOS"]' "$PLIST"
+  plutil -replace CFBundleSupportedPlatforms -json "[\"$FW_PLATFORM\"]" "$PLIST"
   plutil -remove AvailableLibraries "$PLIST" 2>/dev/null || true
   plutil -remove XCFrameworkFormatVersion "$PLIST" 2>/dev/null || true
 done
@@ -111,9 +120,9 @@ echo "✓ exported: $IPA"
 # ── Optionally upload to App Store Connect (TestFlight) ──────────────────────
 if [ "$DO_UPLOAD" = 1 ]; then
   echo "▸ validating, then uploading to App Store Connect (key $ASC_KEY_ID)"
-  xcrun altool --validate-app -f "$IPA" --type ios \
+  xcrun altool --validate-app -f "$IPA" --type "$ALTOOL_TYPE" \
     --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
-  xcrun altool --upload-app -f "$IPA" --type ios \
+  xcrun altool --upload-app -f "$IPA" --type "$ALTOOL_TYPE" \
     --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
   echo "✓ uploaded — it'll appear in TestFlight after App Store Connect finishes processing."
 fi

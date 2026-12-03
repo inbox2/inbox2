@@ -1,4 +1,6 @@
+#if canImport(ActivityKit)
 import ActivityKit
+#endif
 import Foundation
 import UserNotifications
 
@@ -300,8 +302,10 @@ final class ZoneStore: ObservableObject {
 
     /// The end is what prunes a dismissal; a background launch only has the activity's.
     private func knownEnd(_ id: String) -> Date {
-        zones[id]?.end
-            ?? Activity<ZoneActivityAttributes>.activities.first { $0.attributes.zoneId == id }?.attributes.end
+        #if canImport(ActivityKit)
+        if let end = zones[id]?.end ?? Activity<ZoneActivityAttributes>.activities.first(where: { $0.attributes.zoneId == id })?.attributes.end { return end }
+        #endif
+        return zones[id]?.end
             ?? raised[id] ?? Date().addingTimeInterval(86_400)
     }
 
@@ -349,9 +353,11 @@ final class ZoneStore: ObservableObject {
         dismissed[id] = end
         raised[id] = nil
         prune(Date())
+        #if canImport(ActivityKit)
         for activity in Activity<ZoneActivityAttributes>.activities where activity.attributes.zoneId == id {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
         }
+        #endif
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [Self.idPrefix + id])
         center.removeDeliveredNotifications(withIdentifiers: [Self.idPrefix + id])
@@ -420,10 +426,12 @@ final class ZoneStore: ObservableObject {
             raised[active.id] = active.end
             Self.saveMap(raised, Self.raisedKey)
         }
+        #if canImport(ActivityKit)
         for activity in Activity<ZoneActivityAttributes>.activities
         where activity.attributes.zoneId != active?.id || activity.attributes.end != active?.end {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
         }
+        #endif
         // Re-evaluate (while we're alive) when the active zone ends or the next
         // notify-zone starts, so the card + Live Activity switch on time.
         wakeTimer?.cancel()
@@ -437,6 +445,7 @@ final class ZoneStore: ObservableObject {
                 self?.syncLiveActivity()
             }
         }
+        #if canImport(ActivityKit)
         guard let zone = active, AppActivity.isForeground, ActivityAuthorizationInfo().areActivitiesEnabled,
               !Activity<ZoneActivityAttributes>.activities.contains(where: { $0.attributes.zoneId == zone.id })
         else { return }
@@ -452,6 +461,7 @@ final class ZoneStore: ObservableObject {
         } catch {
             Log.ui.error("zone live activity failed: \(String(describing: error), privacy: .public)")
         }
+        #endif
     }
 
     /// "YYYY-MM-DD" for `repeat_until`.

@@ -87,3 +87,11 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: bin/ios-release --xcframework --upload
+
+      # Apple Vision Pro: the same app and core (the xcframework built above carries
+      # the xros slices), its own archive and upload (docs/Vision-Pro.md).
+      - name: Archive, export, upload (Apple Vision Pro)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: bin/ios-release --platform visionOS --upload
