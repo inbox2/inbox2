@@ -32,7 +32,7 @@ struct CommandPanel: View {
             if !queue.handled.isEmpty { handledTrail }
         }
         .padding(.top, Space.s4)
-        .frame(minWidth: 380, idealWidth: 440, maxWidth: 560)
+        .frame(minWidth: 400, idealWidth: 480, maxWidth: 600)
         // Handled elsewhere (main window, a thread window, another device): drop it.
         .onChange(of: engine.dataVersion) { _, _ in Task { await queue.reconcile() } }
         .onChange(of: cloud.revision) { _, _ in Task { await queue.reconcile() } }
@@ -137,40 +137,55 @@ struct CommandPanel: View {
     }
 }
 
-/// One card: sender, subject, snippet and the actions that fit it.
+/// One card: the desktop notification card (ui/web NotificationCard) on visionOS glass.
+/// Same anatomy: channel glyph + event label + time, a divider, the subject, the
+/// sender as a mono meta line, the snippet or sign-in code, a divider, a row of
+/// equal labelled actions, and the blue rail along the bottom. The rail does not
+/// count down here: cards stay until handled.
 struct IncomingCardView: View {
     let card: IncomingCard
-    @Environment(\.theme) private var theme
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
+    @EnvironmentObject private var engine: EngineModel
     @ObservedObject private var queue = CommandQueue.shared
     @State private var answering = false
 
+    @Environment(\.theme) private var theme
+    /// The desktop rail (`RAIL_COLORS.primary` = `--accent-warning`), from the active theme.
+    private var railBase: Color { theme.palette.accentWarning }
+    private var railHighlight: Color { railBase.mix(with: .white, by: 0.45) }
+    /// Text on a solid rail fill: white on dark accents, black on light ones (the
+    /// gold of Soirée and Groovebox).
+    private var onRail: Color {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(railBase).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return 0.299 * r + 0.587 * g + 0.114 * b > 0.6 ? .black : .white
+    }
+
     private var expanded: Bool { queue.expanded == card.id }
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 28, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 24, style: .continuous) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s3) {
+        VStack(alignment: .leading, spacing: 0) {
             head
-            if let code = card.otpCode {
-                Text(code)
-                    .font(AppFont.glyph(34, .semibold).monospaced())
-                    .textSelection(.enabled)
-            } else if let host = card.otpHost, card.otpLink != nil {
-                Label("Opens \(host)", systemImage: "link")
-                    .font(AppFont.body(.semibold))
-            }
-            if !card.snippet.isEmpty, card.otpCode == nil {
-                Text(card.snippet)
-                    .font(AppFont.sm)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(expanded ? 12 : 2)
-            }
-            if let invite = card.invite, invite.isRequest { inviteStrip(invite) }
-            actions
+            Divider()
+            Text(card.subject)
+                .font(AppFont.title3)
+                .lineLimit(expanded ? 3 : 1)
+                .padding(.horizontal, Space.s4)
+                .padding(.top, Space.s3)
+                .padding(.bottom, Space.s1)
+            detail
+            if let invite = card.invite, invite.isRequest { inviteRow(invite) }
+            actions.padding([.horizontal, .bottom], Space.s3).padding(.top, Space.s1)
         }
-        .padding(Space.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) {
+            LinearGradient(colors: [railBase, railHighlight], startPoint: .leading, endPoint: .trailing)
+                .frame(height: 3)
+                .shadow(color: railBase.opacity(0.6), radius: 6)
+        }
+        .clipShape(shape)
         .glassBackgroundEffect(in: shape)
         .contentShape(.hoverEffect, shape)
         .hoverEffect(.highlight)
@@ -193,88 +208,155 @@ struct IncomingCardView: View {
         .accessibilityAction(named: "Open in window") { openThread() }
     }
 
+    /// Event row: channel glyph, the coloured upper-case label, time, dismiss.
     private var head: some View {
-        HStack(alignment: .top, spacing: Space.s3) {
-            AvatarRing(initials: MailAddress.initials(card.from), size: 44,
-                       seed: MailAddress.seed(card.senderEmail.isEmpty ? card.id : card.senderEmail),
-                       email: card.senderEmail.isEmpty ? nil : card.senderEmail)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(card.senderName)
-                        .font(AppFont.body(.semibold))
-                        .lineLimit(1)
-                    Spacer(minLength: Space.s2)
-                    Text(card.receivedAt, style: .relative)
-                        .font(AppFont.xs)
-                        .foregroundStyle(.tertiary)
-                        .monospacedDigit()
-                }
-                Text(card.subject)
-                    .font(AppFont.md(.medium))
-                    .lineLimit(expanded ? 4 : 1)
-            }
-        }
-    }
-
-    @ViewBuilder private var actions: some View {
         HStack(spacing: Space.s2) {
-            if card.otpCode != nil {
-                primary("Copy & delete", "doc.on.doc") { queue.copyCode(card) }
-            } else if card.otpLink != nil {
-                primary("Open & delete", "safari") { queue.openLink(card, open: openURL) }
-            } else {
-                action("Read", "envelope.open") { queue.act(card, verb: ConversationAction.markRead.verb) }
+            channelGlyph
+            // A solid tag, not coloured text: it reads on bright and dark glass alike.
+            Text(eventLabel.uppercased())
+                .font(AppFont.xs3(.bold))
+                .tracking(0.7)
+                .foregroundStyle(onRail)
+                .lineLimit(1)
+                .padding(.horizontal, Space.s2)
+                .padding(.vertical, Space.s1 / 2)
+                .background(railBase, in: Capsule())
+            Spacer(minLength: 8)
+            Text(card.receivedAt, style: .relative)
+                .font(AppFont.mono(11))
+                .foregroundStyle(.tertiary)
+                .monospacedDigit()
+            Button { queue.dismiss(card) } label: {
+                Image(systemName: "xmark").font(AppFont.glyph(10, .semibold))
             }
-            action("Archive", "archivebox") { queue.act(card, verb: ConversationAction.archive.verb) }
-            action("Delete", "trash", role: .destructive) { queue.act(card, verb: ConversationAction.trash.verb) }
-            if card.otpCode == nil, card.otpLink == nil {
-                action("Reply", "arrowshape.turn.up.left") { openThread(reply: true) }
-            }
+            .buttonStyle(.borderless)
+            .buttonBorderShape(.circle)
+            .foregroundStyle(.secondary)
+            .help("Remove from panel")
         }
-        .labelStyle(.iconOnly)
+        .padding(.leading, Space.s4)
+        .padding(.trailing, Space.s3)
+        .padding(.vertical, Space.s2)
     }
 
-    private func inviteStrip(_ invite: ClientInvite) -> some View {
+    private var eventLabel: String {
+        if card.otpCode != nil || card.otpLink != nil { return "Sign-in" }
+        if card.invite?.isRequest == true { return "Invitation" }
+        return "New message"
+    }
+
+    /// The channel's brand mark (inbox2 cube for MX mail) on a small light tile,
+    /// like the desktop card's 16px provider icon.
+    private var channelGlyph: some View {
+        let asset = card.orgId != nil ? "ch-unified"
+            : ChannelAvatar.brandLogo(for: engine.accounts.first { $0.id == card.accountKey }?.provider ?? "")
+        return RoundedRectangle(cornerRadius: 5, style: .continuous)
+            .fill(Color.unifiedLogoTile)
+            .frame(width: 20, height: 20)
+            .overlay {
+                if let ui = BundledImage.named(asset) {
+                    Image(uiImage: ui).resizable().scaledToFit().padding(Space.s1)
+                }
+            }
+    }
+
+    /// Sender meta line (name • email, mono), then the code, the link host or the snippet.
+    private var detail: some View {
         VStack(alignment: .leading, spacing: Space.s2) {
-            Label(invite.summary ?? "Meeting invite", systemImage: "calendar")
-                .font(AppFont.sm(.semibold))
+            Text(card.senderEmail.isEmpty || card.senderEmail == card.senderName ? card.senderName : "\(card.senderName) • \(card.senderEmail)")
+                .font(AppFont.mono(12))
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
+            if let code = card.otpCode {
+                Text(code)
+                    .font(AppFont.mono(28, .bold))
+                    .tracking(3)
+                    .textSelection(.enabled)
+            } else if let host = card.otpHost, card.otpLink != nil {
+                HStack(spacing: Space.s2) {
+                    Text("Opens").font(AppFont.xs(.semibold)).foregroundStyle(.secondary)
+                    Text(host)
+                        .font(AppFont.mono(12, .medium))
+                        .padding(.horizontal, Space.s2).padding(.vertical, Space.s1)
+                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+            } else if !card.snippet.isEmpty {
+                Text(card.snippet)
+                    .font(AppFont.xs)
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(2)
+                    .lineLimit(expanded ? 12 : 2)
+            }
+        }
+        .padding(.horizontal, Space.s4)
+        .padding(.bottom, Space.s3)
+    }
+
+    /// The desktop InviteActions: when, then Accept (blue) and Decline.
+    private func inviteRow(_ invite: ClientInvite) -> some View {
+        VStack(alignment: .leading, spacing: Space.s3) {
+            // What the meeting is, then when: the mail's subject is often generic.
+            Label(invite.summary ?? "Meeting invitation", systemImage: "calendar")
+                .font(AppFont.xs(.semibold))
             if let when = invite.whenLabel {
                 Text(when).font(AppFont.xs).foregroundStyle(.secondary)
             }
             if let status = card.inviteStatus {
                 Text(status == "accepted" ? "You accepted" : status == "declined" ? "You declined" : "You're tentative")
                     .font(AppFont.xs(.semibold))
-                    .foregroundStyle(theme.palette.accentSuccess)
+                    .foregroundStyle(status == "accepted" ? theme.palette.accentSuccess
+                                     : status == "declined" ? theme.palette.statusDangerText : theme.palette.accentAmber)
             } else {
-                // Tentative stays in the thread's banner, as on the desktop card.
                 HStack(spacing: Space.s2) {
-                    Button("Accept") { rsvp("accepted") }
-                        .buttonStyle(.borderedProminent)
-                    Button("Decline") { rsvp("declined") }
-                        .buttonStyle(.bordered)
+                    Button { rsvp("accepted") } label: { Label("Accept", systemImage: "checkmark").frame(maxWidth: .infinity).foregroundStyle(onRail) }
+                        .buttonStyle(.borderedProminent).tint(railBase)
+                    Button { rsvp("declined") } label: { Label("Decline", systemImage: "xmark").frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered).tint(nil)
                 }
                 .disabled(answering)
-                .font(AppFont.sm(.semibold))
             }
         }
-        .padding(Space.s3)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, Space.s3)
+        .padding(.bottom, Space.s3)
     }
 
-    private func primary(_ title: String, _ icon: String, run: @escaping () -> Void) -> some View {
-        Button(action: run) { Label(title, systemImage: icon).labelStyle(.titleAndIcon) }
-            .buttonStyle(.borderedProminent)
-            .font(AppFont.sm(.semibold))
+    /// The desktop card's actions as visionOS buttons (HIG): icon-only circles on the
+    /// thin material, the label shows on look. A sign-in card leads with its labelled
+    /// action, the one prominent button.
+    private var actions: some View {
+        HStack(spacing: Space.s3) {
+            if card.otpCode != nil {
+                prominent("Copy & delete", "doc.on.doc") { queue.copyCode(card) }
+            } else if card.otpLink != nil {
+                prominent("Open & delete", "safari") { queue.openLink(card, open: openURL) }
+            } else {
+                circle("Read", "envelope.open") { queue.act(card, verb: ConversationAction.markRead.verb) }
+            }
+            circle("Archive", "archivebox") { queue.act(card, verb: ConversationAction.archive.verb) }
+            circle("Delete", "trash", role: .destructive) { queue.act(card, verb: ConversationAction.trash.verb) }
+            if card.otpCode == nil, card.otpLink == nil {
+                circle("Reply", "arrowshape.turn.up.left") { openThread(reply: true) }
+            }
+            Spacer(minLength: 0)
+        }
+        .tint(nil)
     }
 
-    private func action(_ title: String, _ icon: String, role: ButtonRole? = nil, run: @escaping () -> Void) -> some View {
-        Button(role: role, action: run) { Label(title, systemImage: icon) }
+    private func circle(_ title: String, _ icon: String, role: ButtonRole? = nil, run: @escaping () -> Void) -> some View {
+        Button(role: role, action: run) { Image(systemName: icon) }
             .buttonStyle(.bordered)
             .buttonBorderShape(.circle)
+            .controlSize(.large)
+            .foregroundStyle(role == .destructive ? AnyShapeStyle(theme.palette.statusDangerText) : AnyShapeStyle(.primary))
             .help(title)
             .accessibilityLabel(title)
+    }
+
+    private func prominent(_ title: String, _ icon: String, run: @escaping () -> Void) -> some View {
+        Button(action: run) { Label(title, systemImage: icon).padding(.horizontal, Space.s1).foregroundStyle(onRail) }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .tint(railBase)
     }
 
     private func rsvp(_ status: String) {
@@ -290,4 +372,5 @@ struct IncomingCardView: View {
         openWindow(id: "thread", value: card.thread)
     }
 }
+
 #endif

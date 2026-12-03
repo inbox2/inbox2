@@ -31,6 +31,14 @@ stay until they are handled**:
 - **Tap** a card to see more of it. **Double-tap** opens the thread in its own window.
   Long-press gives the same actions plus "Remove from panel".
 
+Each card is the desktop card (`NotificationCard`) on visionOS glass: channel logo, the
+event as a solid accent tag, time, a ×; the subject, "Name • email" in mono, the snippet
+or sign-in code; the theme's accent (`accentWarning`, the desktop rail colour) as a rail
+along the bottom. The actions follow Apple's visionOS button rules: icon-only circles on
+the thin material (the label shows on look), Delete in the theme's danger red, and only the sign-in
+action as a labelled prominent capsule. Labelled bevels, a primary-plus-More row, a
+toolbar strip and tap-to-reveal were tried in the simulator on 2026-12-03; the circles won.
+
 Card actions are the desktop card's:
 
 | Mail | Actions |

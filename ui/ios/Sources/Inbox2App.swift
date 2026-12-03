@@ -299,7 +299,7 @@ struct Inbox2App: App {
             visionWindow(CommandPanel())
         }
         .windowStyle(.plain)
-        .defaultSize(width: 440, height: 780)
+        .defaultSize(width: 480, height: 900)
         .defaultWindowPlacement { _, _ in WindowPlacement(.utilityPanel) }
 
         // One window per thread; opening a thread again brings its window forward.
