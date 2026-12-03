@@ -103,6 +103,17 @@ final class ZoneStore: ObservableObject {
             .max { $0.start < $1.start }
     }
 
+    #if DEBUG
+    /// `-inbox2.panelDemo YES` (Vision Pro simulator checks): one made-up running zone.
+    func fillDemo() {
+        let f = ISO8601DateFormatter(), now = Date()
+        let json = #"{"id":"zone_demo","name":"Deep work: spring plan","note":"Mail can wait until the hour is up.","category_id":"cat_demo","start_at":"\#(f.string(from: now.addingTimeInterval(-1500)))","end_at":"\#(f.string(from: now.addingTimeInterval(3900)))"}"#
+        guard let z = try? JSONDecoder().decode(CloudZone.self, from: Data(json.utf8)) else { return }
+        zones[z.id] = z
+        categories = [CloudZoneCategory(id: "cat_demo", name: "Focus", color: "violet", position: 0)]
+    }
+    #endif
+
     // MARK: - Loading
 
     /// The window already sits inside what's been fetched (the day view skips a

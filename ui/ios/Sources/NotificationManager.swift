@@ -333,6 +333,8 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         // a banner would be the same mail twice. Meeting alarms still present.
         let mail: Set<String> = [Self.mailCategory, Self.otpCodeCategory, Self.otpLinkCategory]
         if mail.contains(notification.request.content.categoryIdentifier) { return completionHandler([.list]) }
+        // A zone start shows as the panel's focus card.
+        if notification.request.content.threadIdentifier == "zones" { return completionHandler([.list]) }
         #endif
         completionHandler([.banner, .sound, .list])
     }

@@ -533,7 +533,10 @@ struct RootTabs: View {
             }
             .background(theme.palette.bgBase.ignoresSafeArea())
             // "You're in the zone" — above every tab while a notify-zone runs.
+            // (Vision Pro: on the command panel instead, PanelZoneCard.)
+            #if !os(visionOS)
             .safeAreaInset(edge: .top, spacing: 0) { ZoneBanner() }
+            #endif
             .overlay {
                 if showFolders {
                     FolderDrawer(isPresented: $showFolders, selection: $selectedFolder, provider: activeProvider)

@@ -18,6 +18,7 @@ struct CommandPanel: View {
             header
             ScrollView {
                 LazyVStack(spacing: Space.s3) {
+                    PanelZoneCard()
                     if queue.cards.isEmpty { empty }
                     ForEach(queue.cards) { card in
                         IncomingCardView(card: card)
@@ -37,7 +38,7 @@ struct CommandPanel: View {
         .onChange(of: engine.dataVersion) { _, _ in Task { await queue.reconcile() } }
         .onChange(of: cloud.revision) { _, _ in Task { await queue.reconcile() } }
         #if DEBUG
-        .task { if UserDefaults.standard.bool(forKey: "inbox2.panelDemo"), queue.cards.isEmpty { queue.fillDemo() } }
+        .task { if UserDefaults.standard.bool(forKey: "inbox2.panelDemo"), queue.cards.isEmpty { queue.fillDemo(); ZoneStore.shared.fillDemo() } }
         #endif
     }
 
@@ -154,13 +155,8 @@ struct IncomingCardView: View {
     /// The desktop rail (`RAIL_COLORS.primary` = `--accent-warning`), from the active theme.
     private var railBase: Color { theme.palette.accentWarning }
     private var railHighlight: Color { railBase.mix(with: .white, by: 0.45) }
-    /// Text on a solid rail fill: white on dark accents, black on light ones (the
-    /// gold of Soirée and Groovebox).
-    private var onRail: Color {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        UIColor(railBase).getRed(&r, green: &g, blue: &b, alpha: &a)
-        return 0.299 * r + 0.587 * g + 0.114 * b > 0.6 ? .black : .white
-    }
+    /// Text on a solid rail fill: black or white by contrast (black on the gold themes).
+    private var onRail: Color { railBase.inkOnTop }
 
     private var expanded: Bool { queue.expanded == card.id }
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 24, style: .continuous) }

@@ -69,6 +69,16 @@ struct OpensCommandPanel: ViewModifier {
     func body(content: Content) -> some View {
         content
             .task { if multiple { openWindow(id: "panel") } }
+            // A zone starting brings the panel back: its focus card is the reminder.
+            .task {
+                var shown: String?
+                while !Task.isCancelled {
+                    let id = ZoneStore.shared.cardZone(at: .now)?.id
+                    if let id, id != shown, multiple { openWindow(id: "panel") }
+                    shown = id
+                    try? await Task.sleep(for: .seconds(15))
+                }
+            }
             .ornament(attachmentAnchor: .scene(.bottom)) {
                 Button { openWindow(id: "panel") } label: {
                     Label("Incoming", systemImage: "rectangle.stack.badge.person.crop")
