@@ -119,188 +119,32 @@ struct Inbox2App: App {
     static let refreshTaskId = "com.inbox2.refresh"
 
     var body: some Scene {
-        WindowGroup(id: "main") {
-            ThemedRoot()
-                #if os(visionOS)
-                .modifier(OpensCommandPanel())
-                #endif
-                .environmentObject(engine)
-                .environmentObject(themeManager)
-                .environmentObject(markRead)
-                .environmentObject(drafts)
-                .environmentObject(chrome)
-                .environmentObject(cloud)
-                .environmentObject(privacy)
-                .environmentObject(voice)
-                .environmentObject(launch)
-                .environmentObject(speaker)
-                .environmentObject(bridgeRouter)
-                .environmentObject(voicePresence)
-                .environmentObject(readAloud)
-                // Mirror the From-identity list + domain token so the "Send to Inbox2"
-                // share extension can compose; pick up any sends it queued for us.
-                .task {
-                    ShareSync.writeContext(engine: engine, cloud: cloud)
-                    await ShareSync.drain(engine: engine, cloud: cloud)
-                    // Notification-button actions taken while the process was dead.
-                    await NotificationManager.shared.drainPendingActions()
-                    // Mail Live Activity: adopt push-started cards, report ActivityKit
-                    // tokens, and put the newest unread on the lock screen.
-                    MailActivityManager.shared.startObserving()
-                    await MailActivityManager.shared.refresh()
-                }
-                // Card tap (inbox2://conversation/<key>) opens the thread; the inbox
-                // consumes pendingConversationKey exactly like a notification tap.
-                .onOpenURL { url in
-                    guard url.scheme == "inbox2" else { return }
-                    if url.host() == "conversation", !url.lastPathComponent.isEmpty, url.lastPathComponent != "/" {
-                        NotificationManager.shared.pendingConversationKey = url.lastPathComponent
-                    } else if url.host() == "calendar" {
-                        chrome.showCalendar = true
-                    }
-                }
-                // Mirror cloud-synced per-channel open-tracking config into the local
-                // engine at launch (re-fires when sign-in settles or the account list
-                // loads) — async, so it never blocks startup (docs/Open-Tracking.md).
-                .task(id: "\(cloud.state)-\(engine.accounts.count)") {
-                    await engine.mirrorChannelTracking(cloud: cloud)
-                }
-                // Queue the next background refresh whenever we leave the foreground.
-                // On return to foreground, re-evaluate device capabilities so the
-                // On-device AI lane reflects Apple Intelligence becoming ready/enabled
-                // after launch, rather than the cold-boot snapshot.
-                // Hand the silent-push handler its engine (weak static — the
-                // delegate is created by UIKit before the StateObjects exist).
-                .task {
-                    KokoroCache.armMemoryPressureUnload()
-                    PushRegistrar.engine = engine
-                    PushRegistrar.cloud = cloud
-                    // Bridge the shared objects to the CarPlay scene (created by UIKit,
-                    // outside the SwiftUI environment — same weak-static pattern).
-                    #if !os(visionOS)
-                    CarPlayLink.engine = engine
-                    CarPlayLink.voice = voice
-                    CarPlayLink.speaker = speaker
-                    CarPlayLink.router = bridgeRouter
-                    #endif
-                }
-                // Jev triage metadata from the org: label names for MX rows + the
-                // classifiable Spaces pushed to the engine (sign-in / org switch;
-                // foreground re-runs it below).
-                .task(id: "\(cloud.isSignedIn)|\(cloud.currentOrgId ?? "")") { await cloud.syncTriageMeta() }
-                // Calendar zones: pull the near window and arm their alerts on sign-in
-                // (and clear them all on sign-out). Foreground re-runs it below.
-                .task(id: cloud.isSignedIn) { await ZoneStore.shared.refresh() }
-                .onChange(of: scenePhase) { _, phase in
-                    switch phase {
-                    case .background:
-                        // Gate on-device model LOADS off (the background triage worker
-                        // then defers ambiguous threads / uses OpenAI instead of cold-
-                        // loading ~1 GB) and free the resident model — a suspended app
-                        // holding it was the dominant jetsam trigger in the field.
-                        AppActivity.isForeground = false
-                        Self.scheduleAppRefresh()
-                        briefPrewarmTask?.cancel(); briefPrewarmTask = nil
-                        // Off the main thread: unload() waits on the lock held for a
-                        // whole model build, and a blocked main thread here is a
-                        // watchdog kill.
-                        DispatchQueue.global(qos: .userInitiated).async { LiteRTEngine.shared.unload() }
-                        // Same reason as the LLM: the Kokoro TTS engine is ~330 MB and
-                        // was never released once loaded, so a suspended app sat on it.
-                        Task { await KokoroCache.shared.unload() }
-                        engine.dropAttachmentMemory()
-                    case .active:
-                        AppActivity.isForeground = true
-                        // Re-pin the appearance on the actual windows (they don't
-                        // exist at init) so switcher snapshots keep the theme.
-                        themeManager.syncWindowOverride()
-                        // Refresh the share-extension context and flush any sends it queued
-                        // (connected-channel mail it couldn't deliver from its sandbox).
-                        ShareSync.writeContext(engine: engine, cloud: cloud)
-                        Task { await ShareSync.drain(engine: engine, cloud: cloud) }
-                        engine.refreshDeviceProfile()
-                        startBriefPrewarm()
-                        // Completes a push registration deferred for lack of a bearer
-                        // (no-op once registered).
-                        Task { await PushRegistrar.ensureRegistered() }
-                        // Foreground is the only time iOS lets us START a card.
-                        Task { await MailActivityManager.shared.refresh() }
-                        // Resync the app-icon badge to the live unread count and
-                        // drop any notification for mail already read/dealt-with.
-                        Task { await engine.refreshChannelBadge() }
-                        Task { await cloud.refreshUnreadCount() }
-                        // Re-pull /account so a domain added/removed elsewhere shows
-                        // up without a relaunch (no realtime channel on mobile).
-                        Task { await cloud.refreshAccount(); await cloud.syncTriageMeta() }
-                        Task { await PushRegistrar.reconcileDeliveredNotifications(engine: engine) }
-                        // A backgrounded app doesn't sync — BGAppRefresh is opportunistic
-                        // and often never fires — so returning to it showed mail that had
-                        // been deleted/read on another device until you pulled to refresh.
-                        // Re-sync the local channels and re-query the domain lists (nothing
-                        // local changed, so `revision` wouldn't bump on its own).
-                        // ponytail: fixed 60s throttle, not a real last-sync timestamp —
-                        // app-flipping must not hammer Gmail (403s on its per-minute quota).
-                        if Date().timeIntervalSince(lastForegroundSync) > 60 {
-                            lastForegroundSync = Date()
-                            engine.sync()
-                            cloud.revision += 1
-                        }
-                        // Re-arm the pre-scheduled meeting alarms against the current
-                        // calendar (moved/cancelled meetings, and the next ones past
-                        // the 32-deep window we keep pending).
-                        Task { await MeetingAlarms.shared.reconcile(engine: engine, force: true) }
-                        // Zones edited elsewhere + the only moment iOS lets us start
-                        // the zone Live Activity.
-                        Task { await ZoneStore.shared.refresh() }
-                    case .inactive:
-                        // Pin the resolved appearance before iOS renders the
-                        // app-switcher snapshots (see freezeWindowStyle docs).
-                        themeManager.freezeWindowStyle()
-                        briefPrewarmTask?.cancel(); briefPrewarmTask = nil
-                    @unknown default: break
-                    }
-                }
-                // Keep the app-icon badge live with the unread count. `dataVersion`
-                // bumps on every local change too (mark-read/archive/trash via the
-                // engine), not just sync events — so reading mail in-app updates the
-                // badge immediately, without waiting for the next sync or foreground.
-                .onChange(of: engine.dataVersion) { _, _ in
-                    Task { await engine.refreshChannelBadge() }
-                    // Calendar changes land in the same bump (`calendar-changed`), so
-                    // a meeting created/moved/deleted while we're open re-arms its
-                    // alarm. Self-throttled — this fires on mark-read too.
-                    Task { await MeetingAlarms.shared.reconcile(engine: engine) }
-                }
-                .onChange(of: cloud.revision) { _, _ in
-                    Task { await cloud.refreshUnreadCount() }
-                }
-        }
-        // No APNs: instead, iOS periodically wakes us for a background refresh. We
-        // sync all accounts; the core's post-sync rule scan emits `new-message`,
-        // which becomes a local notification — push-like delivery, zero server infra.
-        .backgroundTask(.appRefresh(Self.refreshTaskId)) {
-            _ = await engine.syncAllAndWait()
-            // Deliver any share-extension sends queued while the app was closed.
-            await ShareSync.drain(engine: engine, cloud: cloud)
-            // Both halves: refreshChannelBadge re-applies channel + last-known
-            // domain, so a stale domain count would clobber a server-pushed badge.
-            await cloud.refreshUnreadCount()
-            await engine.refreshChannelBadge()
-            // The alarms themselves don't need us awake — but this is the only
-            // chance to notice a meeting that moved while the app was closed.
-            await MeetingAlarms.shared.reconcile(engine: engine, force: true)
-            await Self.scheduleAppRefresh()
-        }
+        #if os(visionOS)
+        // One main window: Inbox (the panel, the zone and meeting cards) brings it
+        // forward; a WindowGroup would open a second inbox each time.
+        Window("Inbox2", id: "main") { mainRoot }
+            .backgroundTask(.appRefresh(Self.refreshTaskId)) { await appRefresh() }
+        #else
+        WindowGroup(id: "main") { mainRoot }
+            .backgroundTask(.appRefresh(Self.refreshTaskId)) { await appRefresh() }
+        #endif
 
         #if os(visionOS)
-        // The command panel (docs/Vision-Pro.md): one, placed beside you as a utility
-        // panel, plain so its cards float as glass of their own.
+        // The command panel (docs/Vision-Pro.md): one, to the right of the inbox,
+        // plain so its cards float as glass of their own.
         Window("Incoming", id: "panel") {
             visionWindow(CommandPanel())
         }
         .windowStyle(.plain)
         .defaultSize(width: 480, height: 900)
-        .defaultWindowPlacement { _, _ in WindowPlacement(.utilityPanel) }
+        // Beside the main window, never behind it: as a utility panel it went up
+        // behind the inbox, which hid its grab bar, so it could not be moved.
+        .defaultWindowPlacement { _, context in
+            if let main = context.windows.first(where: { $0.id == "main" }) {
+                return WindowPlacement(.trailing(main))
+            }
+            return WindowPlacement(.utilityPanel)
+        }
 
         // One window per thread; opening a thread again brings its window forward.
         WindowGroup(id: "thread", for: ThreadRef.self) { $ref in
@@ -308,6 +152,181 @@ struct Inbox2App: App {
         }
         .defaultSize(width: 820, height: 920)
         #endif
+    }
+
+    /// The main window: the iOS app as it is, with the app-wide wiring.
+    private var mainRoot: some View {
+        ThemedRoot()
+            #if os(visionOS)
+            .modifier(OpensCommandPanel())
+            #endif
+            .environmentObject(engine)
+            .environmentObject(themeManager)
+            .environmentObject(markRead)
+            .environmentObject(drafts)
+            .environmentObject(chrome)
+            .environmentObject(cloud)
+            .environmentObject(privacy)
+            .environmentObject(voice)
+            .environmentObject(launch)
+            .environmentObject(speaker)
+            .environmentObject(bridgeRouter)
+            .environmentObject(voicePresence)
+            .environmentObject(readAloud)
+            // Mirror the From-identity list + domain token so the "Send to Inbox2"
+            // share extension can compose; pick up any sends it queued for us.
+            .task {
+                ShareSync.writeContext(engine: engine, cloud: cloud)
+                await ShareSync.drain(engine: engine, cloud: cloud)
+                // Notification-button actions taken while the process was dead.
+                await NotificationManager.shared.drainPendingActions()
+                // Mail Live Activity: adopt push-started cards, report ActivityKit
+                // tokens, and put the newest unread on the lock screen.
+                MailActivityManager.shared.startObserving()
+                await MailActivityManager.shared.refresh()
+            }
+            // Card tap (inbox2://conversation/<key>) opens the thread; the inbox
+            // consumes pendingConversationKey exactly like a notification tap.
+            .onOpenURL { url in
+                guard url.scheme == "inbox2" else { return }
+                if url.host() == "conversation", !url.lastPathComponent.isEmpty, url.lastPathComponent != "/" {
+                    NotificationManager.shared.pendingConversationKey = url.lastPathComponent
+                } else if url.host() == "calendar" {
+                    chrome.showCalendar = true
+                }
+            }
+            // Mirror cloud-synced per-channel open-tracking config into the local
+            // engine at launch (re-fires when sign-in settles or the account list
+            // loads) — async, so it never blocks startup (docs/Open-Tracking.md).
+            .task(id: "\(cloud.state)-\(engine.accounts.count)") {
+                await engine.mirrorChannelTracking(cloud: cloud)
+            }
+            // Queue the next background refresh whenever we leave the foreground.
+            // On return to foreground, re-evaluate device capabilities so the
+            // On-device AI lane reflects Apple Intelligence becoming ready/enabled
+            // after launch, rather than the cold-boot snapshot.
+            // Hand the silent-push handler its engine (weak static — the
+            // delegate is created by UIKit before the StateObjects exist).
+            .task {
+                KokoroCache.armMemoryPressureUnload()
+                PushRegistrar.engine = engine
+                PushRegistrar.cloud = cloud
+                // Bridge the shared objects to the CarPlay scene (created by UIKit,
+                // outside the SwiftUI environment — same weak-static pattern).
+                #if !os(visionOS)
+                CarPlayLink.engine = engine
+                CarPlayLink.voice = voice
+                CarPlayLink.speaker = speaker
+                CarPlayLink.router = bridgeRouter
+                #endif
+            }
+            // Jev triage metadata from the org: label names for MX rows + the
+            // classifiable Spaces pushed to the engine (sign-in / org switch;
+            // foreground re-runs it below).
+            .task(id: "\(cloud.isSignedIn)|\(cloud.currentOrgId ?? "")") { await cloud.syncTriageMeta() }
+            // Calendar zones: pull the near window and arm their alerts on sign-in
+            // (and clear them all on sign-out). Foreground re-runs it below.
+            .task(id: cloud.isSignedIn) { await ZoneStore.shared.refresh() }
+            .onChange(of: scenePhase) { _, phase in
+                switch phase {
+                case .background:
+                    // Gate on-device model LOADS off (the background triage worker
+                    // then defers ambiguous threads / uses OpenAI instead of cold-
+                    // loading ~1 GB) and free the resident model — a suspended app
+                    // holding it was the dominant jetsam trigger in the field.
+                    AppActivity.isForeground = false
+                    Self.scheduleAppRefresh()
+                    briefPrewarmTask?.cancel(); briefPrewarmTask = nil
+                    // Off the main thread: unload() waits on the lock held for a
+                    // whole model build, and a blocked main thread here is a
+                    // watchdog kill.
+                    DispatchQueue.global(qos: .userInitiated).async { LiteRTEngine.shared.unload() }
+                    // Same reason as the LLM: the Kokoro TTS engine is ~330 MB and
+                    // was never released once loaded, so a suspended app sat on it.
+                    Task { await KokoroCache.shared.unload() }
+                    engine.dropAttachmentMemory()
+                case .active:
+                    AppActivity.isForeground = true
+                    // Re-pin the appearance on the actual windows (they don't
+                    // exist at init) so switcher snapshots keep the theme.
+                    themeManager.syncWindowOverride()
+                    // Refresh the share-extension context and flush any sends it queued
+                    // (connected-channel mail it couldn't deliver from its sandbox).
+                    ShareSync.writeContext(engine: engine, cloud: cloud)
+                    Task { await ShareSync.drain(engine: engine, cloud: cloud) }
+                    engine.refreshDeviceProfile()
+                    startBriefPrewarm()
+                    // Completes a push registration deferred for lack of a bearer
+                    // (no-op once registered).
+                    Task { await PushRegistrar.ensureRegistered() }
+                    // Foreground is the only time iOS lets us START a card.
+                    Task { await MailActivityManager.shared.refresh() }
+                    // Resync the app-icon badge to the live unread count and
+                    // drop any notification for mail already read/dealt-with.
+                    Task { await engine.refreshChannelBadge() }
+                    Task { await cloud.refreshUnreadCount() }
+                    // Re-pull /account so a domain added/removed elsewhere shows
+                    // up without a relaunch (no realtime channel on mobile).
+                    Task { await cloud.refreshAccount(); await cloud.syncTriageMeta() }
+                    Task { await PushRegistrar.reconcileDeliveredNotifications(engine: engine) }
+                    // A backgrounded app doesn't sync — BGAppRefresh is opportunistic
+                    // and often never fires — so returning to it showed mail that had
+                    // been deleted/read on another device until you pulled to refresh.
+                    // Re-sync the local channels and re-query the domain lists (nothing
+                    // local changed, so `revision` wouldn't bump on its own).
+                    // ponytail: fixed 60s throttle, not a real last-sync timestamp —
+                    // app-flipping must not hammer Gmail (403s on its per-minute quota).
+                    if Date().timeIntervalSince(lastForegroundSync) > 60 {
+                        lastForegroundSync = Date()
+                        engine.sync()
+                        cloud.revision += 1
+                    }
+                    // Re-arm the pre-scheduled meeting alarms against the current
+                    // calendar (moved/cancelled meetings, and the next ones past
+                    // the 32-deep window we keep pending).
+                    Task { await MeetingAlarms.shared.reconcile(engine: engine, force: true) }
+                    // Zones edited elsewhere + the only moment iOS lets us start
+                    // the zone Live Activity.
+                    Task { await ZoneStore.shared.refresh() }
+                case .inactive:
+                    // Pin the resolved appearance before iOS renders the
+                    // app-switcher snapshots (see freezeWindowStyle docs).
+                    themeManager.freezeWindowStyle()
+                    briefPrewarmTask?.cancel(); briefPrewarmTask = nil
+                @unknown default: break
+                }
+            }
+            // Keep the app-icon badge live with the unread count. `dataVersion`
+            // bumps on every local change too (mark-read/archive/trash via the
+            // engine), not just sync events — so reading mail in-app updates the
+            // badge immediately, without waiting for the next sync or foreground.
+            .onChange(of: engine.dataVersion) { _, _ in
+                Task { await engine.refreshChannelBadge() }
+                // Calendar changes land in the same bump (`calendar-changed`), so
+                // a meeting created/moved/deleted while we're open re-arms its
+                // alarm. Self-throttled — this fires on mark-read too.
+                Task { await MeetingAlarms.shared.reconcile(engine: engine) }
+            }
+            .onChange(of: cloud.revision) { _, _ in
+                Task { await cloud.refreshUnreadCount() }
+            }
+    }
+
+    // No APNs: instead, iOS periodically wakes us for a background refresh. We
+    // sync all accounts; the core's post-sync rule scan emits `new-message`,
+    // which becomes a local notification — push-like delivery, zero server infra.
+    private func appRefresh() async {
+        _ = await engine.syncAllAndWait()
+        // Deliver any share-extension sends queued while the app was closed.
+        await ShareSync.drain(engine: engine, cloud: cloud)
+        // Both halves: refreshChannelBadge re-applies channel + last-known
+        // domain, so a stale domain count would clobber a server-pushed badge.
+        await cloud.refreshUnreadCount()
+        await engine.refreshChannelBadge()
+        // The alarms themselves don't need us awake — but this is the only
+        // chance to notice a meeting that moved while the app was closed.
+        await MeetingAlarms.shared.reconcile(engine: engine, force: true)
+        await Self.scheduleAppRefresh()
     }
 
     #if os(visionOS)

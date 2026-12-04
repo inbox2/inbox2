@@ -9,8 +9,8 @@ mail, a **window per thread**, and the full iOS UI as the **main window**. Decid
 
 | Scene | id | What it is |
 |---|---|---|
-| `WindowGroup` | `main` | The iOS app as it is (tabs, inbox, calendar, settings). An **Incoming** ornament under it brings the panel back. |
-| `Window` | `panel` | The command panel. Plain style (each card is its own glass), placed as a utility panel next to you, one only. Opens with the app. |
+| `Window` | `main` | One only, so Inbox brings it forward. The iOS app as it is (tabs, inbox, calendar, settings). An **Incoming** ornament under it brings the panel back. |
+| `Window` | `panel` | The command panel. Plain style (each card is its own glass), placed to the right of the main window so its grab bar is never hidden behind it, one only. Opens with the app. |
 | `WindowGroup(for: ThreadRef)` | `thread` | One thread. Opening the same thread again brings its window forward. |
 
 Code: `Sources/Vision/` (`CommandQueue.swift`, `CommandPanel.swift`, `ThreadWindow.swift`)
