@@ -38,7 +38,8 @@ struct CommandPanel: View {
             // The window hugs the cards (`.windowResizability(.contentSize)`), so its
             // grab bar sits right under the last one. In a fixed tall window the bar
             // hung far below a short list, where nobody found it.
-            .frame(height: min(max(cardsHeight, 120), 760))
+            // The open Handled list (up to 12 rows) takes its share of the height.
+            .frame(height: min(max(cardsHeight, 120), showHandled ? 280 : 760))
             if !queue.handled.isEmpty { handledTrail }
         }
         .padding(.top, Space.s4)
