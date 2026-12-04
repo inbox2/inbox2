@@ -13,6 +13,8 @@ struct CommandPanel: View {
     @ObservedObject private var queue = CommandQueue.shared
     @ObservedObject private var meetings = MeetingReminders.shared
     @State private var showHandled = false
+    /// Height of the cards, so the window ends where they do (see `body`).
+    @State private var cardsHeight: CGFloat = 200
 
     var body: some View {
         VStack(spacing: Space.s3) {
@@ -30,8 +32,13 @@ struct CommandPanel: View {
                 }
                 .padding(.horizontal, Space.s4)
                 .padding(.bottom, Space.s4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardsHeight = $0 }
             }
             .scrollIndicators(.hidden)
+            // The window hugs the cards (`.windowResizability(.contentSize)`), so its
+            // grab bar sits right under the last one. In a fixed tall window the bar
+            // hung far below a short list, where nobody found it.
+            .frame(height: min(max(cardsHeight, 120), 760))
             if !queue.handled.isEmpty { handledTrail }
         }
         .padding(.top, Space.s4)

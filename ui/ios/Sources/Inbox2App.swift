@@ -123,6 +123,14 @@ struct Inbox2App: App {
         // One main window: Inbox (the panel, the zone and meeting cards) brings it
         // forward; a WindowGroup would open a second inbox each time.
         Window("Inbox2", id: "main") { mainRoot }
+            // Reopened from the panel: back at the panel's left, where it was, not
+            // wherever you happen to look.
+            .defaultWindowPlacement { _, context in
+                if let panel = context.windows.first(where: { $0.id == "panel" }) {
+                    return WindowPlacement(.leading(panel))
+                }
+                return WindowPlacement()
+            }
             .backgroundTask(.appRefresh(Self.refreshTaskId)) { await appRefresh() }
         #else
         WindowGroup(id: "main") { mainRoot }
@@ -136,6 +144,7 @@ struct Inbox2App: App {
             visionWindow(CommandPanel())
         }
         .windowStyle(.plain)
+        .windowResizability(.contentSize)
         .defaultSize(width: 480, height: 900)
         // Beside the main window, never behind it: as a utility panel it went up
         // behind the inbox, which hid its grab bar, so it could not be moved.
