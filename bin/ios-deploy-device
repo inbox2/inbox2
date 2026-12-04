@@ -11,6 +11,7 @@
 #   bin/ios-deploy-device --seed          # also seed inbox2.db + .credential_key from the desktop (skip re-auth)
 #   bin/ios-deploy-device --no-launch     # install only, don't launch
 #   bin/ios-deploy-device --device <UUID> # target a specific coredevice id
+#   (a Vision Pro works too: pass its id; the xros build is installed)
 #
 # Device selection: --device, else $INBOX2_IOS_DEVICE, else the first paired
 # iPhone reported by `xcrun devicectl list devices`.
@@ -125,7 +126,19 @@ if ! xcodebuild -project "$IOS_DIR/Inbox2.xcodeproj" -scheme "$SCHEME" \
 fi
 grep -E "warning: .*(signing|provision)|BUILD (SUCCEEDED|FAILED)" "$BUILD_LOG" || true
 
-APP="$DERIVED/Build/Products/$CONFIG-iphoneos/Inbox2.app"
+# Products folder by the device's platform: xros for Apple Vision Pro
+# (--device <its id>), iphoneos for iPhone/iPad.
+SDK_DIR=iphoneos
+DEVICE="$DEVICE" python3 - <<'PY' 2>/dev/null && SDK_DIR=xros || true
+import json, os, sys
+want = os.environ['DEVICE']
+for dev in json.load(open('/tmp/ios-deploy-devices.json')).get('result', {}).get('devices', []):
+    hw = dev.get('hardwareProperties', {})
+    if want in (dev.get('identifier'), hw.get('udid')):
+        sys.exit(0 if hw.get('platform') in ('xrOS', 'visionOS') else 1)
+sys.exit(1)
+PY
+APP="$DERIVED/Build/Products/$CONFIG-$SDK_DIR/Inbox2.app"
 [ -d "$APP" ] || { echo "✗ build produced no .app at $APP" >&2; exit 1; }
 
 # ── Install (update install — preserves the app's data container) ────────────
