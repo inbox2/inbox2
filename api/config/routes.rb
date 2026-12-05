@@ -107,6 +107,8 @@ Rails.application.routes.draw do
       put "account/touch-strip", to: "strip#update_config"
       get "account/lore-auto", to: "lore_auto#show"
       put "account/lore-auto", to: "lore_auto#update"
+      get "account/channel-order", to: "channel_order#show"
+      put "account/channel-order", to: "channel_order#update"
 
       # A3. Organizations — spec 2.2, 2.3
       resources :orgs, param: :org_id, controller: "organizations", only: %i[create show update destroy] do

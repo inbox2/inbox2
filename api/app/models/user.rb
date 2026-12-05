@@ -122,6 +122,13 @@ class User < ApplicationRecord
   TOUCH_STRIP_MAX_BYTES = 16 * 1024
   validate :touch_strip_shape
 
+  # The person's order of channel icons, the same on every device: a list of
+  # stable ids (a domain's public id, or a connected mailbox's address, which is
+  # its provider and address).
+  CHANNEL_ORDER_MAX = 200
+  CHANNEL_ORDER_ID_MAX = 320
+  validate :channel_order_shape
+
   # Lore "Handled for you" auto mode (docs/Triage.md "Auto mode"): the buckets
   # this person lets file new mail away by themselves. Off unless set.
   LORE_AUTO_LABELS = [TriageLabel::FYI, TriageLabel::RECEIPT, TriageLabel::NOTIFICATION].freeze
@@ -255,6 +262,12 @@ class User < ApplicationRecord
 
     unknown = Array(touch_strip["items"]) - TOUCH_STRIP_ITEMS
     errors.add(:touch_strip, "has unknown items: #{unknown.join(', ')}") if unknown.any?
+  end
+
+  def channel_order_shape
+    ok = channel_order.is_a?(Array) && channel_order.size <= CHANNEL_ORDER_MAX &&
+         channel_order.all? { |id| id.is_a?(String) && id.present? && id.size <= CHANNEL_ORDER_ID_MAX }
+    errors.add(:channel_order, "must be a list of at most #{CHANNEL_ORDER_MAX} ids") unless ok
   end
 
   def working_hours_shape

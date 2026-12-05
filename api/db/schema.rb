@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_29_100001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_05_100001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -2037,8 +2037,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_100001) do
     t.string "username", null: false
     t.string "webauthn_id"
     t.jsonb "working_hours"
-    t.index ["billing_email_token_digest"], name: "index_users_on_billing_email_token_digest", unique: true, where: "(billing_email_token_digest IS NOT NULL)"
+    t.jsonb "channel_order", default: [], null: false
     t.index "lower((billing_email)::text)", name: "index_users_on_lower_billing_email", unique: true, where: "(billing_email IS NOT NULL)"
+    t.index ["billing_email_token_digest"], name: "index_users_on_billing_email_token_digest", unique: true, where: "(billing_email_token_digest IS NOT NULL)"
     t.index ["key"], name: "index_users_on_key", unique: true
     t.index ["last_sign_in_at", "id"], name: "index_users_on_last_sign_in_at_and_id", order: { last_sign_in_at: "DESC NULLS LAST", id: :desc }
     t.index ["reset_token"], name: "index_users_on_reset_token", unique: true

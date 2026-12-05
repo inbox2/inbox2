@@ -2022,6 +2022,7 @@ class CreateInitialSchema < ActiveRecord::Migration[8.1]
       t.string "billing_email"
       t.string "billing_email_token_digest"
       t.datetime "billing_email_token_sent_at"
+      t.jsonb "channel_order", default: [], null: false
       t.datetime "created_at", null: false
       t.string "default_language", default: "en"
       t.string "default_timezone", default: "UTC"
