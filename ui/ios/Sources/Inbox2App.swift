@@ -26,6 +26,12 @@ import BackgroundTasks
     @Published var stripHeight: CGFloat = 0
     @Published var channelChoices: [(id: String, label: String)] = []
     @Published var pendingChannel: String?
+    #if os(visionOS)
+    /// The inbox's channels and the selected one, for the circles above the window
+    /// (VisionShellOrnaments); a tap comes back through `pendingChannel`.
+    @Published var visionChannels: [Channel] = []
+    @Published var visionChannel = "unified"
+    #endif
     /// Arrived in a channel from a folder in the unified Inbox: its chip spins the
     /// brand ring, the others dim, and a back button returns to Unified.
     /// The channel that focus belongs to; any other selection ends it.
@@ -123,11 +129,11 @@ struct Inbox2App: App {
         // One main window: Inbox (the panel, the zone and meeting cards) brings it
         // forward; a WindowGroup would open a second inbox each time.
         Window("Inbox2", id: "main") { mainRoot }
-            // Reopened from the panel: back at the panel's left, where it was, not
+            // Reopened from the panel: back at the panel's right, where it was, not
             // wherever you happen to look.
             .defaultWindowPlacement { _, context in
                 if let panel = context.windows.first(where: { $0.id == "panel" }) {
-                    return WindowPlacement(.leading(panel))
+                    return WindowPlacement(.trailing(panel))
                 }
                 return WindowPlacement()
             }
@@ -138,7 +144,8 @@ struct Inbox2App: App {
         #endif
 
         #if os(visionOS)
-        // The command panel (docs/Vision-Pro.md): one, to the right of the inbox,
+        // The command panel (docs/Vision-Pro.md): one, to the left of the inbox (Lore
+        // floats at its right),
         // plain so its cards float as glass of their own.
         Window("Incoming", id: "panel") {
             visionWindow(CommandPanel())
@@ -150,7 +157,7 @@ struct Inbox2App: App {
         // behind the inbox, which hid its grab bar, so it could not be moved.
         .defaultWindowPlacement { _, context in
             if let main = context.windows.first(where: { $0.id == "main" }) {
-                return WindowPlacement(.trailing(main))
+                return WindowPlacement(.leading(main))
             }
             return WindowPlacement(.utilityPanel)
         }

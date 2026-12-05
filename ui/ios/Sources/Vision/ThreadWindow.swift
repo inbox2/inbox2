@@ -84,12 +84,16 @@ struct OpensCommandPanel: ViewModifier {
                     try? await Task.sleep(for: .seconds(15))
                 }
             }
-            .ornament(attachmentAnchor: .scene(.bottom)) {
+            // Above the top right corner: the Touch Strip has the bottom edge.
+            .ornament(attachmentAnchor: .scene(.topTrailing), contentAlignment: .bottomTrailing) {
                 Button { openWindow(id: "panel") } label: {
-                    Label("Incoming", systemImage: "rectangle.stack.badge.person.crop")
+                    Image(systemName: "rectangle.stack.badge.person.crop")
                 }
-                .padding(Space.s2)
-                .glassBackgroundEffect()
+                .buttonBorderShape(.circle)
+                .help("Incoming")
+                .accessibilityLabel("Incoming")
+                .glassBackgroundEffect(in: Circle())
+                .padding(.bottom, Space.s4)
             }
     }
 }

@@ -30,7 +30,10 @@ struct TouchStripView: View {
         // Into the home-indicator band: the strip sat a full inset above the edge,
         // leaving an empty band under it. A few points stay clear of the indicator.
         .padding(.bottom, -max(0, bottomInset - 6))
+        // Apple Vision Pro: the keyboard floats in the room and covers nothing.
+        #if !os(visionOS)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        #endif
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .onChange(of: scenePhase, initial: true) { StripFeedStore.shared.active = scenePhase != .background }
         .sheet(isPresented: $customizing) { TouchStripCustomize() }

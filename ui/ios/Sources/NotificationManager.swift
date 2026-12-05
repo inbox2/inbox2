@@ -60,6 +60,10 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
     /// Ask once for permission and register as the foreground presentation delegate.
     func requestAuthorization() {
         UNUserNotificationCenter.current().delegate = self
+        #if DEBUG
+        // Demo screenshots (`inbox2.panelDemo`): no permission prompt over the window.
+        if UserDefaults.standard.bool(forKey: "inbox2.panelDemo") { return }
+        #endif
         let actions = Self.mailActions.map {
             UNNotificationAction(identifier: $0.action.verb, title: $0.title,
                                  options: $0.action == .trash ? [.destructive] : [])

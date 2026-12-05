@@ -508,6 +508,10 @@ struct InboxListView: View {
             .onChange(of: channels.map(\.id), initial: true) { _, _ in
                 chrome.channelChoices = channels.map { (id: $0.id, label: $0.label) }
             }
+            #if os(visionOS)
+            .onChange(of: channels, initial: true) { _, new in chrome.visionChannels = new }
+            .onChange(of: selectedChannel, initial: true) { _, new in chrome.visionChannel = new }
+            #endif
             .onChange(of: chrome.pendingChannel, initial: true) { _, want in
                 guard let want else { return }
                 chrome.pendingChannel = nil
@@ -899,6 +903,12 @@ struct InboxListView: View {
     /// the top of the list and scroll away. Past a threshold the title collapses
     /// into a sticky inline bar (hamburger + centered title). The conversation rows
     /// sit in a recessed well (`cardBG`) whose first element is `columnHeader`.
+    #if os(visionOS)
+    private static let channelsOutside = true
+    #else
+    private static let channelsOutside = false
+    #endif
+
     private var list: some View {
         List {
             HStack(spacing: Space.s2 + 2) {
@@ -958,10 +968,13 @@ struct InboxListView: View {
                     .plainListRow()
             }
 
-            ChannelsRow(channels: channels, selection: $selectedChannel, focus: Binding(get: { chrome.focusChannel != nil && chrome.focusChannel == selectedChannel },
-                                                                         set: { if !$0 { chrome.focusChannel = nil } }))
-                .padding(.bottom, Space.s4)
-                .plainListRow()
+            // Apple Vision Pro: the channels are circles above the window (VisionShellOrnaments).
+            if !Self.channelsOutside || split == nil {
+                ChannelsRow(channels: channels, selection: $selectedChannel, focus: Binding(get: { chrome.focusChannel != nil && chrome.focusChannel == selectedChannel },
+                                                                             set: { if !$0 { chrome.focusChannel = nil } }))
+                    .padding(.bottom, Space.s4)
+                    .plainListRow()
+            }
 
             if let f = openAddressFolder, f.kind == .shared, !f.canReply {
                 ReadOnlyFolderNotice(folder: f)

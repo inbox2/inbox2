@@ -71,13 +71,26 @@ struct IPadShell: View {
         (icon: "gearshape", label: "Settings"),
     ]
 
+    /// Apple Vision Pro: Lore, the Touch Strip and the channels float around the
+    /// window (VisionShellOrnaments), so Lore never has to fit inside it.
+    #if os(visionOS)
+    private static let outside = true
+    #else
+    private static let outside = false
+    #endif
+
     var body: some View {
-        shell
+        #if os(visionOS)
+        let framed = shell.modifier(VisionShellOrnaments(mail: selection == 0, lore: loreBinding))
+        #else
+        let framed = shell
             // The Touch Strip (TouchStrip/): clocks, weather, markets, news, IP.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 TouchStripView()
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chrome.stripHeight = $0 }
             }
+        #endif
+        return framed
             .sheet(isPresented: $showSettings) { SettingsView(onClose: { showSettings = false }) }
             .overlay {
                 if chrome.showPalette {
@@ -98,7 +111,7 @@ struct IPadShell: View {
                 wide = w
                 if selection == 0 { sidebarPath = inboxPath }
             }
-            .onGeometryChange(for: Bool.self) { $0.size.width >= 1300 } action: { roomy = $0 }
+            .onGeometryChange(for: Bool.self) { $0.size.width >= 1300 } action: { roomy = Self.outside || $0 }
             // A jump from elsewhere (notification, zone card → Calendar) must leave the
             // folder page, or the sidebar shows Inbox folders over another section.
             // Shortcuts live here, not on sidebar rows: the root page isn't mounted
@@ -178,7 +191,7 @@ struct IPadShell: View {
     private var readerWithLore: some View {
         HStack(spacing: 0) {
             reader.frame(maxWidth: .infinity)
-            if showLore {
+            if showLore && !Self.outside {
                 edgeLine.frame(width: 1).ignoresSafeArea()
                 LoreView(onCollapse: { withAnimation { loreBinding.wrappedValue = false } })
                     .frame(width: 340).transition(.move(edge: .trailing))
