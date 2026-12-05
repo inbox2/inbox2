@@ -10,7 +10,8 @@ mail, a **window per thread**, and the full iOS UI as the **main window**. Decid
 | Scene | id | What it is |
 |---|---|---|
 | `Window` | `main` | One only, so Inbox brings it forward; reopened, it goes back to the right of the panel. The iOS app (tabs, inbox, calendar, settings) with its ornaments around it: see **Around the main window**. |
-| `Window` | `panel` | The command panel. Plain style (each card is its own glass), placed to the left of the main window (Lore floats at its right), and only as tall as its cards (`.windowResizability(.contentSize)`), so the grab bar sits right under the last card; one only. Opens with the app. |
+| `Window` | `panel` | The command panel. Plain style (each card is its own glass), placed to the left of the main window (Lore opens at its right), and only as tall as its cards (`.windowResizability(.contentSize)`), so the grab bar sits right under the last card; one only. Opens with the app. |
+| `Window` | `lore` | Lore, the panel that sits beside the reader on an iPad, as a window of its own: you move and resize it apart from the inbox. The reader's toolbar button (or ⇧⌘L, or the palette) opens it at the right of the main window; one only. |
 | `WindowGroup(for: ThreadRef)` | `thread` | One thread. Opening the same thread again brings its window forward. |
 
 Code: `Sources/Vision/` (`CommandQueue.swift`, `CommandPanel.swift`, `ThreadWindow.swift`)
@@ -18,7 +19,7 @@ and the `#if os(visionOS)` scenes in `Inbox2App.swift`.
 
 ## Around the main window
 
-On Apple Vision Pro the iPad shell keeps less inside its window. Four ornaments sit
+On Apple Vision Pro the iPad shell keeps less inside its window. Three ornaments sit
 around it and move with it (`Sources/Vision/ShellOrnaments.swift`, applied in
 `IPadShell.body`; the Incoming button is in `OpensCommandPanel`):
 
@@ -27,7 +28,6 @@ around it and move with it (`Sources/Vision/ShellOrnaments.swift`, applied in
 | Above, centre | The channels, one glass circle each. A tap switches the inbox (`ChromeModel.pendingChannel`); `InboxListView` publishes the list and the selection (`visionChannels`, `visionChannel`) and leaves its own channel row out. Mail section only. |
 | Above, right corner | The Incoming button: brings the command panel back. |
 | Below | The Touch Strip, as a capsule. The window's grab bar sits under it. |
-| Right | Lore, the panel that sits beside the reader on an iPad. Its corner button closes it, the reader's toolbar button opens it again. Mail section only. |
 
 ## The command panel
 

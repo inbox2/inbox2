@@ -145,7 +145,7 @@ struct Inbox2App: App {
 
         #if os(visionOS)
         // The command panel (docs/Vision-Pro.md): one, to the left of the inbox (Lore
-        // floats at its right),
+        // opens at its right),
         // plain so its cards float as glass of their own.
         Window("Incoming", id: "panel") {
             visionWindow(CommandPanel())
@@ -167,6 +167,19 @@ struct Inbox2App: App {
             if let ref { visionWindow(ThreadWindow(ref: ref)) }
         }
         .defaultSize(width: 820, height: 920)
+
+        // Lore: a window of its own, so it moves and resizes apart from the inbox.
+        // The reader's toolbar button opens it, at the inbox's right.
+        Window("Lore", id: "lore") {
+            visionWindow(LoreView())
+        }
+        .defaultSize(width: 440, height: 820)
+        .defaultWindowPlacement { _, context in
+            if let main = context.windows.first(where: { $0.id == "main" }) {
+                return WindowPlacement(.trailing(main))
+            }
+            return WindowPlacement()
+        }
         #endif
     }
 

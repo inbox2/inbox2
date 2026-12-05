@@ -58,6 +58,17 @@ struct IPadShell: View {
     @State private var roomy = true
 
     private var showLore: Bool { roomy ? loreRoomy : loreTight }
+    #if os(visionOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
+    /// Apple Vision Pro: Lore is a window of its own; asking for it brings it forward.
+    private func toggleLore() {
+        #if os(visionOS)
+        openWindow(id: "lore")
+        #else
+        withAnimation { loreBinding.wrappedValue.toggle() }
+        #endif
+    }
     private var loreBinding: Binding<Bool> {
         Binding(get: { showLore }, set: { if roomy { loreRoomy = $0 } else { loreTight = $0 } })
     }
@@ -71,8 +82,8 @@ struct IPadShell: View {
         (icon: "gearshape", label: "Settings"),
     ]
 
-    /// Apple Vision Pro: Lore, the Touch Strip and the channels float around the
-    /// window (VisionShellOrnaments), so Lore never has to fit inside it.
+    /// Apple Vision Pro: the Touch Strip and the channels float around the window
+    /// (VisionShellOrnaments) and Lore has its own window, so it never has to fit inside.
     #if os(visionOS)
     private static let outside = true
     #else
@@ -81,7 +92,7 @@ struct IPadShell: View {
 
     var body: some View {
         #if os(visionOS)
-        let framed = shell.modifier(VisionShellOrnaments(mail: selection == 0, lore: loreBinding))
+        let framed = shell.modifier(VisionShellOrnaments(mail: selection == 0))
         #else
         let framed = shell
             // The Touch Strip (TouchStrip/): clocks, weather, markets, news, IP.
@@ -122,7 +133,7 @@ struct IPadShell: View {
                     Button("") { chrome.showPalette.toggle() }.keyboardShortcut("k", modifiers: .command)
                     // Mail only: the panel exists nowhere else.
                     if selection == 0 {
-                        Button("") { withAnimation { loreBinding.wrappedValue.toggle() } }
+                        Button("", action: toggleLore)
                             .keyboardShortcut("l", modifiers: [.command, .shift])
                     }
                     ForEach(sections.indices, id: \.self) { i in
@@ -237,9 +248,9 @@ struct IPadShell: View {
 
     /// Opens Lore; once open, the panel's own corner button closes it.
     @ToolbarContentBuilder private var loreToggle: some ToolbarContent {
-        if !showLore {
+        if Self.outside || !showLore {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { withAnimation { loreBinding.wrappedValue = true } } label: {
+                Button(action: toggleLore) {
                     Image(systemName: "sidebar.right").foregroundStyle(p.textSecondary)
                 }
                 .accessibilityLabel("Show Lore")
@@ -377,10 +388,10 @@ struct IPadShell: View {
             go(2)
             chrome.pendingCalendarCreate = true
         })
-        out.append(PaletteCommand(id: "lore", group: .actions, title: showLore ? "Hide the Lore panel" : "Show the Lore panel",
+        out.append(PaletteCommand(id: "lore", group: .actions, title: showLore && !Self.outside ? "Hide the Lore panel" : "Show the Lore panel",
                                   icon: "sidebar.right", keywords: "lore panel", shortcut: "⇧⌘L") {
             go(0)
-            withAnimation { loreBinding.wrappedValue.toggle() }
+            toggleLore()
         })
         if wide {
             out.append(PaletteCommand(id: "folders", group: .actions, title: foldersHidden ? "Show folders" : "Hide folders",

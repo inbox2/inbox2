@@ -3,11 +3,11 @@ import SwiftUI
 
 /// What the iPad shell keeps inside its window, set around the window instead
 /// (docs/Vision-Pro.md): the channels as circles above it, the Touch Strip below
-/// it and Lore at its right. Each is an ornament, so it moves with the window.
+/// it. Each is an ornament, so it moves with the window. Lore has a window of
+/// its own (`lore`), which you move and resize by itself.
 struct VisionShellOrnaments: ViewModifier {
-    /// The Mail section is up: channels and Lore belong to it.
+    /// The Mail section is up: the channels belong to it.
     let mail: Bool
-    @Binding var lore: Bool
     @EnvironmentObject private var chrome: ChromeModel
     @ObservedObject private var strip = TouchStripModel.shared
     @State private var size = CGSize(width: 1280, height: 720)
@@ -30,15 +30,6 @@ struct VisionShellOrnaments: ViewModifier {
                         .glassBackgroundEffect(in: Capsule())
                         .padding(.top, Space.s4)
                 }
-            }
-            .ornament(visibility: mail && lore ? .visible : .hidden,
-                      attachmentAnchor: .scene(.trailing), contentAlignment: .leading) {
-                let shape = RoundedRectangle(cornerRadius: 36, style: .continuous)
-                LoreView(onCollapse: { withAnimation { lore = false } })
-                    .frame(width: 400, height: max(size.height - 48, 320))
-                    .clipShape(shape)
-                    .glassBackgroundEffect(in: shape)
-                    .padding(.leading, Space.s5)
             }
     }
 

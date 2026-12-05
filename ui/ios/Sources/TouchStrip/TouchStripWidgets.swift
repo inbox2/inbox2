@@ -183,7 +183,9 @@ private struct ClocksWidget: View {
     private func compact(_ now: Date) -> some View {
         let base = localTimeZone()
         let colors = StripColors(dark: theme.palette.isDark)
-        return Group {
+        // A row of its own: a TimelineView stacks its children, which put the key at the
+        // top of the strip with the divider under it.
+        return HStack(spacing: 0) {
             KeyButton(onExpand: onExpand, label: "World clocks. Open the meeting planner.") {
                 HStack(spacing: 14) {
                     ForEach(Array(config.clocks.enumerated()), id: \.offset) { _, c in
