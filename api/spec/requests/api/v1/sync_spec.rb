@@ -53,6 +53,30 @@ RSpec.describe "Sync API (spec 16.7)", type: :request do
       expect(again["has_more"]).to be false
     end
 
+    # Folder bells (AddressFolders): a mirror raises its own alerts from pulled
+    # mail, so each thread says whether it rings for this member.
+    it "marks each thread with whether its new mail rings for the member (folder bells)" do
+      user = create(:user)
+      dom = create(:domain, organization: org, name: "team.example",
+        shared_addresses: [{ "local_part" => "info" }, { "local_part" => "sales" }])
+      member = create(:membership, organization: org, user: user,
+        status: Membership::STATUS_ACTIVE, member_type: Membership::TYPE_HUMAN,
+        send_as_addresses: ["sales@team.example"])
+      as = { "Authorization" => "Bearer #{create(:session, user: user).token}" }
+      attrs = { organization: org, domain: dom, status: Conversation::STATUS_OPEN }
+      inbox = create(:conversation, **attrs, to_address: "sales@team.example")  # reply-as: in Inbox
+      folder = create(:conversation, **attrs, to_address: "info@team.example")  # read only: a folder, bell off
+      rings = -> { pull(as: as).dig("records", "conversations").to_h { |c| [c["id"], c["rings"]] } }
+
+      expect(rings.call).to eq(inbox.key => true, folder.key => false)
+
+      member.update!(folder_prefs: { "info@team.example" => { "notify" => true } })
+      expect(rings.call).to eq(inbox.key => true, folder.key => true)
+
+      member.update!(folder_prefs: { "inbox" => { "notify" => false } })
+      expect(rings.call).to eq(inbox.key => false, folder.key => false)
+    end
+
     it "sees update_all writes (bulk archive skips callbacks)" do
       conv = create(:conversation, organization: org)
       cursor = pull["cursor"]

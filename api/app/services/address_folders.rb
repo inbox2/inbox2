@@ -134,14 +134,26 @@ class AddressFolders
   # their Inbox with the Inbox bell on, or in a folder whose bell they turned on.
   # `thread` is the member's visible scope narrowed to the one conversation.
   def notify_for?(thread)
-    return true if inbox_notify? && scope(thread, INBOX).exists?
+    ringing(thread).any? { |rel| rel.exists? }
+  end
 
+  # The ids among `visible` that ring: the same rule as `notify_for?`, for many
+  # threads at once (sync stamps it on each thread for the local mirrors).
+  def ringing_ids(visible)
+    ringing(visible).flat_map { |rel| rel.reorder(nil).pluck(:id) }.to_set
+  end
+
+  # The scopes that ring, cheapest first: Inbox when its bell is on, then each
+  # folder whose bell the member turned on.
+  def ringing(visible)
     host = "@#{domain.name.downcase}"
     rung = (membership.folder_prefs || {}).filter_map do |addr, p|
       addr.delete_suffix(host) if p[PREF_NOTIFY] == true && addr.end_with?(host)
     end
-    rung.any? { |local| scope(thread, local).exists? }
+    out = inbox_notify? ? [scope(visible, INBOX)] : []
+    out + rung.lazy.map { |local| scope(visible, local) }.to_a
   end
+
 
   # The scope for one folder, over threads the member can already see.
   def scope(visible, folder)
