@@ -625,6 +625,14 @@ enum Radius {
     static let lg: CGFloat = 8
     static let xl: CGFloat = 12
     static let full: CGFloat = 9999
+    /// A conversation row's selection fill and, on Apple Vision Pro, its highlight.
+    /// Squarer there: the rows are rectangles in a window, and a round highlight
+    /// looked like a different object from the row under it.
+    #if os(visionOS)
+    static let listRow: CGFloat = 6
+    #else
+    static let listRow: CGFloat = 14
+    #endif
 }
 
 /// The active theme, injected via the environment.

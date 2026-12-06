@@ -1069,7 +1069,7 @@ struct InboxListView: View {
                                 .transition(.move(edge: .leading).combined(with: .opacity))
                         }
                         if bulk.editing {
-                            Button { editTap(convo) } label: { selectableRow(convo).visionHover(RoundedRectangle(cornerRadius: 14, style: .continuous)) }
+                            Button { editTap(convo) } label: { selectableRow(convo) }
                                 .buttonStyle(.plain)
                                 .transition(.identity)
                         } else {
@@ -1090,6 +1090,7 @@ struct InboxListView: View {
                         }
                     }
                     .background { selectedRowBG(bulk.editing ? bulk.selection.contains(convo.id) : splitSelectedId == convo.id) }
+                    .visionRowHover()
                     .transition(.asymmetric(insertion: .opacity, removal: .move(edge: .leading).combined(with: .opacity)))
                     .cardListRow(background: cardBG(first: false, last: idx == loader.conversations.count - 1))
                 }
@@ -1217,11 +1218,11 @@ struct InboxListView: View {
     @ViewBuilder private func selectedRowBG(_ on: Bool) -> some View {
         // Themes without a selection fill still need the iPad's open-thread highlight.
         if on, let fill = p.selectedRowFill ?? (split != nil ? p.accentViolet.opacity(0.12) : nil) {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: Radius.listRow, style: .continuous)
                 .fill(fill)
                 .overlay {
                     if let outline = p.selectionOutline {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(outline, lineWidth: 1.5)
+                        RoundedRectangle(cornerRadius: Radius.listRow, style: .continuous).strokeBorder(outline, lineWidth: 1.5)
                     }
                 }
                 .padding(.horizontal, -Space.s2)
@@ -1391,6 +1392,20 @@ extension View {
         listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
+    }
+
+    /// Apple Vision Pro: one highlight for the whole conversation row, with the row's
+    /// own near-square corners. The system's row highlight is far rounder than the row,
+    /// so it is turned off; the shape reaches as far as the selection fill does.
+    @ViewBuilder func visionRowHover() -> some View {
+        #if os(visionOS)
+        padding(.horizontal, Space.s2).padding(.vertical, Space.s1)
+            .visionHover(RoundedRectangle(cornerRadius: Radius.listRow, style: .continuous))
+            .padding(.horizontal, -Space.s2).padding(.vertical, -Space.s1)
+            .listRowHoverEffectDisabled()
+        #else
+        self
+        #endif
     }
 
     /// A row inside the inset conversation card (see `cardBG`), with the standard

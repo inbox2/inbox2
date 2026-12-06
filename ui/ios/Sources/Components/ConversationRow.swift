@@ -79,6 +79,11 @@ struct ConversationRow<ContentMenu: View>: View {
                     onOpen?()
                 }
                 .buttonStyle(.plain)
+                // Apple Vision Pro: the menu drew its own round highlight around the text
+                // only. The list gives the whole row one highlight (visionRowHover).
+                #if os(visionOS)
+                .hoverEffectDisabled()
+                #endif
                 .background { textColumn }
                 // Dim the pair once: fading each copy separately stacks to ~0.97
                 // and read rows stop receding at all.
