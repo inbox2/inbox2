@@ -286,6 +286,9 @@ data class CloudChannelTracking(
 )
 
 @Serializable
+data class CloudChannelOrder(@SerialName("channel_order") val channelOrder: List<String> = emptyList())
+
+@Serializable
 data class CloudChannelTrackingList(val channels: List<CloudChannelTracking> = emptyList())
 
 // ── Zones: soft focus blocks on the user's calendar (never busy time) ───────

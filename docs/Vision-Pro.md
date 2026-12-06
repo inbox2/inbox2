@@ -12,6 +12,7 @@ mail, a **window per thread**, and the full iOS UI as the **main window**. Decid
 | `Window` | `main` | One only, so Inbox brings it forward; reopened, it goes back to the right of the panel. The iOS app (tabs, inbox, calendar, settings) with its ornaments around it: see **Around the main window**. |
 | `Window` | `panel` | The command panel. Plain style (each card is its own glass), placed to the left of the main window (Lore opens at its right), and only as tall as its cards (`.windowResizability(.contentSize)`), so the grab bar sits right under the last card; one only. Opens with the app. |
 | `Window` | `lore` | Lore, the panel that sits beside the reader on an iPad, as a window of its own: you move and resize it apart from the inbox. The reader's toolbar button (or ⇧⌘L, or the palette) opens it at the right of the main window; one only. |
+| `voice` | The Bridge's live voice orb (docs/iOS-App.md "Bridge live voice"): a plain window with the orb, the captions, Mute and End. Lore's mic opens it; closing it ends the session; never there at launch. |
 | `WindowGroup(for: ThreadRef)` | `thread` | One thread. Opening the same thread again brings its window forward. |
 
 Code: `Sources/Vision/` (`CommandQueue.swift`, `CommandPanel.swift`, `ThreadWindow.swift`)
@@ -102,9 +103,9 @@ them.
   inbound, not a draft, its thread is not archived, trash or spam, and it is less than
   15 minutes old (`mx_alert_from` in `core/src/sync/store/mx.rs`, tested there). Sealed
   mail rings after the device opens it, with no sign-in detection.
-  - Known gap: Rails' per-folder bells (`AddressFolders#notify_for?`) are not mirrored, so a
-    muted shared-address folder still shows on the panel. New threads held for Jev triage
-    show at once, not after filing.
+  - Folder bells: sync stamps each thread with `rings` for this member (`AddressFolders#ringing_ids`,
+    the rule a phone push uses), and a thread in a folder they do not watch raises no card.
+    A bell change counts from the next mail in that thread; a server without the flag rings as before.
 
 ## What does not come along
 

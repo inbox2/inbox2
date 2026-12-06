@@ -9,6 +9,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.Orientation
@@ -106,6 +107,32 @@ fun InboxScreen(
     val accounts by engine.accounts.collectAsState()
     val activeOrg by cloud.activeOrg.collectAsState()
     val cloudOrgs by cloud.orgs.collectAsState()
+    // The channel chips after Unified, in the person's order (ChannelOrder).
+    val channelOrder by cloud.channelOrder.collectAsState()
+    val cloudUser by cloud.user.collectAsState()
+    LaunchedEffect(cloudUser?.id) { cloud.loadChannelOrder() }
+    var reordering by remember { mutableStateOf(false) }
+    val chips = remember(accounts, cloudOrgs, activeOrg, channelOrder) {
+        val mailboxes = accounts.map { a ->
+            ChipSpec(a.id, "${a.provider}:${a.email.lowercase()}", channelDisplayLabel(a.email), account = a, avatarURL = a.avatarURL,
+                order = accounts.map { it.id }, online = a.status == AccountStatusValue.CONNECTED)
+        }
+        // The signed-in team pool: one chip PER domain (an org owns many equal
+        // domains), mirroring the web per-domain workspace tabs. Each chip is keyed
+        // by the domain's `dom_…` id; the icon precedence matches web: the domain's
+        // own icon, else the org icon on its primary domain, else the name's initial.
+        val domains = cloudOrgs.firstOrNull { it.id == activeOrg }?.let { org ->
+            if (org.domains.isEmpty()) listOf(ChipSpec(org.id, org.id, org.domain ?: org.name, icon = "building.2.fill"))
+            else org.domains.map { dom ->
+                ChipSpec(dom.id, dom.id, dom.name, avatarURL = dom.iconUrl ?: if (dom.name == org.domain) org.iconUrl else null,
+                    order = org.domains.map { it.id }, seed = dom.id)
+            }
+        }.orEmpty()
+        com.inbox2.app.cloud.ChannelOrder.sorted(mailboxes + domains, channelOrder) { it.orderId }
+    }
+    if (reordering) ChannelOrderDialog(chips, signedIn = cloudUser != null, onMove = { arranged ->
+        scope.launch { cloud.saveChannelOrder(arranged.map { it.orderId }) }
+    }) { reordering = false }
     val state = rememberInboxState(engine, cloud)
     // Report the active channel up so the folder drawer (owned by the shell) can
     // show Meta channel sub-views vs mailboxes.
@@ -313,24 +340,10 @@ fun InboxScreen(
                         // others back so the active one stands out (iOS ChannelsRow).
                         val fadeInactive = state.channel != null
                         ChannelChip("Unified", null, state.channel == null, isUnified = true, online = true, fadeInactive = fadeInactive) { state.channel = null }
-                        accounts.forEach { a ->
-                            ChannelChip(channelDisplayLabel(a.email), a, state.channel == a.id, avatarURL = a.avatarURL, order = accounts.map { it.id }, online = a.status == AccountStatusValue.CONNECTED, fadeInactive = fadeInactive) { state.channel = a.id }
-                        }
-                        // The signed-in team pool: one chip PER domain (an org owns many
-                        // equal domains), mirroring the web per-domain workspace tabs. Each
-                        // chip is keyed by the domain's `dom_…` id; the icon precedence
-                        // matches web: the domain's own icon, else the org icon on its
-                        // primary domain, else the name's initial.
-                        cloudOrgs.firstOrNull { it.id == activeOrg }?.let { org ->
-                            if (org.domains.isEmpty()) {
-                                ChannelChip(org.domain ?: org.name, null, state.channel == org.id, icon = "building.2.fill", fadeInactive = fadeInactive) { state.channel = org.id }
-                            } else {
-                                val order = org.domains.map { it.id }
-                                org.domains.forEach { dom ->
-                                    val avatar = dom.iconUrl ?: if (dom.name == org.domain) org.iconUrl else null
-                                    ChannelChip(dom.name, null, state.channel == dom.id, avatarURL = avatar, order = order, seed = dom.id, fadeInactive = fadeInactive) { state.channel = dom.id }
-                                }
-                            }
+                        val reorder = if (chips.size > 1) ({ reordering = true }) else null
+                        chips.forEach { c ->
+                            ChannelChip(c.label, c.account, state.channel == c.id, avatarURL = c.avatarURL, order = c.order, online = c.online,
+                                icon = c.icon, seed = c.seed, fadeInactive = fadeInactive, onLongClick = reorder) { state.channel = c.id }
                         }
                     }
                 }
@@ -558,16 +571,56 @@ private fun SelectableRow(
     }
 }
 
+/** One channel chip after Unified. `orderId` is its id on every device (ChannelOrder). */
+private data class ChipSpec(
+    val id: String, val orderId: String, val label: String,
+    val account: com.inbox2.app.engine.AccountRow? = null, val avatarURL: String? = null,
+    val order: List<String> = emptyList(), val online: Boolean = false, val icon: String? = null, val seed: String? = null,
+)
+
+/** Long press on a channel chip: move the channels up and down. Unified stays first. */
+@Composable
+private fun ChannelOrderDialog(chips: List<ChipSpec>, signedIn: Boolean, onMove: (List<ChipSpec>) -> Unit, onDone: () -> Unit) {
+    val p = theme
+    // ponytail: up and down arrows, no drag. A drag list if the arrows prove slow.
+    fun move(i: Int, by: Int) = onMove(chips.toMutableList().apply { add(i + by, removeAt(i)) })
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDone,
+        confirmButton = { com.inbox2.app.ui.components.PillTextButton("Done") { onDone() } },
+        title = { Text("Reorder channels", style = AppFont.lg, color = p.textPrimary) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                chips.forEachIndexed { i, c ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ChannelAvatar(c.label, c.seed ?: c.account?.id ?: c.id, c.order, c.avatarURL, icon = c.icon, provider = c.account?.provider, size = 30.dp)
+                        Text(c.label, style = AppFont.base, color = p.textPrimary, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = Space.s3))
+                        Icon(SfIcon.vector("chevron.up"), "Move ${c.label} up", tint = if (i > 0) p.textSecondary else p.textTertiary.copy(alpha = 0.3f),
+                            modifier = Modifier.noRippleClickable(enabled = i > 0) { move(i, -1) }.size(48.dp).padding(16.dp))
+                        Icon(SfIcon.vector("chevron.down"), "Move ${c.label} down", tint = if (i < chips.lastIndex) p.textSecondary else p.textTertiary.copy(alpha = 0.3f),
+                            modifier = Modifier.noRippleClickable(enabled = i < chips.lastIndex) { move(i, 1) }.size(48.dp).padding(16.dp))
+                    }
+                }
+                Text(if (signedIn) "Your other devices follow this order." else "Sign in to inbox2 to use the same order on your other devices.",
+                    style = AppFont.xs, color = p.textTertiary)
+            }
+        },
+    )
+}
+
 @Composable
 private fun ChannelChip(
     label: String, account: com.inbox2.app.engine.AccountRow?, selected: Boolean,
     isUnified: Boolean = false, avatarURL: String? = null, order: List<String> = emptyList(),
-    online: Boolean = false, icon: String? = null, seed: String? = null, fadeInactive: Boolean = false, onClick: () -> Unit,
+    online: Boolean = false, icon: String? = null, seed: String? = null, fadeInactive: Boolean = false,
+    onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val p = theme
     val chipAlpha by animateFloatAsState(if (selected || !fadeInactive) 1f else 0.75f, label = "chipfade")
     Column(
-        Modifier.width(64.dp).alpha(chipAlpha).noRippleClickable { onClick() },
+        Modifier.width(64.dp).alpha(chipAlpha).combinedClickable(
+            interactionSource = remember { MutableInteractionSource() }, indication = null,
+            onLongClickLabel = if (onLongClick != null) "Reorder channels" else null, onLongClick = onLongClick, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {

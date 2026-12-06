@@ -7,6 +7,8 @@ import com.inbox2.app.model.Conversation
 import com.inbox2.app.model.MailFolder
 import com.inbox2.app.model.Message
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -49,6 +51,56 @@ class CloudSession(context: Context) {
     }
 
     val isSignedIn: Boolean get() = _user.value != null
+
+    // ── Channel order (ChannelOrder): this device's copy, and the account's ──
+    private val orderPrefs by lazy { appCtx.getSharedPreferences("inbox2_channel_order", Context.MODE_PRIVATE) }
+    private val _channelOrder by lazy {
+        if (com.inbox2.app.BuildConfig.DEBUG) ChannelOrder.selfCheck()
+        MutableStateFlow(orderPrefs.getString("ids", null)?.split("\n")?.filter { it.isNotEmpty() } ?: emptyList())
+    }
+    val channelOrder: StateFlow<List<String>> get() = _channelOrder.asStateFlow()
+    /** The user whose account copy loaded: only then, and only for them, do saves go up. */
+    @Volatile private var orderRemoteFor: String? = null
+    /** Counts local changes, so a load knows one happened meanwhile. */
+    @Volatile private var orderEdits = 0
+
+    private fun keepChannelOrder(ids: List<String>) {
+        _channelOrder.value = ids
+        orderPrefs.edit().putString("ids", ids.joinToString("\n")).apply()
+    }
+
+    /** One save at a time, each sending the order as it is then: the last move wins. */
+    private val orderSaves = Mutex()
+    private suspend fun pushChannelOrder(uid: String) {
+        orderSaves.withLock {
+            if (orderRemoteFor == uid && _user.value?.id == uid) runCatching { client.setChannelOrder(_channelOrder.value) }
+        }
+    }
+
+    /** Pull the account's order (call when the signed-in user changes). An account that
+     *  never saved one adopts this device's, unless that order is another account's:
+     *  that one goes at once, before the answer. */
+    suspend fun loadChannelOrder() {
+        orderRemoteFor = null
+        val uid = _user.value?.id ?: return
+        val owner = orderPrefs.getString("owner", null)
+        if (owner != null && owner != uid) keepChannelOrder(emptyList())
+        orderPrefs.edit().putString("owner", uid).apply()
+        val startedAt = orderEdits
+        val saved = runCatching { client.channelOrder() }.getOrNull() ?: return
+        if (_user.value?.id != uid) return
+        orderRemoteFor = uid
+        if (orderEdits != startedAt) pushChannelOrder(uid)          // arranged while loading: that wins
+        else if (saved.isNotEmpty()) keepChannelOrder(saved)
+        else if (_channelOrder.value.isNotEmpty()) pushChannelOrder(uid)
+    }
+
+    /** The person arranged this device's channels as [arranged] (stable ids). */
+    suspend fun saveChannelOrder(arranged: List<String>) {
+        orderEdits += 1
+        keepChannelOrder(ChannelOrder.merged(arranged, _channelOrder.value))
+        _user.value?.id?.let { pushChannelOrder(it) }
+    }
 
     /** Validate the stored token against /account on launch; 401 → signed out.
      *  The keystore read is here (not in init) and on IO: SecureStore's first access
@@ -155,7 +207,7 @@ class CloudSession(context: Context) {
      *  lists the whole org (the legacy single-domain chip). */
     /** `page` (1-based) pages both the mirror (its own page size) and the API (50 rows). */
     /** `addressFolder` lists one address folder (its key); without it the Inbox is
-     *  "mail for you" (folder=inbox). Lore (`labeledOnly`) keeps the whole pool. */
+     *  "mail for you" (folder=inbox). Lore's open list (`labeledOnly`) follows the Inbox. */
     suspend fun conversations(orgId: String, folder: MailFolder, query: String, view: String = "All", domain: String? = null, page: Int = 1, labeledOnly: Boolean = false, addressFolder: String? = null): List<Conversation> {
         // Drafts come from the drafts endpoint; Sent uses direction=outbound.
         if (folder == MailFolder.DRAFTS) {
@@ -176,7 +228,6 @@ class CloudSession(context: Context) {
         // The local mirror answers what it can evaluate — instantly, and offline.
         // Search, Sent (direction) and the assignee views are the server's.
         val addr = when {
-            labeledOnly -> null
             addressFolder != null -> addressFolder
             folder == MailFolder.INBOX -> CloudAddressFolder.INBOX
             else -> null

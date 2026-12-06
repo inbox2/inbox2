@@ -25,6 +25,11 @@ struct LoreView: View {
     @State private var todos: [LoreTodo] = []
     @State private var navPath = NavigationPath()
     @State private var showBridge = false
+    @EnvironmentObject private var voice: VoiceEngineManager
+    @ObservedObject private var live = BridgeLive.shared
+    #if os(visionOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
     @State private var newTodo = ""
     @State private var refresh = 0
     @State private var expanded: Set<String> = []   // open groups / Handled lists
@@ -901,13 +906,27 @@ struct LoreView: View {
 
     // MARK: - Voice
 
-    /// Voice is secondary now: the mic opens the Bridge (brief + push-to-talk) as a sheet.
+    /// With an OpenAI key the mic starts a live voice session, and its orb floats over
+    /// the app (BridgeLive); a second tap ends it. Without a key it opens the Bridge
+    /// (brief + push-to-talk) as a sheet, which stays in the menu on a long press.
+    private func talk() {
+        if live.active { live.stop(); return }
+        guard voice.hasKey else { showBridge = true; return }
+        live.start(engine: engine, manager: voice, router: bridgeRouter)
+        #if os(visionOS)
+        openWindow(id: "voice")
+        #endif
+    }
+
     private var micButton: some View {
-        Button { showBridge = true } label: {
+        Button { talk() } label: {
             // The Bridge's voice blob, small and idling (heartbeat) — tap to talk.
             VoiceOrb(size: 34)
                 .frame(width: 56, height: 56)
                 .contentShape(Circle())
+        }
+        .contextMenu {
+            Button { live.stop(); showBridge = true } label: { Label("Open Bridge", systemImage: "waveform") }
         }
         .buttonStyle(PressableStyle())
         .padding(.trailing, Space.s4)

@@ -261,6 +261,10 @@ pub enum CommandOutcome {
     DraftEmail { spoken: String, payload: Value },
     /// Open a prefilled new-event screen (payload = draft slots). Not saved.
     DraftEvent { spoken: String, payload: Value },
+    /// Live voice: a delete waits for the person's tap on the host's Delete button.
+    /// `key` is the email, `which` names it for the button; the host's confirmed call
+    /// hands the key back.
+    ConfirmTrash { spoken: String, key: String, which: String },
     /// OpenAI failed — surface verbatim with guidance.
     OpenAiError(String),
 }
@@ -324,6 +328,76 @@ pub async fn command(
 
     // 4) Dispatch.
     dispatch(engine, local, config, &pi, t).await
+}
+
+/// Why the live voice session may not run this intent now, if it may not: it is not
+/// in the catalog as an action, or it is a delete the person has not confirmed.
+fn live_refusal(intent_key: &str, slots: &Value) -> Option<String> {
+    if !intent::live_keys().contains(&intent_key) {
+        return Some(format!("There is no action named {intent_key}."));
+    }
+    if intent_key == "trash" && slots.get("confirmed").and_then(Value::as_bool) != Some(true) {
+        return Some("Not deleted. The user confirms a delete with the app's Delete button.".into());
+    }
+    None
+}
+
+/// One intent the live voice session's model picked as a tool call (`intent::live_tools`):
+/// the same dispatch as a spoken command, without the classify step. Still never
+/// sends or saves; a delete needs `confirmed`. The model sets that flag, so the app
+/// never honours it from the model (iOS `LiveCodec.modelSlots`): the first call pins
+/// the email and hands its key to the host, the host shows a Delete button, and only
+/// the person's tap sends `confirmed` with that key.
+pub async fn run_intent(
+    engine: &SyncEngine,
+    local: Option<&Arc<dyn LocalGenerator>>,
+    config: &BridgeConfig,
+    intent_key: &str,
+    slots: Value,
+) -> CommandOutcome {
+    let mut slots = slots;
+    if intent_key == "trash" {
+        if slots.get("confirmed").and_then(Value::as_bool) == Some(true) {
+            // The yes was for the email pinned when the question was asked, not for
+            // whatever "latest" names now: the host hands that email's key back.
+            let asked = slots.get("conversation").and_then(Value::as_str).map(str::to_string);
+            let Some(key) = asked.filter(|k| Some(k.as_str()) == engine.bridge_current_conv().as_deref()) else {
+                return CommandOutcome::Clarify("Not deleted. Ask about the delete again.".into());
+            };
+            // By key, not by "current" again: nothing can move the target between the
+            // check and the delete.
+            return match tools::execute(engine, "trash", &json!({ "conversationId": key })).await {
+                Ok(_) => CommandOutcome::Speak("Moved to trash.".into()),
+                Err(_) => CommandOutcome::Speak("I couldn't delete it.".into()),
+            };
+        } else {
+            let target = slots.get("target").and_then(Value::as_str).filter(|t| !t.is_empty()).unwrap_or("current");
+            let Some(key) = resolve_target(engine, target) else {
+                return CommandOutcome::Clarify("There is no such email to delete.".into());
+            };
+            // Pin it: "latest" may be another email by the time the person says yes.
+            // And name it, so the yes is for an email the person heard.
+            let which = match email_voice::assemble(engine.store(), &key) {
+                Ok(Some(r)) => format!("the email from {} about {}", r.who(), r.subject),
+                _ => "that email".to_string(),
+            };
+            engine.set_bridge_current_conv(Some(key.clone()));
+            return CommandOutcome::ConfirmTrash {
+                spoken: format!(
+                    "Not deleted. The app now shows a Delete button for {which}. Tell the user to tap Delete to confirm; a spoken yes does not delete. Do not call trash again for it."
+                ),
+                key,
+                which,
+            };
+        }
+    }
+    if let Some(no) = live_refusal(intent_key, &slots) {
+        return CommandOutcome::Clarify(no);
+    }
+    // `dispatch` reads "full" from the transcript; here it is a slot.
+    let transcript = if slots.get("full").and_then(Value::as_bool) == Some(true) { "full" } else { "" };
+    let pi = intent::ParsedIntent { intent: intent_key.to_string(), confidence: 1.0, slots, say: String::new() };
+    dispatch(engine, local, config, &pi, transcript).await
 }
 
 /// Route the chosen intent to a query answer, a local action, or a draft descriptor.
@@ -657,7 +731,18 @@ fn outcome_to_command(o: Outcome) -> CommandOutcome {
 /// latest, or the one in focus for "it"/"this"). Returns no actions when nothing
 /// recognisable is present, so the caller can fall back to the model or to chat.
 fn heuristic_actions(transcript: &str, has_current: bool) -> Vec<LocalAction> {
-    let s = transcript.to_lowercase();
+    // Speech-to-text writes the apostrophe both ways: "don't" and "don’t".
+    let s = transcript.to_lowercase().replace('’', "'");
+    // A sentence that negates, or that asks for another intent, goes to the model:
+    // "don't delete it" trashed, and "remind me to archive the newsletter" archived.
+    const NOT_A_SHORTCUT: &[&str] = &[
+        "don't", "dont", "do not", "never", "remind", "draft", "reply", "respond", "schedule", "meeting", "calendar", "agenda",
+    ];
+    // "not" and "no" as whole words, also at the start: "not delete it", "no, keep it".
+    let negated = s.split(|c: char| !c.is_alphanumeric()).any(|w| w == "not" || w == "no");
+    if negated || NOT_A_SHORTCUT.iter().any(|w| s.contains(w)) {
+        return Vec::new();
+    }
 
     let latest_word = s.contains("latest")
         || s.contains("newest")
@@ -931,6 +1016,26 @@ mod tests {
         // Other natural phrasings.
         assert_eq!(heuristic_actions("show me the last unread message", false).first().map(|a| (a.action.as_str(), a.target.as_str())), Some(("read", "last_unread")));
         assert_eq!(heuristic_actions("any new emails", false).first().map(|a| a.action.clone()), Some("read".to_string()));
+    }
+
+    #[test]
+    fn heuristic_leaves_negations_and_other_intents_to_the_model() {
+        assert!(heuristic_actions("don't delete it", true).is_empty());
+        assert!(heuristic_actions("not delete it", true).is_empty());
+        assert!(heuristic_actions("Don’t delete it", true).is_empty());
+        assert!(heuristic_actions("No, keep it, archive nothing", true).is_empty());
+        assert!(heuristic_actions("remind me to archive the newsletter", false).is_empty());
+        assert!(heuristic_actions("draft a reply to the latest email", false).is_empty());
+        assert!(heuristic_actions("any meetings today", false).is_empty());
+    }
+
+    #[test]
+    fn run_intent_refuses_what_is_not_an_action_and_asks_before_trash() {
+        assert!(live_refusal("chat", &serde_json::json!({})).is_some());
+        assert!(live_refusal("send", &serde_json::json!({})).is_some());
+        assert!(live_refusal("trash", &serde_json::json!({"target": "current"})).is_some());
+        assert!(live_refusal("trash", &serde_json::json!({"target": "current", "confirmed": true})).is_none());
+        assert!(live_refusal("archive", &serde_json::json!({})).is_none());
     }
 
     #[test]

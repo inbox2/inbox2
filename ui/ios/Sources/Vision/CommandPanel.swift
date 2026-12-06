@@ -158,6 +158,7 @@ struct IncomingCardView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
     @EnvironmentObject private var engine: EngineModel
+    @EnvironmentObject private var chrome: ChromeModel
     @ObservedObject private var queue = CommandQueue.shared
     @State private var answering = false
 
@@ -187,9 +188,13 @@ struct IncomingCardView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .bottom) {
-            LinearGradient(colors: [railBase, railHighlight], startPoint: .leading, endPoint: .trailing)
+            // The desktop card's bottom line: one straight bar. It stops where the corners
+            // start to curve; drawn edge to edge, the round corners bent its ends upward.
+            Capsule()
+                .fill(LinearGradient(colors: [railBase, railHighlight], startPoint: .leading, endPoint: .trailing))
                 .frame(height: 3)
                 .shadow(color: railBase.opacity(0.6), radius: 6)
+                .padding(.horizontal, 24)
         }
         .clipShape(shape)
         .glassBackgroundEffect(in: shape)
@@ -251,19 +256,24 @@ struct IncomingCardView: View {
         return "New message"
     }
 
-    /// The channel's brand mark (inbox2 cube for MX mail) on a small light tile,
-    /// like the desktop card's 16px provider icon.
-    private var channelGlyph: some View {
-        let asset = card.orgId != nil ? "ch-unified"
-            : ChannelAvatar.brandLogo(for: engine.accounts.first { $0.id == card.accountKey }?.provider ?? "")
-        return RoundedRectangle(cornerRadius: 5, style: .continuous)
-            .fill(Color.unifiedLogoTile)
-            .frame(width: 20, height: 20)
-            .overlay {
-                if let ui = BundledImage.named(asset) {
-                    Image(uiImage: ui).resizable().scaledToFit().padding(Space.s1)
+    /// The channel as the inbox shows it above its window: the account's or the
+    /// domain's own picture (`ChromeModel.visionChannels`). Until the inbox has
+    /// published its channels, the provider's brand mark (inbox2 cube for MX mail).
+    @ViewBuilder private var channelGlyph: some View {
+        if let ch = chrome.visionChannels.first(where: { [card.accountKey, card.domainId, card.orgId].contains($0.id) }) {
+            ChannelAvatar(logoAsset: ch.logoAsset, icon: ch.icon, initials: ch.initials, avatarURL: ch.avatarURL, size: 22)
+        } else {
+            let asset = card.orgId != nil ? "ch-unified"
+                : ChannelAvatar.brandLogo(for: engine.accounts.first { $0.id == card.accountKey }?.provider ?? "")
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(Color.unifiedLogoTile)
+                .frame(width: 20, height: 20)
+                .overlay {
+                    if let ui = BundledImage.named(asset) {
+                        Image(uiImage: ui).resizable().scaledToFit().padding(Space.s1)
+                    }
                 }
-            }
+        }
     }
 
     /// Sender meta line (name • email, mono), then the code, the link host or the snippet.

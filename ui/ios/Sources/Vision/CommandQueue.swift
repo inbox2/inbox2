@@ -13,6 +13,8 @@ struct IncomingCard: Identifiable, Equatable {
     let accountKey: String
     /// MX org; nil for channel mail.
     let orgId: String?
+    /// MX mail: the thread's domain, which is the channel the inbox shows it under.
+    let domainId: String?
     /// Raw "Name <email>".
     let from: String
     var senderName: String { let a = MailAddress.parse(from); return a.name.isEmpty ? (a.email.isEmpty ? "New mail" : a.email) : a.name }
@@ -42,6 +44,7 @@ struct IncomingCard: Identifiable, Equatable {
         messageKey = o["messageKey"] as? String ?? ""
         accountKey = o["accountKey"] as? String ?? ""
         orgId = (o["orgId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        domainId = (o["domainId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         from = o["from_address"] as? String ?? ""
         subject = (o["subject"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "(No subject)"
         snippet = o["snippet"] as? String ?? ""
@@ -179,14 +182,17 @@ final class CommandQueue: ObservableObject {
     /// `-inbox2.panelDemo YES` (simulator checks, screenshots): made-up cards, one of each kind.
     func fillDemo() {
         let now = ISO8601DateFormatter().string(from: Date())
+        // The seeded accounts, when they have loaded, so the cards carry real channel pictures.
+        let accts = EngineModel.shared.accounts.map(\.id)
+        let a0 = accts.first ?? "acct_demo", a1 = accts.dropFirst().first ?? a0
         let rows: [[String: Any]] = [
-            ["key": "demo_4", "accountKey": "acct_demo", "from_address": "Orchard Studio <hello@orchard.test>",
+            ["key": "demo_4", "accountKey": a0, "from_address": "Orchard Studio <hello@orchard.test>",
              "subject": "Revised quote for the spring campaign", "updated_at": now,
              "snippet": "Hi, attached is the revised quote. We moved the photo day to the 14th and dropped the second location."],
             ["key": "demo_3", "orgId": "org_demo", "from_address": "Mira Holt <mira@shipyard.test>",
              "subject": "Planning sync", "updated_at": now, "snippet": "Invitation from Mira Holt.",
              "invite": ["method": "REQUEST", "summary": "Planning sync", "start": now, "end": now]],
-            ["key": "demo_2", "accountKey": "acct_demo", "from_address": "Ledgerline <no-reply@ledgerline.test>",
+            ["key": "demo_2", "accountKey": a1, "from_address": "Ledgerline <no-reply@ledgerline.test>",
              "subject": "Your sign-in code", "updated_at": now, "otp": ["code": "482 910"]],
             ["key": "demo_1", "orgId": "org_demo", "from_address": "Tomas Reyes <tomas@shipyard.test>",
              "subject": "Re: Harbour lease, final draft", "updated_at": now,

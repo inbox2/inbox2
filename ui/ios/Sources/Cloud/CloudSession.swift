@@ -341,8 +341,9 @@ final class CloudSession: ObservableObject {
             let assignee: String? = view == "Mine" ? "me" : (view == "Unassigned" ? "none" : nil)
             let direction = folder == .sent ? "outbound" : nil
             // Inbox is mail for you; the rest of the domain sits in address folders.
-            // Search and Lore span the whole pool, like the web's Space drill-down.
-            let byFolder = folder == .inbox && query.isEmpty && !labeledOnly
+            // Lore's open list follows the Inbox: a shared address you only look in is
+            // not yours to do. Search spans the whole pool.
+            let byFolder = folder == .inbox && query.isEmpty
             let folderKey = byFolder ? (addressFolder ?? AddressFolder.inboxKey) : nil
             if byFolder, addressFolder == nil { await AddressFolderStore.shared.ensureLoaded(orgId: orgId) }
             let localFolder: MxFolderFilter? = byFolder ? (addressFolder.map { .address($0) } ?? AddressFolderStore.shared.inboxFilter) : nil

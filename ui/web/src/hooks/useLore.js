@@ -7,6 +7,7 @@ import { LORE_SENT_CHANGED } from '../lib/mcpClient';
 import { getDb } from '../lib/db';
 import syncManager from '../lib/sync-manager';
 import { CONV_STATUS } from '../lib/conversationStatus';
+import { INBOX_FOLDER } from '../lib/addressFolders';
 import { BOARD_METRIC, localWhere } from '../lib/spaceBoard';
 import {
   CONV_ACTION, REVERSE_VERB, REMOVAL_ACTIONS, REMOVAL_PAST_TENSE, ACTION_ICON, commitAction, unreadDelta,
@@ -69,7 +70,9 @@ async function fetchMx(org, scope) {
     per_page: scope === LORE_SCOPE.DONE ? DONE_LIMIT : MX_PAGE,
   };
   // Today leaves out what this member ticked off; History adds it back in.
-  if (scope === LORE_SCOPE.OPEN) params.lore_done = false;
+  // Today holds what your Inbox holds: mail in an address folder the Inbox does not
+  // show (a shared address you only look in) is not yours to do. History keeps all.
+  if (scope === LORE_SCOPE.OPEN) { params.lore_done = false; params.folder = INBOX_FOLDER; }
   const rows = [];
   for (let page = 1; page <= (scope === LORE_SCOPE.DONE ? 1 : MX_MAX_PAGES); page += 1) {
     const data = await api.getConversations(org.id, { ...params, page });

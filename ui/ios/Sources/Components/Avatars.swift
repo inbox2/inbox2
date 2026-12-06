@@ -112,6 +112,10 @@ struct Channel: Identifiable, Hashable {
     var icon: String? = nil     // SF Symbol fallback
     var logoAsset: String? = nil // brand logo (ch-gmail / ch-microsoft / ch-imap / ch-unified)
     var avatarURL: String? = nil // provider profile photo, when available
+    /// The channel's id on every device (ChannelOrder): a connected mailbox's
+    /// address, whose account key differs per device. Nil: `id` is already stable.
+    var orderKey: String? = nil
+    var orderId: String { orderKey ?? id }
     let seed: Int
     var online: Bool = false
 
@@ -413,6 +417,8 @@ struct ChannelsRow: View {
     /// Arrived from a unified folder (ChromeModel.focusChannel): the chip scrolls into
     /// view and spins the brand ring; the others dim further. Any chip tap ends it.
     @Binding var focus: Bool
+    /// Long press on a chip: "Reorder channels" (ChannelOrderSheet).
+    var onReorder: (() -> Void)? = nil
 
     var body: some View {
         // Unified = all channels, so nothing is "unselected" — keep everything at
@@ -439,6 +445,11 @@ struct ChannelsRow: View {
                         .onTapGesture {
                             withAnimation(.easeOut(duration: 0.15)) { selection = ch.id }
                             withAnimation(.easeInOut(duration: 0.45)) { focus = false }
+                        }
+                        .contextMenu {
+                            if let onReorder, channels.count > 2 {
+                                Button { onReorder() } label: { Label("Reorder channels", systemImage: "arrow.left.arrow.right") }
+                            }
                         }
                         .id(ch.id)
                     }

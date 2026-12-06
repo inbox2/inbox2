@@ -56,6 +56,8 @@ export const AI_CONSENT = 'inbox2_ai_consent';
 export const AI_ONBOARDING_DISMISSED = 'inbox2_ai_onboarding_dismissed';
 // Drag & drop order of account tabs (MX domain ids + external acc_ keys), JSON array.
 export const ACCOUNT_ORDER = 'inbox2_account_order';
+// The user id whose order ACCOUNT_ORDER holds (another account starts empty).
+export const ACCOUNT_ORDER_OWNER = 'inbox2_account_order_owner';
 // Last successful GET /account payload (user + orgs), hydrated synchronously at
 // boot so the app paints without waiting a network RTT; restore() revalidates.
 export const CACHED_ACCOUNT = 'inbox2_cached_account';

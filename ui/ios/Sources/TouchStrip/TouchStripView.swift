@@ -12,7 +12,6 @@ struct TouchStripView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var model = TouchStripModel.shared
     @State private var expanded: StripWidget?
-    @State private var customizing = false
     /// The on-screen keyboard is up: the strip steps aside rather than ride above it
     /// (a hardware keyboard shows none, so the strip stays).
     @State private var keyboardUp = false
@@ -36,7 +35,11 @@ struct TouchStripView: View {
         #endif
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .onChange(of: scenePhase, initial: true) { StripFeedStore.shared.active = scenePhase != .background }
-        .sheet(isPresented: $customizing) { TouchStripCustomize() }
+        // Apple Vision Pro: the strip is an ornament, and a sheet from an ornament is only
+        // as tall as the strip. The window presents it there (VisionShellOrnaments).
+        #if !os(visionOS)
+        .sheet(isPresented: $model.customizing) { TouchStripCustomize() }
+        #endif
     }
 
     private var open: StripWidget? {
@@ -66,7 +69,7 @@ struct TouchStripView: View {
                     }
                 }
                 StripDivider()
-                StripIconButton(icon: "slider.horizontal.3", label: "Customize Touch Strip") { customizing = true }
+                StripIconButton(icon: "slider.horizontal.3", label: "Customize Touch Strip") { model.customizing = true }
                     .padding(.horizontal, 10)
             }
         }

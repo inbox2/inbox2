@@ -208,75 +208,14 @@ final class BridgeSession: ObservableObject {
             speaker.speakSystem("OpenAI returned the error: \(err). Go into settings and update or disable your key.")
             return
         }
-        switch action.kind {
-        case "draft_email":
-            if let p = decodePayload(action.payloadJson) {
-                router.pendingCompose = ComposeDraft(
-                    fromAccountKey: p["accountKey"] as? String,
-                    to: p["to"] as? String ?? "",
-                    subject: p["subject"] as? String ?? "",
-                    body: p["body"] as? String ?? ""
-                )
-            }
-            speakResult(action.spoken)
-        case "draft_event":
-            if let p = decodePayload(action.payloadJson) {
-                router.pendingEvent = await eventSeed(from: p)
-            }
-            speakResult(action.spoken)
-        default: // "speak" / "clarify"
-            speakResult(action.spoken)
-        }
+        await router.show(action, engine: engine)   // a draft, if it made one
+        speakResult(action.spoken)
     }
 
     /// Speak a command result (in a `.playAndRecord` session so barge-in can interrupt).
     private func speakResult(_ text: String) {
         guard !text.isEmpty else { return }
         speak(text)
-    }
-
-    private func decodePayload(_ json: String?) -> [String: Any]? {
-        guard let json, let data = json.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return obj
-    }
-
-    /// Build an event seed from a draft_event payload, resolving attendee NAMES to email
-    /// addresses from the user's contacts (recent correspondents); unresolved names are
-    /// kept verbatim so the user can fix them on screen.
-    private func eventSeed(from p: [String: Any]) async -> EventDraftSeed {
-        let start = isoDate(p["startISO"] as? String) ?? Date().addingTimeInterval(3600)
-        let end = isoDate(p["endISO"] as? String) ?? start.addingTimeInterval(1800)
-        let names = p["attendeeNames"] as? [String] ?? []
-        return EventDraftSeed(
-            title: p["title"] as? String ?? "Meeting",
-            start: start,
-            end: end,
-            location: p["location"] as? String ?? "",
-            attendees: await resolveAttendees(names)
-        )
-    }
-
-    private func isoDate(_ s: String?) -> Date? {
-        guard let s else { return nil }
-        let f = ISO8601DateFormatter()
-        if let d = f.date(from: s) { return d }
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.date(from: s)
-    }
-
-    /// Fuzzy-match spoken attendee names to known contacts (by name/email), falling back
-    /// to the raw name when there's no match. `contacts()` already comes back ranked by
-    /// recency-weighted frequency, so the first match is the one you actually mail.
-    private func resolveAttendees(_ names: [String]) async -> [String] {
-        guard !names.isEmpty else { return [] }
-        let contacts = await engine.store.read { $0.contacts() }
-        return names.map { name in
-            let lower = name.lowercased()
-            let best = contacts
-                .first { $0.name.lowercased().contains(lower) || $0.email.lowercased().contains(lower) }
-            return best?.email ?? name
-        }
     }
 
     /// A barge-in stop-word landed while the agent was talking. Always halt speech and

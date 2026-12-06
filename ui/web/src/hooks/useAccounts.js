@@ -2,9 +2,10 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { isTauri } from '../lib/tauri';
 import { PROVIDER } from '../lib/providerTypes';
 import { domainIconUrl } from '../lib/initialsIcon';
-import useAccountOrder, { setAccountOrder } from '../lib/accountOrderPref';
+import useAccountOrder, { setAccountOrder, loadRemoteAccountOrder, sortByOrder, orderAfterDrag, withStableIds } from '../lib/accountOrderPref';
 import { scrubIfDemo } from '../lib/demoData';
 import log from '../lib/log';
+import useAuth from './useAuth';
 import useAccountStore from '../stores/accountStore';
 
 /**
@@ -93,11 +94,17 @@ export default function useAccounts(organizations, opts = {}) {
     // The initials icon below is computed from whatever name survived, so a demo
     // tab draws its glyph from the fake one.
     const list = base;
-    if (!savedOrder.length) return list;
-    const idx = new Map(savedOrder.map((k, i) => [k, i]));
-    // Stable sort: unsaved (new) keys keep their composition order at the end.
-    return list.sort((a, b) => (idx.get(a.key) ?? Infinity) - (idx.get(b.key) ?? Infinity));
+    return sortByOrder(list, savedOrder);
   }, [organizations, externalAccounts, savedOrder]);
+
+  // The account's copy of the order, for whoever is signed in.
+  const userId = useAuth()?.user?.id || null;
+  useEffect(() => { loadRemoteAccountOrder(userId); }, [userId]);
+
+  useEffect(() => {
+    const rewritten = withStableIds(allAccounts, savedOrder);
+    if (rewritten) setAccountOrder(rewritten);
+  }, [allAccounts, savedOrder]);
 
   const addAccount = useCallback((account) => {
     setOwnAccounts(prev => [...prev, account]);
@@ -110,7 +117,7 @@ export default function useAccounts(organizations, opts = {}) {
   const reorderAccounts = useCallback(async (orderedKeys) => {
     // The full interleaved order (MX + external) persists locally and drives
     // allAccounts; the engine additionally keeps the external subset's order.
-    setAccountOrder(orderedKeys);
+    setAccountOrder(orderAfterDrag(orderedKeys, allAccounts, savedOrder));
     const orgKeys = new Set((organizations || []).flatMap(o => {
       const slug = o.slug || o.id;
       return (o.domains && o.domains.length) ? o.domains.map(d => d.id) : [slug];
@@ -130,7 +137,7 @@ export default function useAccounts(organizations, opts = {}) {
         log.warn('useAccounts', `Failed to persist reorder: ${e?.message || e}`);
       }
     }
-  }, [organizations, setter]);
+  }, [organizations, setter, allAccounts, savedOrder]);
 
   return {
     externalAccounts,

@@ -15,6 +15,7 @@ struct VisionShellOrnaments: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .sheet(isPresented: $strip.customizing) { TouchStripCustomize() }
             .ornament(visibility: mail && chrome.visionChannels.count > 1 ? .visible : .hidden,
                       attachmentAnchor: .scene(.top), contentAlignment: .bottom) {
                 channels.padding(.bottom, Space.s4)
@@ -69,6 +70,11 @@ struct VisionShellOrnaments: ViewModifier {
                 .buttonBorderShape(.circle)
                 .glassBackgroundEffect(in: Circle())
                 .hoverEffect(.lift)
+                .contextMenu {
+                    if chrome.visionChannels.count > 2 {
+                        Button { chrome.reorderChannels = true } label: { Label("Reorder channels", systemImage: "arrow.left.arrow.right") }
+                    }
+                }
                 .help(ch.label)
                 .accessibilityLabel(ch.label)
                 .accessibilityAddTraits(active ? .isSelected : [])

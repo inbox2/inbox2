@@ -128,7 +128,7 @@ struct CloudLoginView: View {
                 }
             }
             .onChange(of: cloud.state) { _, s in if s == .signedIn { dismiss() } }
-            .sheet(item: $safari) { SafariView(url: $0.url) }
+            .authBrowser(item: $safari)
         }
     }
 

@@ -9,6 +9,13 @@ struct PressableStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.7 : 1)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+            // Apple Vision Pro: you tap where you look. Without a shape only the drawn
+            // parts take the tap (a row's empty middle did not), and nothing lights up.
+            #if os(visionOS)
+            .contentShape(Rectangle())
+            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .hoverEffect(.highlight)
+            #endif
     }
 }
 
@@ -215,5 +222,18 @@ struct ApiKeyField: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+}
+
+extension View {
+    /// Apple Vision Pro: the highlight that shows where the eyes are, in `shape`. A
+    /// `.plain` or custom button style gives none, so the control looks dead there.
+    /// Nothing on the other platforms.
+    @ViewBuilder func visionHover(_ shape: some Shape) -> some View {
+        #if os(visionOS)
+        contentShape(.hoverEffect, shape).hoverEffect(.highlight)
+        #else
+        self
+        #endif
     }
 }

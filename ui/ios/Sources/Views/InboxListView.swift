@@ -37,6 +37,7 @@ struct InboxListView: View {
     @EnvironmentObject private var readAloud: ReadAloudController
     // Notification taps: holds the tapped conversation key until consumed below.
     @ObservedObject private var notifications = NotificationManager.shared
+    @ObservedObject private var channelOrder = ChannelOrder.shared
     /// An MX domain chip's address folders: which one is open, and the trees that
     /// decide what its Inbox shows.
     @ObservedObject private var addressFolders = AddressFolderStore.shared
@@ -174,6 +175,7 @@ struct InboxListView: View {
                 initials: MailAddress.initials(acct.email),
                 logoAsset: Self.logoAsset(for: acct.provider),
                 avatarURL: acct.avatarURL,
+                orderKey: "\(acct.provider):\(acct.email.lowercased())",
                 seed: i + 1,
                 online: acct.status == AccountStatusValue.connected
             )
@@ -204,7 +206,7 @@ struct InboxListView: View {
                 }
             }
         }
-        return [unified] + domain + accountChannels
+        return [unified] + ChannelOrder.sorted(domain + accountChannels, by: channelOrder.ids)
     }
 
     private static func logoAsset(for provider: String) -> String { ChannelAvatar.brandLogo(for: provider) }
@@ -508,6 +510,7 @@ struct InboxListView: View {
             .onChange(of: channels.map(\.id), initial: true) { _, _ in
                 chrome.channelChoices = channels.map { (id: $0.id, label: $0.label) }
             }
+            .sheet(isPresented: $chrome.reorderChannels) { ChannelOrderSheet(channels: Array(channels.dropFirst())) }
             #if os(visionOS)
             .onChange(of: channels, initial: true) { _, new in chrome.visionChannels = new }
             .onChange(of: selectedChannel, initial: true) { _, new in chrome.visionChannel = new }
@@ -939,7 +942,11 @@ struct InboxListView: View {
                 }
                 Spacer()
                 if bulk.editing {
-                    Button(bulk.allSelected ? "Deselect all" : "Select all") { bulk.toggleSelectAll() }
+                    Button { bulk.toggleSelectAll() } label: {
+                        Text(bulk.allSelected ? "Deselect all" : "Select all")
+                            .padding(.horizontal, Space.s2).padding(.vertical, Space.s1)
+                            .visionHover(Capsule())
+                    }
                         .font(AppFont.base(.semibold))
                         .foregroundStyle(p.accentViolet)
                         .buttonStyle(.plain)
@@ -971,7 +978,8 @@ struct InboxListView: View {
             // Apple Vision Pro: the channels are circles above the window (VisionShellOrnaments).
             if !Self.channelsOutside || split == nil {
                 ChannelsRow(channels: channels, selection: $selectedChannel, focus: Binding(get: { chrome.focusChannel != nil && chrome.focusChannel == selectedChannel },
-                                                                             set: { if !$0 { chrome.focusChannel = nil } }))
+                                                                             set: { if !$0 { chrome.focusChannel = nil } }),
+                            onReorder: { chrome.reorderChannels = true })
                     .padding(.bottom, Space.s4)
                     .plainListRow()
             }
@@ -1056,12 +1064,12 @@ struct InboxListView: View {
                     // for a beat under withAnimation.
                     HStack(spacing: Space.s3) {
                         if bulk.editing {
-                            Button { editTap(convo) } label: { checkCircle(convo) }
+                            Button { editTap(convo) } label: { checkCircle(convo).visionHover(Circle()) }
                                 .buttonStyle(.plain)
                                 .transition(.move(edge: .leading).combined(with: .opacity))
                         }
                         if bulk.editing {
-                            Button { editTap(convo) } label: { selectableRow(convo) }
+                            Button { editTap(convo) } label: { selectableRow(convo).visionHover(RoundedRectangle(cornerRadius: 14, style: .continuous)) }
                                 .buttonStyle(.plain)
                                 .transition(.identity)
                         } else {
@@ -1257,7 +1265,10 @@ struct InboxListView: View {
                     ConversationMenus.triageItems { bulk.bulk($0) }
                 } label: {
                     bulkIcon("square.grid.2x2").foregroundStyle(idleIconColor)
+                        .visionHover(Circle())
                 }
+                // Apple Vision Pro draws a menu as a filled capsule button by default.
+                .buttonStyle(.plain)
                 .disabled(bulk.selection.isEmpty)
             }
             if selectedFolder != .trash {
@@ -1267,7 +1278,12 @@ struct InboxListView: View {
         }
         .padding(.horizontal, Space.s2)
         .padding(.vertical, Space.s1 + 2)
+        #if os(visionOS)
+        // Glass, as every control the eyes land on: the glow capsule is almost clear here.
+        .glassBackgroundEffect(in: Capsule())
+        #else
         .glowCapsule(colors: navIconColors)
+        #endif
     }
 
     /// Exits edit mode — a small, darker recessed disc (the floating nav's compose-
@@ -1309,7 +1325,14 @@ struct InboxListView: View {
     /// Bulk-bar idle glyph color — the floating nav's exact gray inactive treatment:
     /// `textSecondary` at 0.45 opacity (see `FloatingNavBar.navButton`), dimmer still
     /// while nothing's selected. Purple is reserved for the pressed/active state.
-    private var idleIconColor: Color { p.textSecondary.opacity(bulk.selection.isEmpty ? 0.3 : 0.45) }
+    private var idleIconColor: Color {
+        #if os(visionOS)
+        // On glass in a room the nav's dim gray reads as switched off.
+        p.textPrimary.opacity(bulk.selection.isEmpty ? 0.35 : 0.9)
+        #else
+        p.textSecondary.opacity(bulk.selection.isEmpty ? 0.3 : 0.45)
+        #endif
+    }
 
     /// Bulk-bar action button style: a gray idle glyph that flashes the accent gradient
     /// (+ a slight scale) while pressed — purple signals the active/touched state only.
@@ -1323,6 +1346,7 @@ struct InboxListView: View {
                     : AnyShapeStyle(idle))
                 .scaleEffect(configuration.isPressed ? 0.88 : 1)
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+                .visionHover(Circle())
         }
     }
 

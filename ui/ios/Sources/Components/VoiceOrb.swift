@@ -181,17 +181,12 @@ struct VoiceOrb: View {
     }
 }
 
-/// The persistent, app-wide read-aloud indicator — the standard shared orb. Drawn at the
-/// root (above every nav bar) so it can overflow freely. While the shared `Speaker` is
-/// talking (or preparing to), a tappable neon `VoiceOrb` appears — tap to stop, touch-hold
-/// and drag to move it anywhere (the spot is remembered, stored as screen fractions so it
-/// survives rotation). It blooms in and contracts into itself when speech ends. Suppressed
-/// only on the Bridge, which shows its own `OrbView`.
-struct FloatingVoiceOrb: View {
-    @EnvironmentObject private var speaker: Speaker
-    @EnvironmentObject private var presence: VoicePresence
-    @EnvironmentObject private var readAloud: ReadAloudController
-    @ObservedObject private var levels = AudioLevels.shared
+/// A spot on the screen that the person chooses: touch and hold, then drag. The spot is
+/// remembered as screen fractions, so it survives rotation, and it is the same spot for
+/// the read-aloud orb and the live voice orb. Drawn at the root, above every nav bar.
+struct MovableSpot<Content: View>: View {
+    let shown: Bool
+    @ViewBuilder let content: () -> Content
 
     /// Last user-chosen spot as fractions of the overlay size (default: centered, ~27% down).
     @AppStorage("voiceOrbFractionX") private var fractionX = 0.5
@@ -199,49 +194,33 @@ struct FloatingVoiceOrb: View {
     @State private var dragOffset: CGSize = .zero
     @State private var dragging = false
 
-    /// Speaking or about to (covers the fetch/load gap before audio starts).
-    private var active: Bool { speaker.isSpeaking || speaker.isPreparing }
-    private var shouldShow: Bool { active && !presence.bridgeVisible }
-
     var body: some View {
         GeometryReader { geo in
-            let lvl: Double? = speaker.isSpeaking ? levels.speaker : nil
             let home = clamped(CGPoint(x: geo.size.width * fractionX,
                                        y: geo.size.height * fractionY), in: geo.size)
-            let shown = clamped(CGPoint(x: home.x + dragOffset.width,
-                                        y: home.y + dragOffset.height), in: geo.size)
+            let spot = clamped(CGPoint(x: home.x + dragOffset.width,
+                                       y: home.y + dragOffset.height), in: geo.size)
             ZStack {
-                if shouldShow {
-                    VoiceOrb(size: 88, level: lvl, spinning: speaker.isBuffering)
-                        .contentShape(Circle())
+                if shown {
+                    content()
                         .scaleEffect(dragging ? 1.12 : 1)
                         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: dragging)
-                        // Stop the read-aloud session (not just the speech) so a tap here
-                        // fully ends it rather than tripping the "speech ended" triage window.
-                        .onTapGesture { readAloud.stop(); speaker.stop() }
                         .gesture(holdDrag(home: home, in: geo.size))
-                        .position(shown)
+                        .position(spot)
                         .transition(.scale(scale: 0.05).combined(with: .opacity))
-                        .accessibilityLabel("Stop reading aloud")
-                        .accessibilityAddTraits(.isButton)
                         .accessibilityHint("Touch and hold, then drag to move")
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
-            // Inert whenever the orb isn't shown, so this full-screen overlay can never
+            // Inert whenever nothing is shown, so this full-screen overlay can never
             // intercept taps meant for the chrome beneath it (e.g. a reader's back button).
-            .allowsHitTesting(shouldShow)
-            .animation(.spring(response: 0.5, dampingFraction: 0.68), value: shouldShow)
-        }
-        // When speech ends anywhere, drop the "which conversation is reading" marker so a
-        // later reopen of that thread doesn't falsely resume the playing state.
-        .onChange(of: active) { _, isActive in
-            if !isActive { presence.readingConversationId = nil }
+            .allowsHitTesting(shown)
+            .animation(.spring(response: 0.5, dampingFraction: 0.68), value: shown)
         }
     }
 
-    /// Touch-hold then drag to relocate the orb; a quick tap still falls through to the
-    /// stop action. The end position is persisted as screen fractions.
+    /// Touch-hold then drag to relocate; a quick tap still falls through to the content.
+    /// The end position is persisted as screen fractions.
     /// The drag is measured in the global space — the local space moves with the orb,
     /// so a locally-measured translation perpetually trails the finger.
     private func holdDrag(home: CGPoint, in size: CGSize) -> some Gesture {
@@ -267,12 +246,46 @@ struct FloatingVoiceOrb: View {
             }
     }
 
-    /// Keep the orb's center far enough from every edge that the blob (and its glow)
+    /// Keep the centre far enough from every edge that the blob (and its glow)
     /// stays reachable on screen.
     private func clamped(_ point: CGPoint, in size: CGSize) -> CGPoint {
         let margin: CGFloat = 56
         return CGPoint(x: min(max(point.x, margin), max(size.width - margin, margin)),
                        y: min(max(point.y, margin), max(size.height - margin, margin)))
+    }
+}
+
+/// The persistent, app-wide read-aloud indicator — the standard shared orb. While the
+/// shared `Speaker` is talking (or preparing to), a tappable neon `VoiceOrb` appears —
+/// tap to stop, touch-hold and drag to move it (`MovableSpot`). It blooms in and
+/// contracts into itself when speech ends. Suppressed on the Bridge, which shows its own
+/// `OrbView`, and while a live voice session shows its orb (`FloatingLiveOrb`).
+struct FloatingVoiceOrb: View {
+    @EnvironmentObject private var speaker: Speaker
+    @EnvironmentObject private var presence: VoicePresence
+    @EnvironmentObject private var readAloud: ReadAloudController
+    @ObservedObject private var levels = AudioLevels.shared
+    @ObservedObject private var live = BridgeLive.shared
+
+    /// Speaking or about to (covers the fetch/load gap before audio starts).
+    private var active: Bool { speaker.isSpeaking || speaker.isPreparing }
+    private var shouldShow: Bool { active && !presence.bridgeVisible && !live.active }
+
+    var body: some View {
+        MovableSpot(shown: shouldShow) {
+            VoiceOrb(size: 88, level: speaker.isSpeaking ? levels.speaker : nil, spinning: speaker.isBuffering)
+                .contentShape(Circle())
+                // Stop the read-aloud session (not just the speech) so a tap here
+                // fully ends it rather than tripping the "speech ended" triage window.
+                .onTapGesture { readAloud.stop(); speaker.stop() }
+                .accessibilityLabel("Stop reading aloud")
+                .accessibilityAddTraits(.isButton)
+        }
+        // When speech ends anywhere, drop the "which conversation is reading" marker so a
+        // later reopen of that thread doesn't falsely resume the playing state.
+        .onChange(of: active) { _, isActive in
+            if !isActive { presence.readingConversationId = nil }
+        }
     }
 }
 

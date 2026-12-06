@@ -111,6 +111,9 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         registerAudioObservers()
     }
 
+    /// The OpenAI voice being fetched; `stop()` cancels it so it never plays late.
+    private var openAIFetch: Task<Void, Never>?
+
     /// Speak `text` using the source the user selected. OpenAI TTS is fetched through
     /// the shared core (`engine.bridgeOpenAITTS`), played back here with metering.
     /// `surface` resolves the lane voice — the read-aloud reader can use a different
@@ -125,8 +128,12 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
         switch lane {
         case "openai":
             isPreparing = true   // loading until the audio actually starts
-            Task {
-                switch await engine.bridgeOpenAITTS(key: manager.openAIKey, text: t, voice: manager.openAIVoice(for: surface)) {
+            openAIFetch?.cancel()
+            openAIFetch = Task {
+                let result = await engine.bridgeOpenAITTS(key: manager.openAIKey, text: t, voice: manager.openAIVoice(for: surface))
+                // stop() while the voice loaded: it must not start after "stop".
+                guard !Task.isCancelled else { return }
+                switch result {
                 case .success(let data):
                     isPreparing = false
                     playOpenAI(data)
@@ -192,6 +199,7 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     }
 
     func stop() {
+        openAIFetch?.cancel(); openAIFetch = nil
         synth.stopSpeaking(at: .immediate)
         player?.stop()
         meter?.invalidate(); meter = nil

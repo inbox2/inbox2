@@ -124,7 +124,7 @@ struct OnboardingView: View {
         .sheet(isPresented: $showIMAP) {
             IMAPConnectView { req in await req.connect(via: engine) }
         }
-        .sheet(item: $safari) { SafariView(url: $0.url) }
+        .authBrowser(item: $safari)
     }
 
     private func tap(_ provider: Provider) {

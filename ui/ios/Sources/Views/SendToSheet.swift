@@ -54,7 +54,7 @@ struct SendToSheet: View {
                     }
                 }
             }
-            .sheet(item: $signIn.safari, onDismiss: { signIn.browserClosed() }) { SafariView(url: $0.url) }
+            .authBrowser(item: $signIn.safari) { signIn.browserClosed() }
             .sheet(item: $connecting) { preset in
                 McpConnectSheet(preset: preset) { token, clientId, clientSecret in
                     connecting = nil

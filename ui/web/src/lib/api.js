@@ -287,6 +287,8 @@ class ApiClient {
   stripNews(urls) { return this.get(`/strip/news?${urls.map((u) => `feeds[]=${encodeURIComponent(u)}`).join('&')}`); }
   getTouchStrip() { return this.get('/account/touch-strip'); }
   saveTouchStrip(config) { return this.put('/account/touch-strip', { touch_strip: config }); }
+  getChannelOrder() { return this.get('/account/channel-order'); }
+  saveChannelOrder(ids) { return this.put('/account/channel-order', { channel_order: ids }); }
   uploadAvatar(file) { const fd = new FormData(); fd.append('file', file); return this.upload('/account/avatar', fd); }
   updateContactEmail(billing_email) { return this.put('/account/billing-email', { billing_email }); }
   confirmContactEmail(token) { return this.post('/auth/confirm-email', { token }); }

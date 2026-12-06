@@ -350,9 +350,9 @@ impl SyncStore {
     /// when it must not ring: outbound, a draft, a thread out of the inbox (Rails'
     /// INBOX_HIDDEN_STATUSES), or older than [`MX_ALERT_WINDOW_SECS`] (a device back
     /// from a week offline must not ring for the week).
-    /// ponytail: Rails' per-folder bells (AddressFolders) are not mirrored, so a
-    /// muted shared-address folder still rings here; carry a `rings` flag on the
-    /// sync payload if that matters.
+    /// The folder bells are Rails' (AddressFolders): sync stamps each thread with
+    /// `rings`, and a thread in a folder the person does not watch stays silent here
+    /// as it does for a phone push. A payload from before the flag rings.
     pub fn mx_alert(&self, org: &str, key: &str) -> Result<Option<Value>> {
         let conn = self.conn.lock();
         let row: Option<(String, Option<String>, String)> = conn
@@ -820,6 +820,9 @@ fn mx_alert_from(org: &str, msg: &Value, plain: Option<&Value>, conv: &Value, no
     if matches!(text(conv, "status"), Some("trash" | "spam" | "archived")) {
         return None;
     }
+    if conv.get("rings").and_then(Value::as_bool) == Some(false) {
+        return None;
+    }
     let at = text(msg, "created_at").and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())?;
     if (now - at.with_timezone(&chrono::Utc)).num_seconds() > MX_ALERT_WINDOW_SECS {
         return None;
@@ -842,6 +845,8 @@ fn mx_alert_from(org: &str, msg: &Value, plain: Option<&Value>, conv: &Value, no
         "key": text(conv, "id")?,
         "messageKey": text(msg, "id")?,
         "orgId": org,
+        // The thread's domain: a client with one channel per domain marks the card with it.
+        "domainId": text(conv, "domain_id"),
         "providerType": "inbox2",
         "accountKey": "",
         "email": "",
@@ -1426,9 +1431,10 @@ mod tests {
         let msg = json!({ "id": "msg_1", "is_inbound": true, "is_draft": false, "created_at": fresh,
             "subject": "Your code", "from_address": "Acme <no-reply@acme.test>",
             "body_plain": "Your sign-in code is 482910", "encryption_scheme": "none" });
-        let conv = json!({ "id": "conv_1", "status": "open" });
+        let conv = json!({ "id": "conv_1", "status": "open", "domain_id": "dom_1" });
         let a = mx_alert_from("org_1", &msg, None, &conv, now).expect("rings");
         assert_eq!(a["key"], "conv_1");
+        assert_eq!(a["domainId"], "dom_1");
         assert_eq!(a["messageKey"], "msg_1");
         assert_eq!(a["orgId"], "org_1");
         assert_eq!(a["otp"]["code"], "482910");
@@ -1437,6 +1443,11 @@ mod tests {
         out["is_inbound"] = json!(false);
         assert!(mx_alert_from("org_1", &out, None, &conv, now).is_none(), "outbound");
         assert!(mx_alert_from("org_1", &msg, None, &json!({ "id": "conv_1", "status": "spam" }), now).is_none(), "hidden thread");
+        // A folder whose bell is off (a shared address the person only reads).
+        let quiet = json!({ "id": "conv_1", "status": "open", "domain_id": "dom_1", "folder": "info", "rings": false });
+        assert!(mx_alert_from("org_1", &msg, None, &quiet, now).is_none(), "unwatched folder");
+        let watched = json!({ "id": "conv_1", "status": "open", "domain_id": "dom_1", "folder": "info", "rings": true });
+        assert!(mx_alert_from("org_1", &msg, None, &watched, now).is_some(), "watched folder");
         let mut old = msg.clone();
         old["created_at"] = json!((now - chrono::Duration::hours(2)).to_rfc3339());
         assert!(mx_alert_from("org_1", &old, None, &conv, now).is_none(), "stale");

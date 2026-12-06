@@ -117,6 +117,44 @@ const CATALOG: &[IntentSpec] = &[
     },
 ];
 
+/// The JSON-schema properties of each intent the live voice session may call as a
+/// tool (`live_tools`). `chat` and `unknown` are the classifier's fallbacks, not tools.
+const LIVE_PARAMS: &[(&str, &str)] = &[
+    ("agenda_today", "{}"),
+    ("needs_response", "{}"),
+    ("missed_last_week", "{}"),
+    ("brief", "{}"),
+    ("meeting_detail", r#"{"date":{"type":"string","description":"YYYY-MM-DD"},"hour":{"type":"integer"},"minute":{"type":"integer"}}"#),
+    ("read_email", r#"{"target":{"type":"string","enum":["last_unread","latest","current"]},"full":{"type":"boolean","description":"true for the longer summary"}}"#),
+    ("mark_read", r#"{"target":{"type":"string","enum":["last_unread","latest","current"]}}"#),
+    ("archive", r#"{"target":{"type":"string","enum":["last_unread","latest","current"]}}"#),
+    ("trash", r#"{"target":{"type":"string","enum":["last_unread","latest","current"]}}"#),
+    ("draft_reply", r#"{"target":{"type":"string","enum":["current","last_unread","latest"]},"instruction":{"type":"string","description":"what to say"}}"#),
+    ("schedule_meeting", r#"{"title":{"type":"string"},"attendee_names":{"type":"array","items":{"type":"string"}},"start":{"type":"string","description":"RFC3339"},"end":{"type":"string","description":"RFC3339"},"location":{"type":"string"}}"#),
+    ("add_reminder", r#"{"text":{"type":"string"},"when":{"type":"string"}}"#),
+];
+
+/// The intents a live voice session may call.
+pub fn live_keys() -> Vec<&'static str> {
+    LIVE_PARAMS.iter().map(|(k, _)| *k).collect()
+}
+
+/// The catalog as function tools for the live voice session's model, as a JSON array:
+/// one tool per intent, described by the catalog's own text.
+pub fn live_tools() -> String {
+    let tools: Vec<Value> = LIVE_PARAMS
+        .iter()
+        .filter_map(|(key, props)| {
+            let spec = CATALOG.iter().find(|s| s.key == *key)?;
+            Some(serde_json::json!({
+                "type": "function", "name": key, "description": spec.desc,
+                "parameters": { "type": "object", "properties": serde_json::from_str::<Value>(props).ok()?, "required": [] },
+            }))
+        })
+        .collect();
+    Value::Array(tools).to_string()
+}
+
 /// All catalog keys, for tests / validation.
 pub fn intent_keys() -> Vec<&'static str> {
     CATALOG.iter().map(|s| s.key).collect()
@@ -189,6 +227,17 @@ pub fn first_json_object(raw: &str) -> Option<&str> {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn every_intent_but_the_fallbacks_is_a_live_tool() {
+        let tools: Value = serde_json::from_str(&live_tools()).unwrap();
+        let names: Vec<&str> = tools.as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+        let expected: Vec<&str> = intent_keys().into_iter().filter(|k| *k != "chat" && *k != "unknown").collect();
+        assert_eq!(names.len(), expected.len(), "a tool's properties did not parse, or a key is not in the catalog");
+        for key in expected {
+            assert!(names.contains(&key), "intent {key} is not a live tool");
+        }
+    }
 
     #[test]
     fn prompt_lists_every_intent() {

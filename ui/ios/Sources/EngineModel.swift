@@ -946,6 +946,23 @@ final class EngineModel: ObservableObject {
 
     /// Clear the voice agent's running dialog memory — call when a fresh interaction
     /// begins (a new daily brief) or the user cancels.
+    /// One of the Bridge's actions, picked by the live voice session's model as a tool call.
+    func bridgeRunIntent(_ config: FfiBridgeConfig, intent: String, slotsJson: String) async -> FfiBridgeAction? {
+        guard let engine else { return nil }
+        return await Task.detached(priority: .userInitiated) {
+            do { return try engine.bridgeRunIntent(config: config, intent: intent, slotsJson: slotsJson) } catch {
+                Log.engine.error("bridgeRunIntent failed: \(String(describing: error), privacy: .public)")
+                return nil
+            }
+        }.value
+    }
+
+    /// The Bridge's actions as function tools for the live voice session.
+    func bridgeLiveTools() -> [[String: Any]] {
+        guard let engine, let data = engine.bridgeLiveTools().data(using: .utf8) else { return [] }
+        return (try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]) ?? []
+    }
+
     func bridgeResetDialog() {
         guard let engine else { return }
         Task.detached(priority: .utility) { engine.bridgeResetDialog() }

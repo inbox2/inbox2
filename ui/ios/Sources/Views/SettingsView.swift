@@ -844,7 +844,7 @@ struct PrivacyProxySection: View {
                 .font(AppFont.xs2).foregroundStyle(p.textTertiary)
                 .padding(.horizontal, Space.s5).padding(.top, Space.s3)
         }
-        .sheet(item: $safari) { SafariView(url: $0.url) }
+        .authBrowser(item: $safari)
     }
 
     /// Primary "Link to inbox2 account" CTA + hint, a separator, then an "or" label —

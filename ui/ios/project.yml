@@ -290,6 +290,8 @@ targets:
     platform: iOS
     sources:
       - path: Sources/Audio/KokoroSegmenter.swift
+      # The live voice session's wire format: pure Foundation.
+      - path: Sources/Audio/Live/LiveWire.swift
       - path: Sources/Views/EmailReaderCSS.swift
       # Meeting-alarm selection rules + the model they read. Both are pure
       # Foundation/SwiftUI, so they compile in the hostless target (MeetingAlarms

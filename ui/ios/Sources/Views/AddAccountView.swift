@@ -1,5 +1,8 @@
 import SwiftUI
 import SafariServices
+#if os(visionOS)
+import AuthenticationServices
+#endif
 
 /// SFSafariViewController in SwiftUI — the system browser Google/Microsoft allow
 /// for OAuth (embedded WebViews are blocked).
@@ -10,6 +13,79 @@ struct SafariView: UIViewControllerRepresentable {
 }
 
 struct IdentifiableURL: Identifiable { let id = UUID(); let url: URL }
+
+extension View {
+    /// The browser for a sign-in that ends on the app's loopback listener: set `item`
+    /// to open it, clear it to close it. `onDismiss` runs when the person closes it.
+    ///
+    /// Apple Vision Pro: a sheet holding SFSafariViewController reports itself
+    /// dismissed about a second after it opens, with the browser still on screen. That
+    /// stopped the listener, and the provider's redirect found no server. The system
+    /// sign-in window is used there; the listener still catches the redirect.
+    @ViewBuilder func authBrowser(item: Binding<IdentifiableURL?>, onDismiss: @escaping () -> Void = {}) -> some View {
+        #if os(visionOS)
+        modifier(AuthBrowser(item: item, onDismiss: onDismiss))
+        #else
+        sheet(item: item, onDismiss: onDismiss) { SafariView(url: $0.url) }
+        #endif
+    }
+}
+
+#if os(visionOS)
+private struct AuthBrowser: ViewModifier {
+    @Binding var item: IdentifiableURL?
+    let onDismiss: () -> Void
+    @State private var window = AuthWindow()
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: item?.id) { _, _ in
+                if let item {
+                    window.open(item.url) { self.item = nil; onDismiss() }
+                } else {
+                    window.close()
+                }
+            }
+            .onDisappear { window.close() }
+    }
+}
+
+@MainActor private final class AuthWindow: NSObject, ASWebAuthenticationPresentationContextProviding {
+    private var session: ASWebAuthenticationSession?
+
+    /// `closed` runs only when the person closes the window, not after `close()`.
+    func open(_ url: URL, closed: @escaping () -> Void) {
+        close()
+        var started: ASWebAuthenticationSession?
+        // No callback scheme: the redirect goes to the loopback listener, and the
+        // caller then clears the item, which closes this window.
+        let s = ASWebAuthenticationSession(url: url, callbackURLScheme: nil) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, self.session === started else { return }
+                self.session = nil
+                closed()
+            }
+        }
+        started = s
+        s.presentationContextProvider = self
+        session = s
+        if !s.start() { session = nil; closed() }
+    }
+
+    func close() {
+        let s = session
+        session = nil
+        s?.cancel()
+    }
+
+    nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        MainActor.assumeIsolated {
+            let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+            return windows.first(where: \.isKeyWindow) ?? windows.first ?? ASPresentationAnchor()
+        }
+    }
+}
+#endif
 
 /// The BYOK Meta channels (see docs/Cloud-Push.md Meta). `providerType` mirrors the
 /// engine's `add_meta_account` channel ids; `logoAsset` the bundled brand PNG.
@@ -190,7 +266,7 @@ struct AddAccountView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() }.foregroundStyle(p.textSecondary) }
             }
-            .sheet(item: $safari, onDismiss: { oauth.cancelRedirectWait() }) { SafariView(url: $0.url) }
+            .authBrowser(item: $safari) { oauth.cancelRedirectWait() }
             .sheet(isPresented: $showIMAP) {
                 IMAPConnectView { req in await connectIMAP(req) }
             }

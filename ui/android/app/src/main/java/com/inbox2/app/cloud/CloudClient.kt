@@ -43,6 +43,14 @@ class CloudClient {
         request("PUT", "/tracking/channels", body.toString(), authed = true)
     }
 
+    // The order of the channel icons, synced across devices (ChannelOrder).
+    suspend fun channelOrder(): List<String> =
+        decode<CloudChannelOrder>(request("GET", "/account/channel-order", authed = true)).channelOrder
+
+    suspend fun setChannelOrder(ids: List<String>) {
+        request("PUT", "/account/channel-order", JSONObject().put("channel_order", org.json.JSONArray(ids)).toString(), authed = true)
+    }
+
     /** Register this device's FCM token so the API can push (docs/Cloud-Push.md "Mobile push"). */
     suspend fun registerPushDevice(fcmToken: String, deviceName: String?) {
         request("POST", "/push-devices",

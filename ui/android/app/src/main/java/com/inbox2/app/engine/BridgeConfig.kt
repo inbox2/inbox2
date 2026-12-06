@@ -31,7 +31,9 @@ fun nluBridgeConfig(
         )
     else
         FfiBridgeConfig(
-            generation = "apple", openaiKey = null, model = null,
+            // The key rides along, as on iOS: when the on-device model is missing or
+            // fails, the core falls back to OpenAI instead of an error.
+            generation = "apple", openaiKey = prefs.openAIKey.takeIf { prefs.hasKey }, model = null,
             // The engine BridgeLLM will actually run (variant choice, resolved against
             // what's installed) — handed back per call and recorded as triage provenance.
             onDeviceModel = resolvedFreeNluModel(engine, prefs),

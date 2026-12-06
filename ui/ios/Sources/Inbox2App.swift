@@ -26,6 +26,8 @@ import BackgroundTasks
     @Published var stripHeight: CGFloat = 0
     @Published var channelChoices: [(id: String, label: String)] = []
     @Published var pendingChannel: String?
+    /// The "Reorder channels" sheet is up (a long press on a channel icon).
+    @Published var reorderChannels = false
     #if os(visionOS)
     /// The inbox's channels and the selected one, for the circles above the window
     /// (VisionShellOrnaments); a tap comes back through `pendingChannel`.
@@ -180,6 +182,16 @@ struct Inbox2App: App {
             }
             return WindowPlacement()
         }
+
+        // The live voice session's orb: a plain window the person places in the room.
+        // Lore's mic opens it; it is never there at launch.
+        Window("Bridge voice", id: "voice") {
+            visionWindow(LiveOrbWindow())
+        }
+        .windowStyle(.plain)
+        .defaultSize(width: 440, height: 520)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
         #endif
     }
 
@@ -594,6 +606,10 @@ struct RootTabs: View {
             // Persistent read-aloud orb: floats over every screen while speech outlives
             // the Bridge / reader that started it; tap to stop. Above the nav and drawer.
             .overlay { FloatingVoiceOrb().zIndex(20) }
+            // The live voice session's orb (BridgeLive). Vision Pro gives it a window.
+            #if !os(visionOS)
+            .overlay { FloatingLiveOrb().zIndex(21) }
+            #endif
             .sheet(isPresented: $showCompose) { ComposeView() }
             // Drafts surfaced by the Bridge voice agent — never sent/saved until the
             // user taps Send / Add on these sheets.

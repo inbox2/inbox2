@@ -47,6 +47,11 @@ pub struct ThreadReadout {
 }
 
 impl ThreadReadout {
+    /// Who the latest message is from ("you" for the inbox owner).
+    pub fn who(&self) -> &str {
+        &self.who
+    }
+
     /// The pregenerated MEDIUM summary when it's current for the latest message — read for
     /// an explicit "read the full email aloud". `None` ⇒ regenerate via the triage
     /// summarizer (see [`super::agent::email_voice_text`]).

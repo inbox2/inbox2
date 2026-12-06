@@ -240,6 +240,7 @@ impl From<agent::CommandOutcome> for FfiBridgeAction {
         match o {
             C::Speak(t) => mk(t, "speak", None, None),
             C::Clarify(t) => mk(t, "clarify", None, None),
+            C::ConfirmTrash { spoken, key, which } => mk(spoken, "confirm_trash", Some(serde_json::json!({ "conversationId": key, "which": which }).to_string()), None),
             C::DraftEmail { spoken, payload } => mk(spoken, "draft_email", Some(payload.to_string()), None),
             C::DraftEvent { spoken, payload } => mk(spoken, "draft_event", Some(payload.to_string()), None),
             C::OpenAiError(e) => mk(String::new(), "speak", None, Some(e)),
@@ -462,6 +463,22 @@ impl InboxEngine {
         Ok(outcome.into())
     }
 
+    /// The Bridge's actions as function tools for a live voice session (a JSON array).
+    pub fn bridge_live_tools(&self) -> String {
+        crate::bridge::intent::live_tools()
+    }
+
+    /// Run one of those tools: the same dispatch as `bridge_command`, without the
+    /// classify step. NEVER sends or saves; a delete needs `confirmed` in the slots.
+    pub fn bridge_run_intent(&self, config: FfiBridgeConfig, intent: String, slots_json: String) -> Result<FfiBridgeAction, FfiError> {
+        let cfg = config.into_core();
+        let slots = serde_json::from_str(&slots_json).unwrap_or_else(|_| serde_json::json!({}));
+        let outcome = self
+            .rt
+            .block_on(agent::run_intent(&self.engine, self.local.as_ref(), &cfg, &intent, slots));
+        Ok(outcome.into())
+    }
+
     /// Back-compat text-only voice turn for clients that haven't adopted
     /// `bridge_command` yet (the Android app). Delegates to the same intent layer and
     /// flattens any draft to its spoken line — such clients can't surface draft sheets,
@@ -474,7 +491,7 @@ impl InboxEngine {
         use agent::CommandOutcome as C;
         let reply = match action {
             C::OpenAiError(e) => FfiBridgeReply { text: String::new(), openai_error: Some(e) },
-            C::Speak(t) | C::Clarify(t) | C::DraftEmail { spoken: t, .. } | C::DraftEvent { spoken: t, .. } => {
+            C::Speak(t) | C::Clarify(t) | C::DraftEmail { spoken: t, .. } | C::DraftEvent { spoken: t, .. } | C::ConfirmTrash { spoken: t, .. } => {
                 FfiBridgeReply { text: t, openai_error: None }
             }
         };

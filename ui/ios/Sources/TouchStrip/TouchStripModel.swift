@@ -183,6 +183,8 @@ enum TouchStripMode: String { case pinned, hidden }
     private static let configKey = "ipad.touchStripConfig"
 
     @Published private(set) var config: StripConfig
+    /// The Customize sheet is up (the strip's button opens it).
+    @Published var customizing = false
     @Published var mode: TouchStripMode {
         didSet { UserDefaults.standard.set(mode.rawValue, forKey: Self.modeKey) }
     }

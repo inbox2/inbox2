@@ -82,6 +82,18 @@ you type; ranking in `Models/PaletteMatch.swift`, the last four commands on top.
 another zone; all-day events keep their date. **Unified Inbox tree**: Inbox ▸ domain ▸
 the address folders kept out of Inbox (shared addresses, plus addresses), names without
 the domain; a tap opens that domain's chip with the folder selected.
+Lore's open list follows the same rule on every client: hosted mail counts only when
+it is in a folder your Inbox shows, so a shared address you only look in adds no to-dos
+(`folder=inbox` on the labelled listing; History keeps all).
+**Channel order**: a long press on a channel icon opens "Reorder channels"
+(`ChannelOrderSheet`; on Android a dialog with up and down arrows). The order is the
+person's, the same on every client: `users.channel_order`, `GET/PUT
+/api/v1/account/channel-order`, a list of stable ids (a domain's public id, or a
+connected mailbox's `provider:address`, because its account key differs per device).
+Each client sorts its chips by the list, leaves new channels at the end and keeps
+the ids of channels it does not have (`ChannelOrder.swift`, `ChannelOrder.kt`,
+`lib/accountOrderPref.js`). Signed out, the order stays on the device. Unified is
+always first. Clients pull the order at sign-in and at launch.
 There is one split view per section at every width, because iPadOS re-lays the window out in another orientation for its App Switcher snapshot and swapping split views during that pass aborted inside UIKit (2026-11-08). **Landscape (≥1100pt)**: rail, folders and list share the sidebar column, beside the reader; a hide-folders
 button in the panel header leaves rail + list + reader, a button left of the INBOX
 title brings the panel back (remembered). **Portrait**: two columns — a folder pick
@@ -403,6 +415,26 @@ through `styled:` inits on `ScreenHeader` / `SettingsScaffold` / `SettingsMenuRo
 
 ---
 
+## Bridge live voice
+
+With an OpenAI key, Lore's mic starts a **live voice session** (`Sources/Audio/Live/`):
+an open microphone and OpenAI's speech-to-speech voice over one WebSocket (`LiveWire.swift`,
+the same wire format as Sidra's assistant; 24 kHz PCM both ways, `LiveAudio.swift`, with
+the system echo canceller so talking over the voice stops it). A voice model speaks; a
+delegated backend model calls the Bridge's own actions as tools. The tools are the core's
+intent catalog (`bridge_live_tools`), and a call runs the same dispatch as a spoken
+command without the classify step (`bridge_run_intent`), so it still never sends or
+saves: drafts go on screen, and a delete only puts a Delete button on screen (the core pins
+the email and names it; a spoken yes never deletes, the tap does). `BridgeLive` holds the session;
+it ends on ✕, when the app leaves the screen, or after five quiet minutes.
+
+The orb floats over the whole app (`FloatingLiveOrb` in `Components/LiveOrb.swift`): tap
+to mute, touch and hold then drag to move (`MovableSpot`, the spot shared with the
+read-aloud orb), ✕ to end, captions under it. On Apple Vision Pro it is the plain window
+`voice` (`LiveOrbWindow`) with Mute and End buttons. Without a key the mic opens the
+push-to-talk Bridge sheet as before; a long press on the mic opens that sheet either way.
+Android has no live session yet. `Tests/LiveWireTests.swift` covers the wire format.
+
 ## 7. OAuth onboarding (loopback)
 
 Account onboarding goes through the **Rails OAuth proxy** (holds the client
@@ -413,7 +445,11 @@ redirects, so iOS uses the desktop's pattern:
 2. `OAuthService.authorizeURL` GETs `/api/v1/auth/{google|microsoft}/authorize?
    redirect_uri=http://127.0.0.1:<port>/oauth-callback&state=…` → consent URL.
 3. Consent shown in **SFSafariViewController** (Google blocks embedded WebViews);
-   the listener catches the redirect → `code`.
+   the listener catches the redirect → `code`. Every sign-in sheet goes through
+   `authBrowser(item:onDismiss:)`. On Apple Vision Pro that opens an
+   `ASWebAuthenticationSession` instead: a sheet holding SFSafariViewController
+   reports itself dismissed about a second after it opens there, with the browser
+   still on screen, and the dismissal stopped the listener.
 4. `complete` POSTs `/auth/{provider}/token` → tokens, then reads the email
    (Google userinfo / MS Graph `/me`).
 5. `EngineModel.addAccount(authMethod: "xoauth2", …)` stores it + syncs.

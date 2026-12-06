@@ -5,6 +5,7 @@
 #
 #   bin/ios-publish-ipad                 # Debug build → prints https://<mac>.ts.net:8445/
 #   bin/ios-publish-ipad --xcframework   # rebuild InboxCore.xcframework first (after core changes)
+#   bin/ios-publish-ipad --vision        # the visionOS build, for an Apple Vision Pro
 #
 # A development build: the device must be registered on team KF53B4S5HD before
 # the build, or iOS refuses the install (Xcode registers a device the first time
@@ -21,6 +22,8 @@ TS=/Applications/Tailscale.app/Contents/MacOS/Tailscale
 LOCAL_PORT=18773
 HTTPS_PORT=8445
 CONFIG=Debug
+PLATFORM=iOS
+SDK_DIR=iphoneos
 DERIVED="$IOS_DIR/build/ota"
 SITE="${TMPDIR:-/tmp}/inbox2-ota-site"
 ICON="$IOS_DIR/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
@@ -31,6 +34,7 @@ for arg in "$@"; do
       "$ROOT/ui/desktop/core/build-ios-xcframework.sh"
       GEN="$ROOT/ui/desktop/target/uniffi-swift/inbox2_core.swift"
       [ -f "$GEN" ] && cp "$GEN" "$IOS_DIR/Sources/Generated/inbox2_core.swift" ;;
+    --vision) PLATFORM=visionOS; SDK_DIR=xros ;;
     *) echo "unknown flag: $arg" >&2; exit 2 ;;
   esac
 done
@@ -41,7 +45,7 @@ BUILD=$(date +%s)
 echo "▸ building ($CONFIG, build $BUILD)"
 LOG=$(mktemp)
 if ! xcodebuild -project "$IOS_DIR/Inbox2.xcodeproj" -scheme Inbox2 \
-  -configuration "$CONFIG" -destination 'generic/platform=iOS' \
+  -configuration "$CONFIG" -destination "generic/platform=$PLATFORM" \
   -derivedDataPath "$DERIVED" -allowProvisioningUpdates \
   CURRENT_PROJECT_VERSION="$BUILD" build > "$LOG" 2>&1; then
   grep -E " error:" "$LOG" >&2 || tail -20 "$LOG" >&2
@@ -49,7 +53,7 @@ if ! xcodebuild -project "$IOS_DIR/Inbox2.xcodeproj" -scheme Inbox2 \
   exit 1
 fi
 
-APP="$DERIVED/Build/Products/$CONFIG-iphoneos/Inbox2.app"
+APP="$DERIVED/Build/Products/$CONFIG-$SDK_DIR/Inbox2.app"
 HOST=$("$TS" status --json | python3 -c "import json,sys; print(json.load(sys.stdin)['Self']['DNSName'].rstrip('.'))")
 BASE="https://$HOST:$HTTPS_PORT"
 BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist")
