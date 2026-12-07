@@ -114,6 +114,12 @@ impl McpServer {
         Ok(session_id)
     }
 
+    /// Whether this server opened the session. Sessions live in memory, so an id
+    /// from before an app restart is not known.
+    pub fn has_session(&self, session_id: &str) -> bool {
+        self.sessions.lock().map.contains_key(session_id)
+    }
+
     /// Resolve the agent key for a session id. Unknown/missing → `"unknown"`,
     /// which fails permission checks for anything above the lowest tier.
     pub fn agent_for_session(&self, session_id: Option<&str>) -> String {
@@ -348,6 +354,15 @@ mod tests {
             .expect("request with id yields a response")
             .result
             .expect("tools/call returns a result envelope")
+    }
+
+    #[test]
+    fn knows_only_the_sessions_it_opened() {
+        let srv = server();
+        let sid = srv.open_session("claude-code").unwrap();
+        assert!(srv.has_session(&sid));
+        // An id from before a restart: the transport answers 404 for it.
+        assert!(!srv.has_session("ses_from_before_the_restart"));
     }
 
     fn audit_status(srv: &McpServer, agent_key: &str) -> (String, Option<String>) {

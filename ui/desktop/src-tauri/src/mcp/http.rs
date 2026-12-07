@@ -200,6 +200,16 @@ fn handle(server: &Arc<McpServer>, token: &str, mut request: Request) {
             }
         }
     } else {
+        // A session id this server did not open (it was restarted, or the session
+        // was evicted): 404, as the spec asks, so the client starts a new session.
+        // Answering as agent "unknown" made every tool fail with a bare
+        // "Query returned no rows" until the client was restarted by hand.
+        if let Some(sid) = session_id.as_deref() {
+            if !server.has_session(sid) {
+                let _ = request.respond(json_response(404, r#"{"error":"session not found"}"#.into(), None));
+                return;
+            }
+        }
         server.agent_for_session(session_id.as_deref())
     };
 
