@@ -32,7 +32,7 @@ const { CONV_STATUS } = await import('../../lib/conversationStatus');
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const roots = [];
-function mount({ conversations, inInboxView = true }) {
+function mount({ conversations, inInboxView = true, selectedId = null, setSelectedConv = () => {} }) {
   const held = {};
   const Probe = () => {
     held.current = useConversationActions({
@@ -40,9 +40,9 @@ function mount({ conversations, inInboxView = true }) {
       orgId: 'a-org',
       conversations,
       displayedConversations: conversations,
-      selectedId: null,
+      selectedId,
       setConversations: () => {},
-      setSelectedConv: () => {},
+      setSelectedConv,
       badgeKey: 'dom_a',
       inInboxView,
     });
@@ -116,5 +116,26 @@ describe('useConversationActions badge', () => {
     const held = mount({ conversations: INBOX_ROWS });
     await act(async () => { await held.current.executePriority(['c1'], 'DO_FIRST', { record: false }); });
     expect(useUnreadStore.getState().byChannel.dom_a).toBe(2);
+  });
+});
+
+describe('useConversationActions cursor after a removal', () => {
+  const rows = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].map(id => ({ id, read: true, status: CONV_STATUS.OPEN }));
+  const next = async (ids, selectedId) => {
+    const setSelectedConv = vi.fn();
+    await run(mount({ conversations: rows, selectedId, setSelectedConv }), ids, CONV_ACTION.TRASH);
+    return setSelectedConv.mock.calls[0][0]?.id;
+  };
+
+  it('opens the row that takes the place of a single removed row', async () => {
+    expect(await next(['c2'], 'c2')).toBe('c3');
+  });
+
+  it('opens the row above a removed batch', async () => {
+    expect(await next(['c2', 'c3', 'c4', 'c5'], 'c2')).toBe('c1');
+  });
+
+  it('opens the first row when the batch started at the top', async () => {
+    expect(await next(['c1', 'c2', 'c3', 'c4'], 'c1')).toBe('c5');
   });
 });

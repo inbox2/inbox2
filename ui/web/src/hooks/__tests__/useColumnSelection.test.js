@@ -36,6 +36,22 @@ describe('useColumnSelection', () => {
     expect(h.get().selectedIds.size).toBe(0);
   });
 
+  it('cmd-click starts the batch with the row that is open now', () => {
+    // Opened by a click on a-0, then moved to a-1 by the keyboard: a-1 is open.
+    let open = 'a-1';
+    const h = renderHook(() => useColumnSelection(open));
+    h.run(s => s.handleRowClick(A[0], {}, A, 0));
+    h.run(s => s.handleRowClick(A[3], { metaKey: true }, A, 3));
+    expect([...h.get().selectedIds]).toEqual(['a-1', 'a-3']);
+
+    // Toggled back to empty, the batch stays empty: the open row is not re-added.
+    h.run(s => s.handleRowClick(A[1], { metaKey: true }, A, 1));
+    h.run(s => s.handleRowClick(A[3], { metaKey: true }, A, 3));
+    h.run(s => s.handleRowClick(A[2], { metaKey: true }, A, 2));
+    expect([...h.get().selectedIds]).toEqual(['a-2']);
+    open = null;
+  });
+
   it('shift-click extends a range from the anchor', () => {
     const h = renderHook(useColumnSelection);
     h.run(s => s.handleRowClick(A[3], {}, A, 3));

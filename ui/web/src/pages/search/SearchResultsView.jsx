@@ -421,7 +421,7 @@ export default function SearchResultsView() {
   // popup is hover-only (3s dwell in useHoverPreview). ──
   // Cmd/shift-click multi-select inside a column; the right-click menu then acts
   // on the whole batch (see useColumnSelection).
-  const { selectedIds, clearSelection: clearMultiSelect, handleRowClick, keepOrResetSelection } = useColumnSelection();
+  const { selectedIds, clearSelection: clearMultiSelect, handleRowClick, keepOrResetSelection } = useColumnSelection(selectedId);
 
   const [contextMenu, setContextMenu] = useState({ open: false, position: null, conv: null });
   const closeContextMenu = useCallback(() => setContextMenu({ open: false, position: null, conv: null }), []);

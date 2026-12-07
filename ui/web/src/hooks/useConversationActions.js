@@ -50,7 +50,12 @@ export default function useConversationActions({
     const visible = displayedConversations || conversations;
     const idx = visible.findIndex(c => c.id === selectedId);
     const visibleRemaining = visible.filter(c => !convIds.includes(c.id));
-    const nextConv = visibleRemaining[Math.min(idx, visibleRemaining.length - 1)] || null;
+    // One row: the row that slides into its place. A batch: the row above the
+    // topmost removed one (the rows below may be far from where the eye is),
+    // or the first row when the batch started at the top.
+    const firstRemoved = visible.findIndex(c => convIds.includes(c.id));
+    const target = convIds.length > 1 ? Math.max(firstRemoved - 1, 0) : idx;
+    const nextConv = visibleRemaining[Math.min(target, visibleRemaining.length - 1)] || null;
 
     setConversations(prev => prev.filter(c => !convIds.includes(c.id)));
 

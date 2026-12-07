@@ -15,10 +15,13 @@ export default function useConversationSelection({ orderedConversations, selecte
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [contextMenu, setContextMenu] = useState({ open: false, position: null, conv: null });
   const lastClickedIndexRef = useRef(null);
+  // True once a cmd/ctrl batch has begun; clearSelection ends the batch.
+  const batchBegunRef = useRef(false);
 
   const clearSelection = useCallback(() => {
     setSelectedIds(new Set());
     lastClickedIndexRef.current = null;
+    batchBegunRef.current = false;
   }, []);
 
   const navigateToConv = useCallback((conv) => {
@@ -38,8 +41,16 @@ export default function useConversationSelection({ orderedConversations, selecte
       return; // Don't navigate on shift-click
     }
     if (e.metaKey || e.ctrlKey) {
+      const begins = !batchBegunRef.current;
+      batchBegunRef.current = true;
       setSelectedIds(prev => {
         const next = new Set(prev);
+        // The open conversation is the first member of a batch that starts
+        // here: it is the row that looks selected, so the action must take it.
+        // Only then: a batch toggled back to empty stays empty.
+        if (begins && prev.size === 0 && selectedId !== conv.id && orderedConversations.some(c => c.id === selectedId)) {
+          next.add(selectedId);
+        }
         if (next.has(conv.id)) next.delete(conv.id);
         else next.add(conv.id);
         return next;
@@ -52,7 +63,7 @@ export default function useConversationSelection({ orderedConversations, selecte
     if (e?.type === 'click') markOpenedByClick(conv.id);
     navigateToConv(conv);
     lastClickedIndexRef.current = index;
-  }, [orderedConversations, clearSelection, navigateToConv]);
+  }, [orderedConversations, selectedId, clearSelection, navigateToConv]);
 
   const handleConversationContextMenu = useCallback((conv, e) => {
     e.preventDefault();

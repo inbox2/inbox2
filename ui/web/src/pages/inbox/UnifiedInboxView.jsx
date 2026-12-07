@@ -371,7 +371,7 @@ export default function UnifiedInboxView() {
   // ── Multi-select in the columns + mass actions ──
   // Cmd/shift-click builds a batch inside one column; the right-click menu then
   // acts on the whole batch instead of the row under the cursor.
-  const { selectedIds, clearSelection: clearMultiSelect, handleRowClick, keepOrResetSelection } = useColumnSelection();
+  const { selectedIds, clearSelection: clearMultiSelect, handleRowClick, keepOrResetSelection } = useColumnSelection(selectedListId);
   const selectedConvs = useMemo(
     () => allConversations.filter(c => selectedIds.has(c.id)),
     [allConversations, selectedIds]
