@@ -7,9 +7,13 @@ import SwiftUI
 enum MxFolderFilter: Sendable {
     /// One folder: the row's `folder` equals this key.
     case address(String)
-    /// Inbox: rows in a folder shown in Inbox (per domain key), or `direct` ones.
-    /// A domain with no tree yet maps to no keys: only its `direct` rows show.
-    case inbox([String: [String]])
+    /// Inbox: the rows sync stamped `in_inbox` for this member (the server decides:
+    /// own mail, mail given or assigned, folders shown in Inbox). A row from
+    /// before the stamp counts as in.
+    case inbox
+    /// The rows sync stamped `rings`: new mail in them alerts this member (the folder
+    /// bells), in the Inbox or not. A row from before the stamp rings.
+    case ringing
 }
 
 /// Diagnostics for mail from hidden addresses showing in the Inbox: every distinct
@@ -40,8 +44,8 @@ enum InboxFilterLog {
     static func describe(_ f: MxFolderFilter?) -> String {
         switch f {
         case .address(let k): return "folder=\(redact(k))"
-        case .inbox(let m) where m.isEmpty: return "inbox UNFILTERED(no trees)"
-        case .inbox(let m): return "inbox " + m.sorted { $0.key < $1.key }.map { "\($0.key):[\($0.value.map(redact).joined(separator: ","))]" }.joined(separator: " ")
+        case .inbox: return "inbox (sync stamp)"
+        case .ringing: return "ringing (sync stamp)"
         case nil: return "no-filter"
         }
     }
@@ -80,16 +84,6 @@ final class AddressFolderStore: ObservableObject {
         return (scope.orgId, a)
     }
 
-    /// The Inbox's folder keys per loaded domain, for the local list filter.
-    /// Every domain of every org is listed: one without a tree fails closed
-    /// (direct mail only) until it loads, and the version bump re-lists.
-    var inboxFilter: MxFolderFilter {
-        var keys: [String: [String]] = [:]
-        for org in CloudSession.shared.orgs { for d in org.domains ?? [] { keys[d.id] = [] } }
-        for (d, tree) in trees { keys[d] = tree.filter { $0.kind != .inbox && $0.inInbox }.map(\.key) }
-        return .inbox(keys)
-    }
-
     private var lastDomain: Scope?
     /// A folder to open once its domain's chip is on screen (the iPad Unified sidebar).
     var pendingSelect: (domain: String, key: String)?
@@ -112,15 +106,6 @@ final class AddressFolderStore: ObservableObject {
     func refreshAll() {
         for org in CloudSession.shared.orgs {
             for d in org.domains ?? [] { Task { await load(.init(orgId: org.id, domain: d.id)) } }
-        }
-    }
-
-    /// Before an Inbox read: fetch the trees an org's domains don't have yet, so the
-    /// filter never runs open (cold launch, the widget's background refresh).
-    func ensureLoaded(orgId: String) async {
-        guard let org = CloudSession.shared.orgs.first(where: { $0.id == orgId }) else { return }
-        for d in org.domains ?? [] where trees[d.id] == nil {
-            await load(.init(orgId: orgId, domain: d.id))
         }
     }
 

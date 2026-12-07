@@ -621,11 +621,10 @@ class InboxStore(private val dbPath: String) {
      *  (iOS `mxConversations`). */
     /*  Callers don't page, so one page is as deep as the channel lists go (200). */
     /*  `folder` (address folders): a folder key → threads that came in to that address;
-     *  "inbox" → mail for you: threads in a folder whose `in_inbox` is on, per domain
-     *  (`inboxFolders`: domain key → those keys), or assigned/granted to you (`direct`).
-     *  A domain whose tree isn't loaded yet is not filtered. */
+     *  "inbox" → mail for you: the threads sync stamped `in_inbox` (the server decides;
+     *  the mirror holds no folder rule). A thread from before the stamp counts as in. */
     fun mxConversationsJson(org: String, status: String?, read: Boolean?, domain: String?, page: Int = 1, perPage: Int = 200, labeledOnly: Boolean = false,
-                            folder: String? = null, inboxFolders: Map<String, Set<String>> = emptyMap()): String = synchronized(lock) {
+                            folder: String? = null, ringing: Boolean = false): String = synchronized(lock) {
         val d = db ?: return "{\"conversations\":[]}"
         val conditions = mutableListOf("organization_id = ?")
         val binds = mutableListOf(org)
@@ -642,17 +641,12 @@ class InboxStore(private val dbPath: String) {
             val keys = listOf(domain) + mxDirectoryKeysMatching(d, org, "domains", domain, listOf("slug", "name"))
             conditions.add("domain_key IN (${keys.joinToString(", ") { "?" }})"); binds.addAll(keys)
         }
+        // The folder bells, in the Inbox or not: the threads sync stamped `rings`.
+        if (ringing) conditions.add("COALESCE(json_extract(payload, '$.rings'), 1) = 1")
         if (folder != null && folder != INBOX_FOLDER) {
             conditions.add("json_extract(payload, '$.folder') = ?"); binds.add(folder)
-        } else if (folder == INBOX_FOLDER && inboxFolders.isNotEmpty()) {
-            val any = mutableListOf("COALESCE(json_extract(payload, '$.direct'), 0) = 1")
-            inboxFolders.forEach { (dom, keys) ->
-                if (keys.isEmpty()) return@forEach
-                any.add("(domain_key = ? AND json_extract(payload, '$.folder') IN (${keys.joinToString(", ") { "?" }}))")
-                binds.add(dom); binds.addAll(keys)
-            }
-            any.add("domain_key NOT IN (${inboxFolders.keys.joinToString(", ") { "?" }})"); binds.addAll(inboxFolders.keys)
-            conditions.add(any.joinToString(" OR ", "(", ")"))
+        } else if (folder == INBOX_FOLDER) {
+            conditions.add("COALESCE(json_extract(payload, '$.in_inbox'), 1) = 1")
         }
         val sql = """
             SELECT payload FROM mx_conversations WHERE ${conditions.joinToString(" AND ")}

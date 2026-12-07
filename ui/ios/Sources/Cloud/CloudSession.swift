@@ -327,6 +327,21 @@ final class CloudSession: ObservableObject {
     /// current org; the unified inbox passes each org explicitly to pool every org
     /// the user belongs to.
     /// `labeledOnly` (Lore): only triage-labelled threads, filtered before paging.
+    /// Unread threads that rang for you (folder bells), newest first: what the
+    /// Unread widget and the Mail Live Activity show. The mirror reads sync's
+    /// `rings` stamp; the server takes rings=true.
+    func ringingUnread(orgId: String? = nil) async -> [Conversation] {
+        guard let orgId = orgId ?? currentOrgId else { return [] }
+        if let local = await MxMirror.shared.conversations(orgId: orgId, status: status(for: .inbox), read: false, domain: nil, folder: .ringing) {
+            return local.map { Conversation(cloud: $0, orgId: orgId) }
+        }
+        do {
+            return try await client.conversations(orgId: orgId, status: status(for: .inbox), read: false, search: nil,
+                                                  folder: AddressFolder.inboxKey, rings: true)
+                .map { Conversation(cloud: $0, orgId: orgId) }
+        } catch { await handleAuthError(error); return [] }
+    }
+
     /// `addressFolder` (a folder key) lists that address folder instead of the Inbox.
     func conversations(folder: MailFolder, view: String, query: String, domain: String? = nil, orgId: String? = nil, page: Int = 1,
                        labeledOnly: Bool = false, addressFolder: String? = nil) async -> [Conversation] {
@@ -345,8 +360,7 @@ final class CloudSession: ObservableObject {
             // not yours to do. Search spans the whole pool.
             let byFolder = folder == .inbox && query.isEmpty
             let folderKey = byFolder ? (addressFolder ?? AddressFolder.inboxKey) : nil
-            if byFolder, addressFolder == nil { await AddressFolderStore.shared.ensureLoaded(orgId: orgId) }
-            let localFolder: MxFolderFilter? = byFolder ? (addressFolder.map { .address($0) } ?? AddressFolderStore.shared.inboxFilter) : nil
+            let localFolder: MxFolderFilter? = byFolder ? (addressFolder.map { .address($0) } ?? .inbox) : nil
             // The local mirror answers what it can evaluate — instantly, and offline.
             // Search, Sent (direction) and the assignee views are the server's.
             if query.isEmpty, direction == nil, assignee == nil,

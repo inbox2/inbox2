@@ -7,6 +7,7 @@ import { getDb } from './db.js';
 import { INBOX_HIDDEN_STATUSES, CONV_STATUS, statusNotIn } from './conversationStatus.js';
 import { FOLDER_ROLE } from './folderRoles.js';
 import { PROVIDER } from './providerTypes.js';
+import { RINGING_PARAMS } from './addressFolders.js';
 import { isTauri } from './tauri.js';
 import api from './localFirstApi.js';
 import log from './log.js';
@@ -43,7 +44,9 @@ async function localUnread(limit) {
 
 async function mxUnread(acct, limit) {
   const isDomain = acct.domainKey?.startsWith('dom_');
-  const params = { status: CONV_STATUS.OPEN, read: 'false', per_page: limit };
+  // The folder bells, as the badge asks (useChannelUnreadCounts): mail in a
+  // folder whose bell is off is not listed here.
+  const params = { status: CONV_STATUS.OPEN, read: 'false', per_page: limit, ...RINGING_PARAMS };
   if (isDomain) params.domain = acct.domainKey;
   const data = await api.getConversations(isDomain ? (acct.orgSlug || acct.key) : acct.key, params);
   return (data?.conversations || []).map((c) => row(c, acct.key, c.ai_summary_short));

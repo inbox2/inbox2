@@ -78,6 +78,35 @@ class AddressFolders
     parts.map { |p| scope.where(id: p.select(:id)) }.reduce(:or)
   end
 
+  # The member's unread counts and "new mail" lists follow the bells, as a phone
+  # push does: over `scope`, the threads in a folder whose bell is on, across one
+  # named domain or the domains `across` takes for the Inbox.
+  def self.ringing_across(membership, scope, domain_key: nil)
+    org = membership.organization
+    domains = if domain_key.present?
+      org.domains.where(key: domain_key)
+    else
+      direct = Conversation.where(id: ConversationAccess.where(membership_id: membership.id).select(:conversation_id))
+        .or(Conversation.where(id: ConversationAssignee.where(membership_id: membership.id).select(:conversation_id)))
+        .distinct.pluck(:domain_id).compact
+      org.domains.where(id: membership.home_domain_ids + direct)
+    end
+    parts = domains.flat_map { |d| new(membership, d).ringing(scope) }.map { |p| scope.where(id: p.select(:id)) }
+    # A thread with no domain has no folders: it rings (MobilePushSender.rings?).
+    parts << scope.where(domain_id: nil) if domain_key.blank?
+    return scope.none if parts.empty?
+
+    parts.reduce(:or)
+  end
+
+  # Re-stamp the member's open unread threads after a bell change, so device
+  # mirrors re-pull them with fresh `rings` (their counts and lists read it).
+  def self.restamp_unread(membership)
+    unread = membership.organization.conversations.visible_to(membership)
+      .where(status: Conversation::STATUS_OPEN, read: false)
+    Conversation.where(id: unread.select(:id)).update_all("change_seq = change_seq")
+  end
+
   def initialize(membership, domain)
     @membership = membership
     @domain = domain

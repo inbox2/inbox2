@@ -218,7 +218,7 @@ object NotificationHelper {
                 .filter { it.id != excluding }
             val mx = runCatching {
                 val org = cloud?.takeIf { it.isSignedIn }?.activeOrg?.value ?: return@runCatching emptyList()
-                cloud.conversations(org, MailFolder.INBOX, "", view = "Unread").filter { it.id != excluding }
+                cloud.ringingUnread(org).filter { it.id != excluding }
             }.getOrDefault(emptyList())
             val newest = (local.take(1) + mx.take(1)).maxByOrNull { RelativeTime.parse(it.updatedAt)?.time ?: 0L }
             newest to (engine.store.unreadCount(null) + mx.size)

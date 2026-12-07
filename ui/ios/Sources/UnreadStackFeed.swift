@@ -25,7 +25,7 @@ final class UnreadStackFeed {
         var unread = AppBadge.channelUnread
         if let cloud = PushRegistrar.cloud, cloud.isSignedIn {
             for org in cloud.orgs {   // every org, like the unified inbox (InboxLoader.loadOrgPools)
-                convos += await cloud.conversations(folder: .inbox, view: "Unread", query: "", orgId: org.id)
+                convos += await cloud.ringingUnread(orgId: org.id)
                     .prefix(Self.depth * 2)
                 // A failed count keeps that org's last one rather than dropping to zero.
                 if let n = await cloud.unreadCount(orgId: org.id) { orgUnread[org.id] = n }

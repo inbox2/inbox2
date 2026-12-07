@@ -27,8 +27,13 @@ module Api
         entry[AddressFolders::PREF_NOTIFY] = cast(params[:notify]) if params.key?(:notify)
         prefs[key] = entry
         current_membership.update!(folder_prefs: prefs)
-        # Show in Inbox changes what the app badge counts.
-        MobilePushSender.refresh_badge(current_user) if params.key?(:inbox)
+        # Mirrors read `in_inbox` and `rings` off each synced thread, so a changed
+        # setting re-stamps what it covers: the folder's threads, or for the
+        # Inbox bell the unread ones (only new and unread mail reads `rings`).
+        if params.key?(:notify) || params.key?(:inbox)
+          restamp(key)
+          MobilePushSender.refresh_badge(current_user)
+        end
         render json: { folder_prefs: prefs }
       end
 
@@ -38,6 +43,13 @@ module Api
 
       def require_membership!
         not_found unless current_membership
+      end
+
+      def restamp(key)
+        return AddressFolders.restamp_unread(current_membership) if key == AddressFolders::INBOX
+
+        local, host = key.split("@", 2)
+        AddressFolders.restamp(current_organization.domains.find_by(name: host), [local])
       end
 
       # "inbox" or an address on a domain this member works on (E3: never a

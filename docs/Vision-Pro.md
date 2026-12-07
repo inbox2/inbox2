@@ -105,7 +105,7 @@ them.
   mail rings after the device opens it, with no sign-in detection.
   - Folder bells: sync stamps each thread with `rings` for this member (`AddressFolders#ringing_ids`,
     the rule a phone push uses), and a thread in a folder they do not watch raises no card.
-    A bell change counts from the next mail in that thread; a server without the flag rings as before.
+    A bell change re-stamps the threads it covers (docs/MX-Sync.md, "Address folders and bells"); a server without the flag rings as before.
 
 ## What does not come along
 

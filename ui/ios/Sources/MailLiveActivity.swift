@@ -143,7 +143,7 @@ final class MailActivityManager {
                 .lazy.filter { $0.id != excluding }.prefix(1))
         }
         if let cloud, cloud.isSignedIn,
-           let mx = await cloud.conversations(folder: .inbox, view: "Unread", query: "").first(where: { $0.id != excluding }) {
+           let mx = await cloud.ringingUnread().first(where: { $0.id != excluding }) {
             candidates.append(mx)
         }
         guard let newest = candidates.max(by: {

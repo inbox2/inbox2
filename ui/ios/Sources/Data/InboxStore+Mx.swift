@@ -28,9 +28,8 @@ extension InboxStore {
     /// `{"conversations": [...]}` — the org pool, newest first. Same defaults as the
     /// API: no status hides trash / spam / archived.
     /// Callers don't page, so one page is as deep as the channel lists go (200).
-    /// `folder` narrows by address folder: one folder's rows, or the Inbox (rows in a
-    /// folder shown in Inbox, or `direct` — assigned or granted to you). A domain whose
-    /// tree isn't loaded yet is left unfiltered: it shows what it showed before folders.
+    /// `folder` narrows by address folder: one folder's rows, or the Inbox (rows sync
+    /// stamped `in_inbox`; the server decides, the mirror holds no folder rule).
     func mxConversations(org: String, status: String?, read: Bool?, domain: String?, folder: MxFolderFilter? = nil,
                          page: Int, perPage: Int = 200, labeledOnly: Bool = false) -> Data {
         var conditions = ["organization_id = ?"]
@@ -55,15 +54,10 @@ extension InboxStore {
         switch folder {
         case .address(let key):
             conditions.append("json_extract(payload, '$.folder') = ?"); binds.append(key)
-        case .inbox(let keysByDomain) where !keysByDomain.isEmpty:
-            var any = ["COALESCE(json_extract(payload, '$.direct'), 0) = 1",
-                       "COALESCE(domain_key, '') NOT IN (\(Self.marks(keysByDomain.count)))"]
-            binds += keysByDomain.keys
-            for (dom, keys) in keysByDomain where !keys.isEmpty {
-                any.append("(domain_key = ? AND json_extract(payload, '$.folder') IN (\(Self.marks(keys.count))))")
-                binds += [dom] + keys
-            }
-            conditions.append("(\(any.joined(separator: " OR ")))")
+        case .inbox:
+            conditions.append("COALESCE(json_extract(payload, '$.in_inbox'), 1) = 1")
+        case .ringing:
+            conditions.append("COALESCE(json_extract(payload, '$.rings'), 1) = 1")
         default: break
         }
         binds += [String(perPage), String(max(page - 1, 0) * perPage)]

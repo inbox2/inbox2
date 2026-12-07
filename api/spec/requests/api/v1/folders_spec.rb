@@ -3,11 +3,11 @@ require "rails_helper"
 # Address folders (AddressFolders): Inbox = mail for you, the rest one click away.
 RSpec.describe "Api::V1::Folders", type: :request do
   let(:boss_user) { create(:user, username: "boss") }
-  let(:org) { create(:organization, owner: boss_user, domain: "husttle.com", with_default_domain: true) }
+  let(:org) { create(:organization, owner: boss_user, domain: "shipyard.example", with_default_domain: true) }
   let(:domain) { org.default_domain }
   let!(:boss) { create(:membership, user: boss_user, organization: org, role: "owner", status: "active") }
   let(:ali_user) { create(:user, username: "ali") }
-  let!(:ali) { create(:membership, user: ali_user, organization: org, role: "member", status: "active", send_as_addresses: ["info@husttle.com"]) }
+  let!(:ali) { create(:membership, user: ali_user, organization: org, role: "member", status: "active", send_as_addresses: ["info@shipyard.example"]) }
   let!(:ali_box) { Mailbox.create!(membership: ali, domain: domain, local_part: "ali") }
   let(:other_org) { create(:organization, domain: "else.com", with_default_domain: true) }
 
@@ -18,12 +18,12 @@ RSpec.describe "Api::V1::Folders", type: :request do
                               to_address: to, from_address: from, personal_membership_id: owner&.id)
   end
 
-  let!(:boss_mail) { thread(to: "boss@husttle.com", owner: boss) }
-  let!(:boss_receipt) { thread(to: "boss+receipts@husttle.com", owner: boss) }
-  let!(:info_mail) { thread(to: "info@husttle.com") }
-  let!(:support_mail) { thread(to: "support@husttle.com") }
-  let!(:stray) { thread(to: "jobs@husttle.com") }
-  let!(:ali_mail) { thread(to: "ali@husttle.com", owner: ali) }
+  let!(:boss_mail) { thread(to: "boss@shipyard.example", owner: boss) }
+  let!(:boss_receipt) { thread(to: "boss+receipts@shipyard.example", owner: boss) }
+  let!(:info_mail) { thread(to: "info@shipyard.example") }
+  let!(:support_mail) { thread(to: "support@shipyard.example") }
+  let!(:stray) { thread(to: "jobs@shipyard.example") }
+  let!(:ali_mail) { thread(to: "ali@shipyard.example", owner: ali) }
 
   def keys(headers, **params)
     get "/api/v1/orgs/#{org.key}/conversations", params: params, headers: headers
@@ -78,10 +78,10 @@ RSpec.describe "Api::V1::Folders", type: :request do
     it "re-stamps threads when a send-as grant or a mailbox changes" do
       seq = -> { [info_mail, stray].map { |c| c.reload.change_seq } }
       before = seq.()
-      boss.update!(send_as_addresses: ["info@husttle.com"])
+      boss.update!(send_as_addresses: ["info@shipyard.example"])
       expect(info_mail.reload.change_seq).to be > before[0]
       expect(stray.reload.change_seq).to eq(before[1])
-      sent = thread(to: "info@husttle.com", from: "jobs@husttle.com")
+      sent = thread(to: "info@shipyard.example", from: "jobs@shipyard.example")
       sent_seq = sent.reload.change_seq
       Mailbox.create!(membership: boss, domain: domain, local_part: "jobs")
       expect(stray.reload.change_seq).to be > before[1]
@@ -89,7 +89,7 @@ RSpec.describe "Api::V1::Folders", type: :request do
     end
 
     it "gives a teammate's thread to your address no folder, like the folder lists" do
-      theirs = thread(to: "boss@husttle.com", owner: ali)
+      theirs = thread(to: "boss@shipyard.example", owner: ali)
       ConversationAccess.create!(conversation: theirs, membership: boss)
       row = synced(boss_user)[theirs.key]
       expect(row).to include("folder" => nil, "direct" => true)
@@ -132,19 +132,34 @@ RSpec.describe "Api::V1::Folders", type: :request do
   describe "PATCH folders/prefs" do
     it "shows a tag in Inbox and turns its bell on" do
       h = auth_headers(boss_user)
-      patch "/api/v1/orgs/#{org.key}/folders/prefs", params: { address: "boss+receipts@husttle.com", inbox: true, notify: true }, headers: h
+      patch "/api/v1/orgs/#{org.key}/folders/prefs", params: { address: "boss+receipts@shipyard.example", inbox: true, notify: true }, headers: h
       expect(response).to have_http_status(:ok)
       expect(keys(h, folder: "inbox")).to contain_exactly(boss_mail.key, boss_receipt.key)
-      expect(boss.reload.folder_prefs["boss+receipts@husttle.com"]).to eq("inbox" => true, "notify" => true)
+      expect(boss.reload.folder_prefs["boss+receipts@shipyard.example"]).to eq("inbox" => true, "notify" => true)
     end
 
-    it "refreshes the app badge when Show in Inbox changes, not for a bell" do
+    it "refreshes the app badge when a bell or Show in Inbox changes" do
       allow(MobilePushSender).to receive(:refresh_badge)
       h = auth_headers(boss_user)
-      patch "/api/v1/orgs/#{org.key}/folders/prefs", params: { address: "boss+receipts@husttle.com", notify: true }, headers: h
-      expect(MobilePushSender).not_to have_received(:refresh_badge)
-      patch "/api/v1/orgs/#{org.key}/folders/prefs", params: { address: "boss+receipts@husttle.com", inbox: true }, headers: h
-      expect(MobilePushSender).to have_received(:refresh_badge).with(boss_user)
+      patch "/api/v1/orgs/#{org.key}/folders/prefs", params: { address: "boss+receipts@shipyard.example", notify: true }, headers: h
+      patch "/api/v1/orgs/#{org.key}/folders/prefs", params: { address: "boss+receipts@shipyard.example", inbox: true }, headers: h
+      expect(MobilePushSender).to have_received(:refresh_badge).with(boss_user).twice
+    end
+
+    it "re-stamps a folder's threads when its setting changes, so mirrors pull fresh stamps" do
+      read_one = thread(to: "info@shipyard.example", read: true)
+      seq = ->(c) { c.reload.change_seq }
+      before = [seq.(info_mail), seq.(read_one), seq.(support_mail)]
+      patch "/api/v1/orgs/#{org.key}/folders/prefs", params: { address: "info@shipyard.example", inbox: true }, headers: auth_headers(boss_user)
+      expect(seq.(info_mail)).to be > before[0]
+      expect(seq.(read_one)).to be > before[1]
+      expect(seq.(support_mail)).to eq(before[2])
+    end
+
+    it "re-stamps the unread threads when the Inbox bell changes" do
+      before = boss_mail.reload.change_seq
+      patch "/api/v1/orgs/#{org.key}/folders/prefs", params: { address: "inbox", notify: false }, headers: auth_headers(boss_user)
+      expect(boss_mail.reload.change_seq).to be > before
     end
 
     it "turns the Inbox bell off" do
@@ -165,14 +180,14 @@ RSpec.describe "Api::V1::Folders", type: :request do
       get base, headers: auth_headers(boss_user)
       expect(response).to have_http_status(:ok)
       info = response.parsed_body["shared_addresses"].find { |a| a["local_part"] == "info" }
-      expect(info["address"]).to eq("info@husttle.com")
+      expect(info["address"]).to eq("info@shipyard.example")
       expect(info["repliers"]).to eq([ali_user.display_name.presence || "ali"])
     end
 
     it "lets an admin replace the list" do
-      put base, params: { shared_addresses: [{ local_part: "Sales", display_name: "Husttle Sales" }] }, headers: auth_headers(boss_user)
+      put base, params: { shared_addresses: [{ local_part: "Sales", display_name: "Shipyard Sales" }] }, headers: auth_headers(boss_user)
       expect(response).to have_http_status(:ok)
-      expect(domain.reload.shared_addresses).to eq([{ "local_part" => "sales", "display_name" => "Husttle Sales" }])
+      expect(domain.reload.shared_addresses).to eq([{ "local_part" => "sales", "display_name" => "Shipyard Sales" }])
     end
 
     it "refuses a member's own mailbox as a shared address" do
@@ -182,8 +197,8 @@ RSpec.describe "Api::V1::Folders", type: :request do
 
     it "keeps a listed address the team's even when a username matches it" do
       domain.update!(shared_addresses: [{ "local_part" => "boss" }])
-      t = thread(to: "boss@husttle.com")
-      expect(org.personal_membership_id_for("boss@husttle.com")).to be_nil
+      t = thread(to: "boss@shipyard.example")
+      expect(org.personal_membership_id_for("boss@shipyard.example")).to be_nil
       expect(org.conversations.visible_to(ali)).to include(t)
       expect(org.conversations.org_readable).to include(t)
       get "/api/v1/orgs/#{org.key}/folders", params: { domain: domain.key }, headers: auth_headers(boss_user)
@@ -209,14 +224,14 @@ RSpec.describe "Api::V1::Folders", type: :request do
 
   describe "edges" do
     it "lists a tag folder for older unstamped mail to a tagged own address" do
-      thread(to: "boss+news@husttle.com")
+      thread(to: "boss+news@shipyard.example")
       get "/api/v1/orgs/#{org.key}/folders", params: { domain: domain.key }, headers: auth_headers(boss_user)
       expect(response.parsed_body["folders"].map { |f| f["key"] }).to include("boss+news")
     end
 
     it "shows a mailbox-only member their older unstamped tagged mail" do
       ali.update!(all_domains: false, domains: [])
-      t = thread(to: "ali+news@husttle.com")
+      t = thread(to: "ali+news@shipyard.example")
       h = auth_headers(ali_user)
       get "/api/v1/orgs/#{org.key}/folders", params: { domain: domain.key }, headers: h
       expect(response.parsed_body["folders"].map { |f| f["key"] }).to include("ali+news")
@@ -224,19 +239,19 @@ RSpec.describe "Api::V1::Folders", type: :request do
     end
 
     it "lists a tag folder whose mail is all read" do
-      thread(to: "boss+old@husttle.com", owner: boss, read: true)
+      thread(to: "boss+old@shipyard.example", owner: boss, read: true)
       get "/api/v1/orgs/#{org.key}/folders", params: { domain: domain.key }, headers: auth_headers(boss_user)
       expect(response.parsed_body["folders"].map { |f| f["key"] }).to include("boss+old")
     end
 
     it "keeps a multi-part tag whole" do
-      t = thread(to: "boss+travel+2026@husttle.com", owner: boss)
+      t = thread(to: "boss+travel+2026@shipyard.example", owner: boss)
       expect(keys(auth_headers(boss_user), folder: "boss+travel+2026", domain: domain.key)).to eq([t.key])
     end
 
     it "gives each own address its own folder" do
       Mailbox.create!(membership: boss, domain: domain, local_part: "waseem")
-      w = thread(to: "waseem@husttle.com", owner: boss)
+      w = thread(to: "waseem@shipyard.example", owner: boss)
       h = auth_headers(boss_user)
       get "/api/v1/orgs/#{org.key}/folders", params: { domain: domain.key }, headers: h
       expect(response.parsed_body["folders"].map { |f| f["key"] }).to include("boss", "waseem")
@@ -254,21 +269,21 @@ RSpec.describe "Api::V1::Folders", type: :request do
 
     it "files a thread you started by its From when the recipient's host only contains the domain" do
       t = org.conversations.create!(domain: domain, subject: "x", status: Conversation::STATUS_OPEN, read: false,
-        to_address: "client@nothusttle.com.au", from_address: "info@husttle.com")
+        to_address: "client@notshipyard.example.au", from_address: "info@shipyard.example")
       expect(keys(auth_headers(boss_user), folder: "info", domain: domain.key)).to include(t.key)
     end
 
     it "shows only the tag you chose in Inbox, not the same tag on your other address" do
       Mailbox.create!(membership: boss, domain: domain, local_part: "waseem")
-      other_tag = thread(to: "waseem+receipts@husttle.com", owner: boss)
+      other_tag = thread(to: "waseem+receipts@shipyard.example", owner: boss)
       h = auth_headers(boss_user)
-      patch "/api/v1/orgs/#{org.key}/folders/prefs", params: { address: "boss+receipts@husttle.com", inbox: true }, headers: h
+      patch "/api/v1/orgs/#{org.key}/folders/prefs", params: { address: "boss+receipts@shipyard.example", inbox: true }, headers: h
       expect(keys(h, folder: "inbox")).to include(boss_receipt.key)
       expect(keys(h, folder: "inbox")).not_to include(other_tag.key)
     end
 
     it "keeps your mail to a tagged shared address in your own folder and Inbox" do
-      t = thread(to: "info+press@husttle.com", owner: boss, from: "boss@husttle.com")
+      t = thread(to: "info+press@shipyard.example", owner: boss, from: "boss@shipyard.example")
       h = auth_headers(boss_user)
       expect(keys(h, folder: "boss", domain: domain.key)).to include(t.key)
       expect(keys(h, folder: "inbox")).to include(t.key)
@@ -280,10 +295,43 @@ RSpec.describe "Api::V1::Folders", type: :request do
     end
 
     it "keeps tagged mail to a shared address out of Inbox, in the shared folder" do
-      t = thread(to: "info+press@husttle.com")
+      t = thread(to: "info+press@shipyard.example")
       h = auth_headers(ali_user)
       expect(keys(h, folder: "inbox")).not_to include(t.key)
       expect(keys(h, folder: "info", domain: domain.key)).to include(t.key)
+    end
+  end
+
+  describe "unread counts and new-mail lists (?rings=true)" do
+    def count(headers, **params)
+      get "/api/v1/orgs/#{org.key}/conversations/unread-count", params: { rings: true, **params }, headers: headers
+      response.parsed_body["unread_count"]
+    end
+
+    it "holds the Inbox by default, a folder once its bell is on, nothing with every bell off" do
+      h = auth_headers(boss_user)
+      expect(keys(h, rings: true)).to contain_exactly(boss_mail.key)
+      expect(count(h)).to eq(1)
+
+      boss.update!(folder_prefs: { "info@shipyard.example" => { "notify" => true } })
+      expect(keys(h, rings: true)).to contain_exactly(boss_mail.key, info_mail.key)
+      expect(count(h, domain: domain.key)).to eq(2)
+
+      boss.update!(folder_prefs: { "inbox" => { "notify" => false } })
+      expect(count(h)).to eq(0)
+    end
+
+    it "counts a thread with no domain, as the push rings for it" do
+      org.conversations.create!(subject: "No domain", status: Conversation::STATUS_OPEN, read: false, from_address: "c@example.com")
+      expect(count(auth_headers(boss_user))).to eq(2)
+      expect(count(auth_headers(boss_user), domain: domain.key)).to eq(1)
+    end
+
+    it "counts the phone badge the same way" do
+      device = PushDevice.new(user: boss_user, channel_unread: 0)
+      expect(MobilePushSender.badge_count(device)).to eq(1)
+      boss.update!(folder_prefs: { "info@shipyard.example" => { "notify" => true } })
+      expect(MobilePushSender.badge_count(device)).to eq(2)
     end
   end
 
@@ -297,7 +345,7 @@ RSpec.describe "Api::V1::Folders", type: :request do
     end
 
     it "rings for a folder once its bell is on, and stops when the Inbox bell is off" do
-      boss.update!(folder_prefs: { "info@husttle.com" => { "notify" => true }, "inbox" => { "notify" => false } })
+      boss.update!(folder_prefs: { "info@shipyard.example" => { "notify" => true }, "inbox" => { "notify" => false } })
       expect(rung(info_mail)).to include(boss_user)
       expect(rung(boss_mail)).not_to include(boss_user)
     end

@@ -219,30 +219,36 @@ module Api
                     { membership: membership_preload }, { reactions: { membership: membership_preload } })
           .order(:created_at)
 
-        folders, direct, rings = address_folders(convs)
+        folders, direct, rings, inbox = address_folders(convs)
         {
           conversations: convs.map do |c|
-            Sync::ConversationSerializer.new(c, params: { with_attachments: with_attachments, folders: folders, direct: direct, rings: rings }).to_h
+            Sync::ConversationSerializer.new(c, params: { with_attachments: with_attachments, folders: folders, direct: direct, rings: rings, inbox: inbox }).to_h
           end,
           messages: messages.map { |m| Sync::MessageSerializer.new(m).to_h },
           notes: notes.map { |n| Sync::NoteSerializer.new(n).to_h }
         }
       end
 
-      # Address folders: each thread's folder key for this member, the threads
-      # given or assigned to them (always in their Inbox), and the threads whose
-      # new mail rings for them (the folder bells, as MobilePushSender.rings?).
+      # Address folders, decided here for every mirror: each thread's folder key
+      # for this member, the threads given or assigned to them, the threads in
+      # their Inbox (Show in Inbox), and the threads whose new mail rings for
+      # them (the folder bells, as MobilePushSender.rings?). A mirror filters on
+      # these stamps and holds no folder rule of its own.
       def address_folders(convs)
         ids = convs.map(&:id)
-        rings = convs.reject(&:domain).map(&:id).to_set # no domain, no folders: it rings
+        # No domain, no folders: in the Inbox, and it rings.
+        rings = convs.reject(&:domain).map(&:id).to_set
+        inbox = rings.dup
         folders = convs.select(&:domain).group_by(&:domain).each_with_object({}) do |(domain, list), out|
           af = AddressFolders.new(current_membership, domain)
+          visible = Conversation.where(id: list.map(&:id)).visible_to(current_membership)
           out.merge!(af.folder_keys(list))
-          rings.merge(af.ringing_ids(Conversation.where(id: list.map(&:id)).visible_to(current_membership)))
+          rings.merge(af.ringing_ids(visible))
+          inbox.merge(af.scope(visible, AddressFolders::INBOX).reorder(nil).pluck(:id))
         end
         direct = (ConversationAccess.where(membership_id: current_membership.id, conversation_id: ids).pluck(:conversation_id) +
           ConversationAssignee.where(membership_id: current_membership.id, conversation_id: ids).pluck(:conversation_id)).to_set
-        [folders, direct, rings]
+        [folders, direct, rings, inbox]
       end
 
       # Whole threads only: a backfilled conversation always arrives with all of

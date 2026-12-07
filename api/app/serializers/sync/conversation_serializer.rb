@@ -11,6 +11,10 @@ module Sync
     attribute(:direct) { |conv| params[:direct]&.include?(conv.id) || false }
     # New mail in this thread alerts the member: it is in a folder whose bell is on.
     # A mirror raises its own alerts from pulled mail and must follow the same bells.
+    # The thread is in the member's Inbox (their own mail, mail given or assigned
+    # to them, and the folders they show in Inbox). A mirror lists its Inbox by
+    # this stamp, never by a folder rule of its own.
+    attribute(:in_inbox) { |conv| params[:inbox].nil? || params[:inbox].include?(conv.id) }
     attribute(:rings) { |conv| params[:rings].nil? || params[:rings].include?(conv.id) }
   end
 end

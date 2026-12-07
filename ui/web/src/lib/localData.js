@@ -16,6 +16,7 @@ import { getDb } from './db.js';
 import { isDemoMode, scrubIfDemo } from './demoData.js';
 import { CONV_STATUS, INBOX_HIDDEN_STATUSES } from './conversationStatus.js';
 import mxMirror from './mxMirror.js';
+import { INBOX_FOLDER } from './addressFolders.js';
 
 // Callers name an org by key (org_…) or by slug; the mirror is keyed by key.
 // Only a COMPLETE mirror is served — while history is still being read a local
@@ -66,7 +67,24 @@ const parse = (rows) => scrubIfDemo(rows.map(r => JSON.parse(r.payload)));
 
 // List filters the mirror can evaluate. Anything else in `params` (view_id,
 // direction, is_draft, mentioned, assignee, …) is server-only → null.
-const LOCAL_PARAMS = new Set(['status', 'domain', 'space', 'tags', 'tag', 'read', 'to', 'from', 'page', 'per_page', 'include_sent']);
+const LOCAL_PARAMS = new Set(['status', 'domain', 'space', 'tags', 'tag', 'read', 'to', 'from', 'page', 'per_page', 'include_sent', 'folder', 'rings']);
+
+// The mirror answers a folder or bells query only once every thread it holds for
+// the org carries the server's stamps; until then (a mirror filled before the
+// stamps, not yet pulled again) the server answers. Stamped stays stamped, so a
+// yes is remembered per org.
+const stamped = new Set();
+async function hasFolderStamps(m) {
+  if (stamped.has(m.org)) return true;
+  const missing = await m.database.select(
+    `SELECT 1 FROM mx_conversations WHERE organization_id = ?
+        AND (json_extract(payload, '$.in_inbox') IS NULL OR json_extract(payload, '$.rings') IS NULL) LIMIT 1`,
+    [m.org]
+  );
+  if (missing.length) return false;
+  stamped.add(m.org);
+  return true;
+}
 
 // Conversations — mirrors ConversationsController#index.
 
@@ -75,6 +93,7 @@ export async function getConversations(orgId, params = {}) {
   if (active.some(k => !LOCAL_PARAMS.has(k))) return null;
   const m = await open(orgId);
   if (!m) return null;
+  if ((params.folder || params.rings) && !await hasFolderStamps(m)) return null;
 
   const where = ['organization_id = ?'];
   const binds = [m.org];
@@ -96,6 +115,18 @@ export async function getConversations(orgId, params = {}) {
       SELECT key FROM mx_directory WHERE organization_id = ? AND type = 'domains'
          AND (json_extract(payload, '$.slug') = ? OR json_extract(payload, '$.name') = ?)))`);
     binds.push(params.domain, m.org, params.domain, params.domain);
+  }
+  // Address folders are the server's: sync stamps each thread with its `folder`
+  // key, whether it is in this member's Inbox (`in_inbox`) and whether its new
+  // mail rings for them (`rings`). The mirror filters on the stamps and holds no
+  // folder rule; a thread from before a stamp counts as in / ringing.
+  if (String(params.rings) === 'true') {
+    where.push(`COALESCE(json_extract(payload, '$.rings'), 1) = 1`);
+  } else if (params.folder === INBOX_FOLDER) {
+    where.push(`COALESCE(json_extract(payload, '$.in_inbox'), 1) = 1`);
+  } else if (params.folder) {
+    where.push(`json_extract(payload, '$.folder') = ?`);
+    binds.push(String(params.folder).toLowerCase());
   }
   if (params.space) {
     where.push(`(json_extract(payload, '$.space.id') = ? OR space_slug = ?)`);

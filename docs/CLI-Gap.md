@@ -19,6 +19,7 @@ Status: **yes** = at parity for the purpose; **partial** = present with a stated
 | Accounts and channels | yes | F1 unified, F2 to F9 for eight channels; a ninth has no key |
 | MX domain channels, org fallback channel, out-of-scope domains | yes | `db.mx_accounts` |
 | Folders: Inbox, Sent, Drafts, Archived, Spam, Trash | partial | Sent is empty for MX |
+| Address folders (Inbox = mail for you; a folder per shared address, each with a bell) | partial | The Inbox and its unread count follow the server's `in_inbox` and `rings` stamps on each synced thread. There is no folder tree: a folder that is not in the Inbox cannot be opened, and the bells cannot be changed |
 | Spaces, quadrants, Jev labels, provider labels, Outbox in the sidebar | yes | |
 | Saved views, Workflow, Team | no | |
 | Conversation list: unread-only, sort, quadrant gutter, Jev chip | yes | |

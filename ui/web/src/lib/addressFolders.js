@@ -11,6 +11,11 @@ export const FOLDER_KIND = {
   OTHER: 'other',
 };
 export const INBOX_FOLDER = 'inbox';
+// What a badge or a "new mail" list asks for: the threads whose folder bell is on
+// (?rings=true, AddressFolders.ringing_across), so it holds what an alert rang
+// for. `folder` rides along for a server from before the bells filter, which
+// ignores `rings` and would otherwise count the whole domain.
+export const RINGING_PARAMS = { rings: true, folder: INBOX_FOLDER };
 export const VIEW_KIND_FOLDER = 'folder';
 
 /** Sidebar/header name of a folder: "info@", "waseem+receipts@", "Other". */

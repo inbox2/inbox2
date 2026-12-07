@@ -98,6 +98,27 @@ describe('localData — MX reads from the mirror', () => {
     expect(ids(await getConversations(ORG, { to: 'team@beta.test', from: 'bob@x.test' }))).toEqual(['beta']);
   });
 
+  it('filters address folders by the stamps sync put on each thread, once all have them', async () => {
+    mirror();
+    const stamps = (folder, in_inbox, rings) => ({ folder, in_inbox, rings });
+    hold(conv('conv_mine', stamps('ali', true, true)));
+    hold(conv('conv_shown', stamps('sales', true, true)));
+    hold(conv('conv_watched', stamps('info', false, true)));
+    hold(conv('conv_quiet', stamps('support', false, false)));
+    const { getConversations } = await load();
+
+    expect(ids(await getConversations(ORG, { folder: 'inbox' })).sort()).toEqual(['conv_mine', 'conv_shown']);
+    expect(ids(await getConversations(ORG, { folder: 'info' }))).toEqual(['conv_watched']);
+    // The bells win over the folder that rides along for an older server.
+    expect(ids(await getConversations(ORG, { rings: true, folder: 'inbox' })).sort()).toEqual(['conv_mine', 'conv_shown', 'conv_watched']);
+
+    // One thread pulled before the stamps: the server answers, the mirror would guess.
+    hold(conv('conv_old'));
+    const fresh = await load();
+    expect(await fresh.getConversations(ORG, { folder: 'inbox' })).toBeNull();
+    expect(await fresh.getConversations(ORG, {})).not.toBeNull();
+  });
+
   it('pages newest-first with the meta the list UI reads', async () => {
     const { getConversations } = await load();
     mirror();

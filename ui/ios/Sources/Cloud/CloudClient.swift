@@ -63,7 +63,7 @@ actor CloudClient {
 
     /// List the org pool. `status` filters lifecycle (open/archived/trash/spam);
     /// `direction:"outbound"` is the Sent folder; `search` runs the server FTS.
-    func conversations(orgId: String, status: String?, read: Bool?, direction: String? = nil, assignee: String? = nil, search: String?, domain: String? = nil, folder: String? = nil, page: Int = 1, labeled: Bool = false) async throws -> [CloudConversation] {
+    func conversations(orgId: String, status: String?, read: Bool?, direction: String? = nil, assignee: String? = nil, search: String?, domain: String? = nil, folder: String? = nil, page: Int = 1, labeled: Bool = false, rings: Bool = false) async throws -> [CloudConversation] {
         if let search, !search.isEmpty {
             let q = search.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? search
             let resp: CloudConversationsResponse = try await request("GET", "/orgs/\(orgId)/search?q=\(q)", authed: true)
@@ -76,15 +76,18 @@ actor CloudClient {
         if let assignee { path += "&assignee=\(assignee)" }
         if let domain { path += "&domain=\(domain)" }
         if let folder { path += "&folder=\(Self.query(folder))" }
+        if rings { path += "&rings=true" }
         if labeled { path += "&labeled=true" }   // any label but resolved, custom ones included
         let resp: CloudConversationsResponse = try await request("GET", path, authed: true)
         return resp.conversations
     }
 
-    /// Unread count for the org's Inbox (mail for you, across your domains) — the
-    /// domain/MX half of the app badge.
+    /// Unread that rang for you across your domains (rings=true: folders whose
+    /// bell is on, Inbox by default) — the domain/MX half of the app badge.
+    /// `folder=inbox` rides along for a server from before the bells filter,
+    /// which ignores `rings`.
     func unreadCount(orgId: String) async throws -> Int {
-        let resp: CloudUnreadCountResponse = try await request("GET", "/orgs/\(orgId)/conversations/unread-count?folder=inbox", authed: true)
+        let resp: CloudUnreadCountResponse = try await request("GET", "/orgs/\(orgId)/conversations/unread-count?rings=true&folder=inbox", authed: true)
         return resp.unreadCount
     }
 

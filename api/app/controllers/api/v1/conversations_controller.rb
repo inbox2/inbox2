@@ -520,9 +520,17 @@ module Api
       # "waseem+receipts") or "other". With ?domain= it is that domain's folder;
       # "inbox" without one is the Inbox across every domain the member works on.
       # No ?folder= keeps the old listing (the whole pool), so clients opt in.
+      # ?rings=true instead: the threads whose new mail alerts this member (the
+      # folder bells). Badges and "new mail" lists ask for it, so they hold what a
+      # phone push would have rung for.
       def filter_by_folder(scope)
+        return scope if current_membership.nil?
+        if params[:rings].to_s == "true"
+          return AddressFolders.ringing_across(current_membership, scope, domain_key: params[:domain])
+        end
+
         folder = params[:folder].to_s.downcase
-        return scope if folder.blank? || current_membership.nil?
+        return scope if folder.blank?
 
         AddressFolders.across(current_membership, scope, folder, domain_key: params[:domain])
       end

@@ -77,6 +77,25 @@ RSpec.describe "Sync API (spec 16.7)", type: :request do
       expect(rings.call).to eq(inbox.key => false, folder.key => false)
     end
 
+    it "marks each thread with whether it is in the member's Inbox (Show in Inbox)" do
+      user = create(:user)
+      dom = create(:domain, organization: org, name: "team.example",
+        shared_addresses: [{ "local_part" => "info" }, { "local_part" => "sales" }])
+      member = create(:membership, organization: org, user: user,
+        status: Membership::STATUS_ACTIVE, member_type: Membership::TYPE_HUMAN,
+        send_as_addresses: ["sales@team.example"])
+      as = { "Authorization" => "Bearer #{create(:session, user: user).token}" }
+      attrs = { organization: org, domain: dom, status: Conversation::STATUS_OPEN }
+      inbox = create(:conversation, **attrs, to_address: "sales@team.example")
+      folder = create(:conversation, **attrs, to_address: "info@team.example")
+      stamps = -> { pull(as: as).dig("records", "conversations").to_h { |c| [c["id"], c["in_inbox"]] } }
+
+      expect(stamps.call).to eq(inbox.key => true, folder.key => false)
+
+      member.update!(folder_prefs: { "info@team.example" => { "inbox" => true } })
+      expect(stamps.call).to eq(inbox.key => true, folder.key => true)
+    end
+
     it "sees update_all writes (bulk archive skips callbacks)" do
       conv = create(:conversation, organization: org)
       cursor = pull["cursor"]

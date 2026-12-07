@@ -74,9 +74,15 @@ _HIDDEN = ", ".join(f"'{s}'" for s in INBOX_HIDDEN_STATUSES)
 # Local triaged = placed in a quadrant: a priority flag, or Later's explicit marker
 # (web useUnifiedInbox LOCAL_TRIAGED_SQL).
 _LOCAL_TRIAGED = "(priority_urgent = 1 OR priority_important = 1 OR priority_triaged = 1)"
-# An MX thread's Inbox: open, and something has come in on it (the API's rule).
+# An MX thread's Inbox: open, something has come in on it (the API's rule), and
+# sync stamped it `in_inbox` for this member (address folders are the server's;
+# a payload from before the stamp counts as in).
 _MX_LORE_DONE = "COALESCE(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.lore_done') END, 0)"
-_MX_INBOX = f"status = '{STATUS_OPEN}' AND COALESCE(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.sent_only') END, 0) = 0"
+_MX_OPEN = f"status = '{STATUS_OPEN}' AND COALESCE(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.sent_only') END, 0) = 0"
+_MX_INBOX = _MX_OPEN + " AND COALESCE(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.in_inbox') END, 1) = 1"
+# New mail in the thread alerts this member (a folder whose bell is on). A payload
+# from before the stamp rings.
+_MX_RINGS = "COALESCE(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.rings') END, 1) = 1"
 _MX_TRIAGED = _mx_has_tag("", MX_TAG_URGENT, MX_TAG_IMPORTANT, MX_TAG_LATER)
 # The MX mirror has no attachment/priority columns (those ride in `payload` /
 # don't exist for org mail), so it selects constants in their place.
@@ -598,13 +604,16 @@ class Database:
         unified: bool = False,
         unread_only: bool = False,
         limit: int = 500,
+        ringing_only: bool = False,
     ) -> list[dict]:
         """The Inbox. Per channel it is every inbox thread; the unified stream
         (`unified`) also leaves out the threads placed in a quadrant, which live
         in the Priority/Delegate/Schedule/Later views (the desktop's matrix)."""
-        return self._inbox_rows(account_keys, unified=unified, quadrant=None, unread_only=unread_only, limit=limit)
+        return self._inbox_rows(account_keys, unified=unified, quadrant=None, unread_only=unread_only, limit=limit,
+                                ringing_only=ringing_only)
 
-    def _inbox_rows(self, account_keys, *, unified: bool, quadrant, unread_only: bool, limit: int) -> list[dict]:
+    def _inbox_rows(self, account_keys, *, unified: bool, quadrant, unread_only: bool, limit: int,
+                    ringing_only: bool = False) -> list[dict]:
         if not account_keys:
             return []
         channel, mx = self._split(account_keys)
@@ -623,7 +632,8 @@ class Database:
                 "ORDER BY updated_at DESC, id DESC LIMIT ?",
                 [*channel, *params, limit],
             )
-        mx_where = _MX_INBOX
+        # The badge follows the folder bells, in the Inbox or not: sync stamps `rings`.
+        mx_where = f"{_MX_OPEN} AND {_MX_RINGS}" if ringing_only else _MX_INBOX
         if quadrant is not None:
             mx_where += " AND " + self._mx_quadrant(*quadrant)
         elif unified:
@@ -795,10 +805,11 @@ class Database:
 
     # ── sidebar: counts · labels · spaces · triage labels · outbox ───────────
     def unread_count(self, account_keys: Sequence[str], status: str = STATUS_OPEN) -> int:
-        """Unread threads in a folder; for the Inbox, by the inbox rule (`inbox`),
-        so the count agrees with the list (the desktop's badge does the same)."""
+        """Unread threads in a folder; for the Inbox, by the inbox rule (`inbox`)
+        and, for MX mail, the folder bells (the desktop's badge does the same)."""
         if status == STATUS_OPEN:
-            return len(self.inbox(account_keys, unread_only=True, limit=100000))
+            # MX mail counts where its folder bell is on, like every other badge.
+            return len(self.inbox(account_keys, unread_only=True, limit=100000, ringing_only=True))
         channel, mx = self._split(account_keys)
         n = 0
         if channel:

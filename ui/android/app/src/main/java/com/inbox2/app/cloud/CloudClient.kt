@@ -66,7 +66,7 @@ class CloudClient {
 
     /** `labeled` narrows to threads with any label but resolved (custom ones too) before paging. */
     /** `folder` = an address folder key or "inbox" (mail for you); null = the whole pool. */
-    suspend fun conversations(orgId: String, status: String?, read: Boolean?, direction: String? = null, assignee: String? = null, search: String?, domain: String? = null, page: Int = 1, labeled: Boolean = false, folder: String? = null): List<CloudConversation> {
+    suspend fun conversations(orgId: String, status: String?, read: Boolean?, direction: String? = null, assignee: String? = null, search: String?, domain: String? = null, page: Int = 1, labeled: Boolean = false, folder: String? = null, rings: Boolean = false): List<CloudConversation> {
         if (!search.isNullOrBlank()) {
             val resp: CloudConversationsResponse = decode(request("GET", "/orgs/$orgId/search?q=${enc(search)}", authed = true))
             return resp.conversations
@@ -79,14 +79,16 @@ class CloudClient {
         if (domain != null) path += "&domain=$domain"
         if (labeled) path += "&labeled=true"
         if (folder != null) path += "&folder=${enc(folder)}"
+        if (rings) path += "&rings=true"
         val resp: CloudConversationsResponse = decode(request("GET", path, authed = true))
         return resp.conversations
     }
 
-    /** Unread in your Inbox across the org's domains (folder=inbox: mail for you, not
-     *  every address on the domain) — mirrors iOS client.unreadCount. */
+    /** Unread that rang for you across the org's domains (rings=true: folders whose bell
+     *  is on, Inbox by default) — mirrors iOS client.unreadCount. `folder=inbox` rides
+     *  along for a server from before the bells filter, which ignores `rings`. */
     suspend fun unreadCount(orgId: String): Int =
-        decode<CloudUnreadCountResponse>(request("GET", "/orgs/$orgId/conversations/unread-count?folder=inbox", authed = true)).unreadCount
+        decode<CloudUnreadCountResponse>(request("GET", "/orgs/$orgId/conversations/unread-count?rings=true&folder=inbox", authed = true)).unreadCount
 
     /** One MX domain's address folders, in display order. */
     suspend fun folders(orgId: String, domain: String): List<CloudAddressFolder> =

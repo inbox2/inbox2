@@ -1,6 +1,7 @@
 import { getDb } from '../lib/db.js';
 import { INBOX_HIDDEN_STATUSES, statusNotIn } from '../lib/conversationStatus.js';
 import { FOLDER_ROLE } from '../lib/folderRoles.js';
+import { RINGING_PARAMS } from '../lib/addressFolders.js';
 import { useCallback, useEffect, useRef } from 'react';
 import { isTauri } from '../lib/tauri';
 import api from '../lib/localFirstApi';
@@ -114,9 +115,9 @@ export default function useChannelUnreadCounts(accounts) {
         try {
           const isDomain = a.domainKey?.startsWith('dom_');
           const orgId = isDomain ? (a.orgSlug || a.key) : a.key;
-          // folder=inbox: the badge counts what the Inbox shows (mail for you,
-          // not every address on the domain — AddressFolders on the API).
-          const data = await api.getUnreadCount(orgId, isDomain ? { folder: 'inbox', domain: a.domainKey } : { folder: 'inbox' });
+          // The badge follows the folder bells: mail in a folder whose bell is
+          // off (a shared address you only look in) does not raise it.
+          const data = await api.getUnreadCount(orgId, isDomain ? { ...RINGING_PARAMS, domain: a.domainKey } : RINGING_PARAMS);
           setCount(a.key, data.unread_count || 0);
         } catch (e) {
           log.warn('Unread', `Count fetch failed for ${a.key}: ${e?.message || e}`);

@@ -233,12 +233,21 @@ class CloudSession(context: Context) {
             else -> null
         }
         if (query.isBlank() && direction == null && assignee == null) {
-            // Any folder read keeps the trees (drawer counts) fresh; only Inbox filters by them.
-            val inboxKeys = if (addr != null) inboxFolderKeys(orgId, domain) else emptyMap()
-            mirror.conversations(orgId, folderStatus(folder), read, domain, page, labeledOnly, addr, inboxKeys)?.let { rows -> return rows.map { it.toConversation(orgId) } }
+            if (addr != null) refreshFolderTrees(orgId, domain)
+            mirror.conversations(orgId, folderStatus(folder), read, domain, page, labeledOnly, addr)?.let { rows -> return rows.map { it.toConversation(orgId) } }
         }
         // Lore (labeledOnly): the server keeps any label but resolved, before paging.
         return client.conversations(orgId, folderStatus(folder), read, direction, assignee, query.ifBlank { null }, domain, page, labeledOnly, addr)
+            .map { it.toConversation(orgId) }
+    }
+
+    /** Unread threads that rang for you (folder bells), newest first: what a "new mail"
+     *  card shows. The mirror reads sync's `rings` stamp; the server takes rings=true. */
+    suspend fun ringingUnread(orgId: String): List<Conversation> {
+        val open = folderStatus(MailFolder.INBOX)
+        mirror.conversations(orgId, open, false, null, ringing = true)
+            ?.let { rows -> return rows.map { it.toConversation(orgId) } }
+        return client.conversations(orgId, open, false, search = null, folder = CloudAddressFolder.INBOX, rings = true)
             .map { it.toConversation(orgId) }
     }
 
@@ -258,20 +267,16 @@ class CloudSession(context: Context) {
         }
     }
 
-    /** Domain → keys of its folders shown in the Inbox, for the mirror's Inbox filter.
-     *  A missing tree is fetched (briefly awaited, so offline stays instant); a loaded
-     *  one refreshes in the background. */
+    /** Keep the folder trees (the drawer and its counts) fresh as folders are read. The
+     *  Inbox list itself needs no tree: sync stamps `in_inbox` on each thread. */
     // ponytail: 15 s throttle per domain, a push-driven refresh if unread counts lag.
-    private suspend fun inboxFolderKeys(orgId: String, domain: String?): Map<String, Set<String>> {
+    private fun refreshFolderTrees(orgId: String, domain: String?) {
         val domains = domain?.let { listOf(it) } ?: _orgs.value.firstOrNull { it.id == orgId }?.domains?.map { it.id }.orEmpty()
         val now = System.currentTimeMillis()
         domains.forEach { d ->
             val at = folderLoadedAt[d]
-            if (at == null) kotlinx.coroutines.withTimeoutOrNull(1500) { loadFolders(orgId, d) }
-            else if (now - at > 15_000) { folderLoadedAt[d] = now; bg.launch { loadFolders(orgId, d) } }
+            if (at == null || now - at > 15_000) { folderLoadedAt[d] = now; bg.launch { loadFolders(orgId, d) } }
         }
-        val trees = _folderTrees.value
-        return domains.mapNotNull { d -> trees[d]?.let { t -> d to t.filter { it.inInbox }.mapTo(HashSet()) { it.key } } }.toMap()
     }
 
     /** Bell / Show in Inbox: flip it here at once, save, then reload the tree (Show in

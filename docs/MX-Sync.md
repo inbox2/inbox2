@@ -338,6 +338,40 @@ message. Opened text is kept only while the sealed bundle is byte-identical.
 6. **Unseal in core + sealed gating.**
 7. **iOS**, 8. **Android**, 9. **CLI/MCP + docs.**
 
+## Address folders and bells: decided by the server, stamped on each thread
+
+Decided 2026-12-07. One rule set, in one place (`AddressFolders` on the API). No client
+holds a folder rule of its own.
+
+Sync stamps every thread for the member who pulls it (`Sync::ConversationSerializer`):
+
+| Stamp | Meaning | Server rule |
+| --- | --- | --- |
+| `folder` | the address folder key | `AddressFolders#folder_keys` |
+| `in_inbox` | the thread is in their Inbox (own mail, mail given or assigned, folders with Show in Inbox on) | `AddressFolders#scope(…, INBOX)` |
+| `rings` | new mail in it alerts them (a folder whose bell is on; Inbox by default) | `AddressFolders#ringing` |
+
+Who reads what:
+
+- **The Inbox list** reads `in_inbox`: iOS and Android (`mxConversations`), the desktop
+  mirror (`lib/localData.js`, `folder=inbox`) and the CLI (`_MX_INBOX`). The API's
+  `?folder=inbox` is the same rule for a client without a mirror.
+- **Everything that says "new mail for you"** reads `rings`: the push
+  (`MobilePushSender.rings?`), the mirror's alerts (`mx_alert_from`), and every unread
+  badge and newest-unread list (`?rings=true` on `conversations` and `unread-count`,
+  `MobilePushSender.badge_count`, the desktop tray, the iOS widget and Mail Live
+  Activity, the Android card, the CLI count). A badge and an alert can not disagree.
+
+A changed setting re-stamps what it covers (`FoldersController#prefs`): a folder's threads
+for Show in Inbox or its bell, the unread threads for the Inbox bell. Devices pull those
+threads again. A thread from before a stamp counts as in the Inbox and as ringing; the
+desktop mirror answers a folder or bells query only once every thread it holds is stamped
+(`hasFolderStamps`), and the server answers until then. Migration `20261207100001`
+re-stamped every thread once.
+
+Clients still send `folder=inbox` next to `rings=true`: a server from before the bells
+filter ignores `rings`. Remove it once no such server is left.
+
 ## Step log
 
 - **2026-09-20 — plan reviewed by Codex** (18 findings). Folded in: statement-level child
