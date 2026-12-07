@@ -671,9 +671,7 @@ struct InboxListView: View {
     /// is what ComposeView keys a domain identity by). On "Unified" it seeds nothing
     /// and the sheet's From picker falls back to the first identity.
     private var composeButton: some View {
-        headerIcon("square.and.pencil") {
-            composeDraft = ComposeDraft(fromAccountKey: isDomainChannel ? cloud.currentOrg?.id : activeAccountKey)
-        }
+        headerIcon("square.and.pencil", action: newMessage)
     }
 
     /// A right-aligned header action icon (search / notifications). The bell's glyph
@@ -687,11 +685,48 @@ struct InboxListView: View {
         }
     }
 
+    private func toggleSearch() {
+        withAnimation(.easeOut(duration: 0.2)) { showSearch.toggle() }
+        if showSearch { searchFocused = true } else { query = "" }
+    }
+
+    private func syncNow() {
+        if isDomainChannel { cloudRefresh += 1; addressFolders.reloadActive() } else { engine.sync(accountKey: activeAccountKey) }
+    }
+
+    private func newMessage() {
+        composeDraft = ComposeDraft(fromAccountKey: isDomainChannel ? cloud.currentOrg?.id : activeAccountKey)
+    }
+
+    /// The header's actions. The title takes its width first (layoutPriority); when
+    /// the four icons do not fit in what is left (a narrow iPad column with a long
+    /// folder name), they move into one menu.
+    private var headerActions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.s2 + 2) {
+                headerIcon("magnifyingglass", action: toggleSearch)
+                syncButton
+                composeButton
+                headerIcon("bell", gradient: true) { showActivity = true }
+            }
+            Menu {
+                Button(action: toggleSearch) { Label("Search", systemImage: "magnifyingglass") }
+                Button(action: syncNow) { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
+                Button(action: newMessage) { Label("New message", systemImage: "square.and.pencil") }
+                Button { showActivity = true } label: { Label("Notifications", systemImage: "bell") }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(AppFont.lg)
+                    .foregroundStyle(p.textSecondary)
+                    .frame(width: 38, height: 38)
+            }
+            .accessibilityLabel("Actions")
+        }
+    }
+
     /// Sync button — spins continuously while a sync is in flight.
     private var syncButton: some View {
-        IconButton("arrow.triangle.2.circlepath", glyph: AppFont.md(.semibold), tint: p.textSecondary, rotation: syncSpin) {
-            if isDomainChannel { cloudRefresh += 1; addressFolders.reloadActive() } else { engine.sync(accountKey: activeAccountKey) }
-        }
+        IconButton("arrow.triangle.2.circlepath", glyph: AppFont.md(.semibold), tint: p.textSecondary, rotation: syncSpin, action: syncNow)
         .onChange(of: engine.syncing) { _, on in
             if on {
                 withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { syncSpin = 360 }
@@ -714,19 +749,17 @@ struct InboxListView: View {
             Text(listTitle)
                 .font(AppFont.title3.smallCaps())
                 .foregroundStyle(p.textSecondary)
+                .lineLimit(1)
+                .layoutPriority(1)
             if unreadCount > 0 {
                 Text("(\(unreadCount))")
                     .font(AppFont.base(.semibold))
                     .foregroundStyle(p.textSecondary.opacity(0.7))
+                    .lineLimit(1)
+                    .layoutPriority(1)
             }
             Spacer(minLength: 0)
-            headerIcon("magnifyingglass") {
-                withAnimation(.easeOut(duration: 0.2)) { showSearch.toggle() }
-                if showSearch { searchFocused = true } else { query = "" }
-            }
-            syncButton
-            composeButton
-            headerIcon("bell", gradient: true) { showActivity = true }
+            headerActions
         }
         .padding(.horizontal, Space.s4)
         .padding(.vertical, Space.s2)
@@ -935,10 +968,14 @@ struct InboxListView: View {
                 Text(bulk.editing ? "\(bulk.selection.count) Selected" : listTitle)
                     .font(AppFont.title.smallCaps())
                     .foregroundStyle(p.textSecondary)
+                    .lineLimit(1)
+                    .layoutPriority(1)
                 if !bulk.editing && unreadCount > 0 {
                     Text("(\(unreadCount))")
                         .font(AppFont.title2)
                         .foregroundStyle(p.textSecondary.opacity(0.7))
+                        .lineLimit(1)
+                        .layoutPriority(1)
                 }
                 Spacer()
                 if bulk.editing {
@@ -951,13 +988,7 @@ struct InboxListView: View {
                         .foregroundStyle(p.accentViolet)
                         .buttonStyle(.plain)
                 } else {
-                    headerIcon("magnifyingglass") {
-                        withAnimation(.easeOut(duration: 0.2)) { showSearch.toggle() }
-                        if showSearch { searchFocused = true } else { query = "" }
-                    }
-                    syncButton
-                    composeButton
-                    headerIcon("bell", gradient: true) { showActivity = true }
+                    headerActions
                 }
             }
             .padding(.horizontal, Space.s4)

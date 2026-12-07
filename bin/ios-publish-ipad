@@ -6,6 +6,11 @@
 #   bin/ios-publish-ipad                 # Debug build → prints https://<mac>.ts.net:8445/
 #   bin/ios-publish-ipad --xcframework   # rebuild InboxCore.xcframework first (after core changes)
 #   bin/ios-publish-ipad --vision        # the visionOS build, for an Apple Vision Pro
+#   bin/ios-publish-ipad --all           # both
+#
+# One page holds both builds: publishing one platform keeps the other's last build
+# on the page. Each build's signing is checked before it is published (see
+# check_signing): a wrong identity or profile fails here, not on the device.
 #
 # A development build: the device must be registered on team KF53B4S5HD before
 # the build, or iOS refuses the install (Xcode registers a device the first time
@@ -22,8 +27,7 @@ TS=/Applications/Tailscale.app/Contents/MacOS/Tailscale
 LOCAL_PORT=18773
 HTTPS_PORT=8445
 CONFIG=Debug
-PLATFORM=iOS
-SDK_DIR=iphoneos
+PLATFORMS="iOS"
 DERIVED="$IOS_DIR/build/ota"
 SITE="${TMPDIR:-/tmp}/inbox2-ota-site"
 ICON="$IOS_DIR/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
@@ -34,60 +38,126 @@ for arg in "$@"; do
       "$ROOT/ui/desktop/core/build-ios-xcframework.sh"
       GEN="$ROOT/ui/desktop/target/uniffi-swift/inbox2_core.swift"
       [ -f "$GEN" ] && cp "$GEN" "$IOS_DIR/Sources/Generated/inbox2_core.swift" ;;
-    --vision) PLATFORM=visionOS; SDK_DIR=xros ;;
+    --vision) PLATFORMS="visionOS" ;;
+    --all) PLATFORMS="iOS visionOS" ;;
     *) echo "unknown flag: $arg" >&2; exit 2 ;;
   esac
 done
 
-# The build number is the publish time, so every publish is a newer build to iOS.
-BUILD=$(date +%s)
-(cd "$IOS_DIR" && xcodegen generate --quiet) # the .xcodeproj is generated + gitignored
-echo "▸ building ($CONFIG, build $BUILD)"
-LOG=$(mktemp)
-if ! xcodebuild -project "$IOS_DIR/Inbox2.xcodeproj" -scheme Inbox2 \
-  -configuration "$CONFIG" -destination "generic/platform=$PLATFORM" \
-  -derivedDataPath "$DERIVED" -allowProvisioningUpdates \
-  CURRENT_PROJECT_VERSION="$BUILD" build > "$LOG" 2>&1; then
-  grep -E " error:" "$LOG" >&2 || tail -20 "$LOG" >&2
-  echo "✗ build failed (full log: $LOG)" >&2
-  exit 1
-fi
+# Every signed bundle in the app (the app and its extensions): the signature is
+# valid, the profile is a development profile that is not expired, covers this
+# platform and this bundle id, belongs to the team that signed, and holds the
+# certificate that signed. Prints the identity and the profile's devices.
+check_signing() { # <app> <platform>
+  codesign --verify --deep --strict "$1" || { echo "✗ the signature of $1 is not valid" >&2; return 1; }
+  python3 - "$1" "$2" <<'PY'
+import datetime, glob, os, plistlib, subprocess, sys, tempfile
+app, platform = sys.argv[1], sys.argv[2]
+bad = []
+installs_on = None
+for bundle in [app] + glob.glob(os.path.join(app, "**", "*.appex"), recursive=True):
+    prof = os.path.join(bundle, "embedded.mobileprovision")
+    name = os.path.relpath(bundle, os.path.dirname(app))
+    if not os.path.exists(prof):
+        bad.append(f"{name}: no provisioning profile in the bundle"); continue
+    p = plistlib.loads(subprocess.run(["security", "cms", "-D", "-i", prof], capture_output=True, check=True).stdout)
+    info = plistlib.load(open(os.path.join(bundle, "Info.plist"), "rb"))
+    dv = subprocess.run(["codesign", "-dvv", bundle], capture_output=True, text=True).stderr
+    field = lambda k: next((l.split("=", 1)[1] for l in dv.splitlines() if l.startswith(k + "=")), "")
+    team, authority = field("TeamIdentifier"), field("Authority")
+    with tempfile.TemporaryDirectory() as d:
+        subprocess.run(["codesign", "-d", "--extract-certificates=" + os.path.join(d, "c"), bundle], capture_output=True)
+        leaf = open(os.path.join(d, "c0"), "rb").read() if os.path.exists(os.path.join(d, "c0")) else b""
+        if leaf and subprocess.run(["openssl", "x509", "-inform", "der", "-checkend", "0", "-noout"], input=leaf, capture_output=True).returncode:
+            bad.append(f"{name}: the signing certificate ({authority}) is expired")
+    if leaf not in p.get("DeveloperCertificates", []):
+        bad.append(f"{name}: signed with {authority!r}, a certificate that profile {p.get('Name')!r} does not hold")
+    if team not in p.get("TeamIdentifier", []):
+        bad.append(f"{name}: signed by team {team}, profile {p.get('Name')!r} is for {p.get('TeamIdentifier')}")
+    if p["ExpirationDate"] < datetime.datetime.now(datetime.UTC).replace(tzinfo=None):
+        bad.append(f"{name}: profile {p.get('Name')!r} expired on {p['ExpirationDate']:%Y-%m-%d}")
+    want = {"iOS": {"iOS"}, "visionOS": {"xrOS", "visionOS"}}[platform]
+    if not want & set(p.get("Platform", [])):
+        bad.append(f"{name}: profile {p.get('Name')!r} is for {p.get('Platform')}, not {platform}")
+    appid, bid = p["Entitlements"].get("application-identifier", ""), info["CFBundleIdentifier"]
+    if appid not in (f"{team}.{bid}", f"{team}.*"):
+        bad.append(f"{name}: profile is for {appid}, the bundle is {team}.{bid}")
+    if not p["Entitlements"].get("get-task-allow") or not p.get("ProvisionedDevices"):
+        bad.append(f"{name}: profile {p.get('Name')!r} is not a development profile with devices")
+    print(f"  signing: {name}: {authority} · team {team} · profile {p.get('Name')!r} until {p['ExpirationDate']:%Y-%m-%d} · {len(p.get('ProvisionedDevices', []))} devices")
+    # A device installs the build only when the app's and every extension's profile hold it.
+    devices = set(p.get("ProvisionedDevices", []))
+    installs_on = devices if installs_on is None else installs_on & devices
+if installs_on:
+    print("  installs on: " + " ".join(sorted(installs_on)))
+else:
+    bad.append("no device is in the profile of the app and of every extension")
+for b in bad:
+    print("✗ " + b, file=sys.stderr)
+sys.exit(1 if bad else 0)
+PY
+}
 
-APP="$DERIVED/Build/Products/$CONFIG-$SDK_DIR/Inbox2.app"
 HOST=$("$TS" status --json | python3 -c "import json,sys; print(json.load(sys.stdin)['Self']['DNSName'].rstrip('.'))")
 BASE="https://$HOST:$HTTPS_PORT"
-BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist")
-VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Info.plist")
-BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Info.plist")
-COMMIT=$(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet HEAD -- ui/ios || echo "+dirty")
-# Which devices the profile lets install it: the iPad has to be in this list.
-DEVICES=$(security cms -D -i "$APP/embedded.mobileprovision" | plutil -extract ProvisionedDevices json -o - - 2>/dev/null || true)
-
-rm -rf "$SITE" && mkdir -p "$SITE/Payload"
-cp -cR "$APP" "$SITE/Payload/"
-(cd "$SITE" && zip -qry -1 Inbox2.ipa Payload && rm -rf Payload)
+(cd "$IOS_DIR" && xcodegen generate --quiet) # the .xcodeproj is generated + gitignored
+mkdir -p "$SITE"
 sips -z 180 180 "$ICON" --out "$SITE/icon.png" >/dev/null
 cp "$ICON" "$SITE/icon-1024.png"
+COMMIT=$(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet HEAD -- ui/ios || echo "+dirty")
 
-cat > "$SITE/manifest.plist" <<PLIST
+for PLATFORM in $PLATFORMS; do
+  case "$PLATFORM" in iOS) SDK_DIR=iphoneos; LABEL="iPhone and iPad" ;; *) SDK_DIR=xros; LABEL="Apple Vision Pro" ;; esac
+  # The build number is the publish time, so every publish is a newer build to iOS.
+  BUILD=$(date +%s)
+  echo "▸ building $PLATFORM ($CONFIG, build $BUILD)"
+  LOG=$(mktemp)
+  if ! xcodebuild -project "$IOS_DIR/Inbox2.xcodeproj" -scheme Inbox2 \
+    -configuration "$CONFIG" -destination "generic/platform=$PLATFORM" \
+    -derivedDataPath "$DERIVED" -allowProvisioningUpdates \
+    CURRENT_PROJECT_VERSION="$BUILD" build > "$LOG" 2>&1; then
+    grep -E " error:" "$LOG" >&2 || tail -20 "$LOG" >&2
+    echo "✗ $PLATFORM build failed (full log: $LOG)" >&2
+    exit 1
+  fi
+
+  APP="$DERIVED/Build/Products/$CONFIG-$SDK_DIR/Inbox2.app"
+  check_signing "$APP" "$PLATFORM" || { echo "✗ $PLATFORM: signing is wrong, not published" >&2; exit 1; }
+  BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist")
+  VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Info.plist")
+  BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Info.plist")
+
+  rm -rf "$SITE/Payload" && mkdir -p "$SITE/Payload"
+  cp -cR "$APP" "$SITE/Payload/"
+  (cd "$SITE" && rm -f "Inbox2-$SDK_DIR.ipa" && zip -qry -1 "Inbox2-$SDK_DIR.ipa" Payload && rm -rf Payload)
+
+  cat > "$SITE/manifest-$SDK_DIR.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>items</key><array><dict>
-<key>assets</key><array><dict><key>kind</key><string>software-package</string><key>url</key><string>$BASE/Inbox2.ipa?$BUILD</string></dict><dict><key>kind</key><string>display-image</string><key>url</key><string>$BASE/icon.png</string></dict><dict><key>kind</key><string>full-size-image</string><key>url</key><string>$BASE/icon-1024.png</string></dict></array>
+<key>assets</key><array><dict><key>kind</key><string>software-package</string><key>url</key><string>$BASE/Inbox2-$SDK_DIR.ipa?$BUILD</string></dict><dict><key>kind</key><string>display-image</string><key>url</key><string>$BASE/icon.png</string></dict><dict><key>kind</key><string>full-size-image</string><key>url</key><string>$BASE/icon-1024.png</string></dict></array>
 <key>metadata</key><dict><key>bundle-identifier</key><string>$BUNDLE_ID</string><key>bundle-version</key><string>$BUILD</string><key>kind</key><string>software</string><key>title</key><string>inbox2</string></dict>
 </dict></array></dict></plist>
 PLIST
-
-SIZE=$(du -m "$SITE/Inbox2.ipa" | cut -f1)
-cat > "$SITE/index.html" <<HTML
-<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=theme-color content="#111111"><meta name=format-detection content="telephone=no"><title>Install inbox2</title><link rel=apple-touch-icon href=icon.png>
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;text-align:center;background:#111111;color:#fafaf7;font:15px/1.5 -apple-system,system-ui,sans-serif}main{background:#1c1c1c;border:1px solid #333;border-radius:18px;padding:32px 40px;margin:16px}img{border-radius:22px;display:block;margin:0 auto 12px}h1{font-size:28px;margin:0 0 6px}.mono{font:13px ui-monospace,Menlo,monospace;color:#c8c8c2;margin:0 0 20px}a.install{display:inline-block;background:#ffd600;color:#111111;padding:10px 28px;border-radius:10px;font-weight:700;text-decoration:none}a.install:active{transform:scale(.97)}p.note{color:#c8c8c2;font-size:13px;margin:16px 0 0}</style>
-<main><img src="icon.png" width=96 height=96 alt=""><h1>inbox2</h1><p class=mono>$VERSION ($BUILD) · $COMMIT · $SIZE MB</p>
-<a class=install href="itms-services://?action=download-manifest&amp;url=$BASE/manifest.plist">Install</a>
-<p class=note>Keep Tailscale on until the install finishes.</p></main>
+  SIZE=$(du -m "$SITE/Inbox2-$SDK_DIR.ipa" | cut -f1)
+  # One block of the page per platform; the page is put together from these.
+  cat > "$SITE/block-$SDK_DIR.html" <<HTML
+<section><h2>$LABEL</h2><p class=mono>$VERSION ($BUILD) · $COMMIT · $SIZE MB</p>
+<a class=install href="itms-services://?action=download-manifest&amp;url=$BASE/manifest-$SDK_DIR.plist">Install</a></section>
 HTML
+  LAST_BUILD=$BUILD LAST_SDK=$SDK_DIR
+done
 
-# The old server holds the deleted directory open, so it has to go.
+{
+  cat <<HTML
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=theme-color content="#111111"><meta name=format-detection content="telephone=no"><title>Install inbox2</title><link rel=apple-touch-icon href=icon.png>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;text-align:center;background:#111111;color:#fafaf7;font:15px/1.5 -apple-system,system-ui,sans-serif}main{background:#1c1c1c;border:1px solid #333;border-radius:18px;padding:32px 40px;margin:16px}img{border-radius:22px;display:block;margin:0 auto 12px}h1{font-size:28px;margin:0 0 6px}section{margin:24px 0 0}h2{font-size:17px;margin:0 0 4px}.mono{font:13px ui-monospace,Menlo,monospace;color:#c8c8c2;margin:0 0 14px}a.install{display:inline-block;background:#ffd600;color:#111111;padding:10px 28px;border-radius:10px;font-weight:700;text-decoration:none}a.install:active{transform:scale(.97)}p.note{color:#c8c8c2;font-size:13px;margin:24px 0 0}</style>
+<main><img src="icon.png" width=96 height=96 alt=""><h1>inbox2</h1>
+HTML
+  for b in iphoneos xros; do [ -f "$SITE/block-$b.html" ] && cat "$SITE/block-$b.html"; done
+  echo '<p class=note>Keep Tailscale on until the install finishes.</p></main>'
+} > "$SITE/index.html"
+
 pkill -f "inbox2-ota-server $LOCAL_PORT" 2>/dev/null || true
 for _ in $(seq 40); do lsof -ti "tcp:$LOCAL_PORT" -sTCP:LISTEN >/dev/null || break; sleep 0.25; done
 # Apple wants the manifest served as text/xml for a wireless install.
@@ -99,16 +169,16 @@ h.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), functools.partial(H, dire
 ' inbox2-ota-server "$LOCAL_PORT" "$SITE" >"$SITE.log" 2>&1 </dev/null &
 SERVER=$!
 disown "$SERVER"
+MANIFEST="http://127.0.0.1:$LOCAL_PORT/manifest-$LAST_SDK.plist"
 for _ in $(seq 20); do
-  curl -fs "http://127.0.0.1:$LOCAL_PORT/manifest.plist" | grep -q "$BUILD" && break
+  curl -fs "$MANIFEST" | grep -q "$LAST_BUILD" && break
   sleep 0.25
 done
-curl -fs "http://127.0.0.1:$LOCAL_PORT/manifest.plist" | grep -q "$BUILD" \
+curl -fs "$MANIFEST" | grep -q "$LAST_BUILD" \
   || { echo "the server on 127.0.0.1:$LOCAL_PORT is not serving this build (log: $SITE.log)" >&2; exit 1; }
 kill -0 "$SERVER" 2>/dev/null && [ "$(lsof -ti "tcp:$LOCAL_PORT" -sTCP:LISTEN)" = "$SERVER" ] \
   || { echo "the new server did not take 127.0.0.1:$LOCAL_PORT (log: $SITE.log)" >&2; exit 1; }
-curl -fsI "http://127.0.0.1:$LOCAL_PORT/manifest.plist" | grep -qi "^content-type: text/xml" \
-  || { echo "manifest.plist is not served as text/xml (log: $SITE.log)" >&2; exit 1; }
+curl -fsI "$MANIFEST" | grep -qi "^content-type: text/xml" \
+  || { echo "the manifest is not served as text/xml (log: $SITE.log)" >&2; exit 1; }
 "$TS" serve --bg --https="$HTTPS_PORT" "http://127.0.0.1:$LOCAL_PORT" >/dev/null
-echo "devices in the profile: ${DEVICES:-none (not a development profile?)}"
 echo "$BASE/"
