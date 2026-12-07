@@ -234,7 +234,9 @@ export default function ComposePopup({ draft, index = 0 }) {
   // Read when the editor opens, before the signatures load or anyone types.
   // A draft that already had a signature gets one back after a From switch.
   useEffect(() => {
-    if (editor && addSignatureRef.current === null) {
+    // A destroyed editor has no schema: getHTML() throws on it (seen when the
+    // popup unmounts while this effect is still queued).
+    if (editor && !editor.isDestroyed && addSignatureRef.current === null) {
       hadSignatureRef.current = editor.getHTML().includes('data-signature')
       addSignatureRef.current = editor.isEmpty || !!draft.addSignature || hadSignatureRef.current
     }
@@ -242,7 +244,7 @@ export default function ComposePopup({ draft, index = 0 }) {
   // The From address the body's signature belongs to (the draft's own when it opened).
   const signedFromRef = useRef(draft.fromAddress)
   useEffect(() => {
-    if (!editor || signatures === undefined || !draft.fromAddress) return
+    if (!editor || editor.isDestroyed || signatures === undefined || !draft.fromAddress) return
     // A saved draft keeps the signature it has until its From address changes.
     if (signedFromRef.current === draft.fromAddress && hadSignatureRef.current) return
     // The fetch failed: keep the draft's own signature, but drop one that belongs
