@@ -67,7 +67,7 @@ jobs:
           # before SHA) or a manual run deploys.
           if [ "${{ github.event_name }}" = workflow_dispatch ] \
              || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
-             || ! git diff --quiet "$BEFORE" HEAD -- website/; then
+             || ! git diff --quiet "$BEFORE" HEAD -- website/ .github/workflows/site.yml; then
             echo "yes=1" >> "$GITHUB_OUTPUT"
           fi
 
@@ -75,6 +75,7 @@ jobs:
     name: deploy:site (inbox2.com)
     needs: website-changed
     if: needs.website-changed.outputs.yes
+    environment: production   # holds PUSHLEFT_TOKEN
     runs-on: ubuntu-24.04
     concurrency:
       group: pages-website
