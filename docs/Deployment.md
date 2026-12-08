@@ -123,7 +123,7 @@ talks to the API **cross-origin** (`mail.inbox2.com` → `api.inbox2.com`) clean
 
 - **Build:** `yarn install --ignore-scripts && yarn build:pages`, output `dist`,
   `NODE_VERSION=22`. `build:pages` = `vite build --mode pages`, loading
-  `ui/web/.env.pages` (`VITE_API_ORIGIN=https://api.inbox2.com`). `--ignore-scripts`
+  `ui/web/env.pages` (`VITE_API_ORIGIN=https://api.inbox2.com`; `build:pages` copies it to `.env.pages`, because Pushleft leaves `.env` files out of an upload). `--ignore-scripts`
   sidesteps the known `sharp` postinstall failure. The default `yarn build` (Tauri
   desktop bundle) is unchanged and stays same-origin.
 - **Cross-origin wiring:** `ui/web/src/lib/apiOrigin.js` centralizes the origin;

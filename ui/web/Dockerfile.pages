@@ -10,7 +10,9 @@ COPY packages packages
 COPY ui/web ui/web
 # api/REVISION: the commit, written by CI before the upload (the Sentry release).
 COPY api/REVISIO[N] /tmp/
-RUN cd ui/web && VITE_SENTRY_RELEASE="$(cat /tmp/REVISION 2>/dev/null || true)" yarn build:pages
+RUN cd ui/web && VITE_SENTRY_RELEASE="$(cat /tmp/REVISION 2>/dev/null || true)" yarn build:pages \
+ # The settings of env.pages must be in the build: without them the app calls its own host.
+ && grep -q "https://api.inbox2.com" dist/assets/api-*.js
 
 # node:24-slim with upgraded packages: the production image scan blocks older bases.
 FROM node:24-slim
