@@ -1,0 +1,22 @@
+# mail.inbox2.com for Cloudflare Pages, deployed by Pushleft (root .pl.yaml, role
+# `web`): the release runs `wrangler pages deploy /site` once from this image.
+# Context: the repository root (the build imports packages/email-body).
+FROM node:24-slim AS build
+WORKDIR /src
+RUN corepack enable
+COPY ui/web/package.json ui/web/yarn.lock ui/web/
+RUN cd ui/web && yarn install --frozen-lockfile --ignore-scripts
+COPY packages packages
+COPY ui/web ui/web
+# api/REVISION: the commit, written by CI before the upload (the Sentry release).
+COPY api/REVISIO[N] /tmp/
+RUN cd ui/web && VITE_SENTRY_RELEASE="$(cat /tmp/REVISION 2>/dev/null || true)" yarn build:pages
+
+# node:24-slim with upgraded packages: the production image scan blocks older bases.
+FROM node:24-slim
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* \
+ && npm install -g wrangler@4 && npm cache clean --force
+COPY --from=build /src/ui/web/dist /site
+# The Pages Function (functions/meet) imports ../../src/lib/meetPreview.js.
+COPY --from=build /src/ui/web/functions /app/functions
+COPY --from=build /src/ui/web/src/lib /app/src/lib
