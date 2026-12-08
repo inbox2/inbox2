@@ -129,6 +129,16 @@ roles:
       - TYPESAFE_API_KEY
       - WEB_BOT_AUTH_KEY
     tmpfs: [{ path: /rails/tmp, size: 128MiB }, { path: /rails/log, size: 16MiB }]
+  # mail.inbox2.com: the web app on Cloudflare Pages. Each release runs
+  # `wrangler pages deploy` once from its own image. Secret: CLOUDFLARE_API_TOKEN
+  # (Pages:Edit only), copied from the repository's secrets by CI.
+  web:
+    user: "1000:1000"
+    build: { dockerfile: ui/web/Dockerfile.pages, context: . }
+    pages:
+      account: a2f39a0ff6f3ad71588b9314b563242a
+      project: inbox2
+      functions: /app/functions
   api:
     kind: web
     command: inbox2-run bundle exec puma -C config/puma.rb
