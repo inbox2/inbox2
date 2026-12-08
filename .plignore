@@ -1,4 +1,4 @@
-# Pushleft upload (.pl.yaml): only what deploy/pushleft/Dockerfile copies.
+# Pushleft upload (.pl.yaml): only what deploy/pushleft/Dockerfile and ui/web/Dockerfile.pages copy.
 /*
 !/.pl.yaml
 !/api/
@@ -6,6 +6,12 @@
 !/deploy/
 /deploy/*
 !/deploy/pushleft/
+# The web app for Cloudflare Pages (ui/web/Dockerfile.pages).
+!/packages/
+!/ui/
+/ui/*
+!/ui/web/
+/ui/web/e2e/
 # The scan's ignore files: Pushleft reads them from the uploaded root.
 !/.security-scan-ignore
 !/.trivyignore
