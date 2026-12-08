@@ -1,0 +1,16 @@
+# inbox2.com on Cloudflare Pages, deployed through Pushleft: each release runs
+# `wrangler pages deploy` from the image (Dockerfile). Run pl from this folder
+# or with `--path website`. Secret: CLOUDFLARE_API_TOKEN (Pages:Edit only).
+version: 1
+project: inbox2-site
+build: { context: ., dockerfile: Dockerfile }
+roles:
+  site:
+    user: "1000:1000"
+    pages:
+      account: a2f39a0ff6f3ad71588b9314b563242a
+      project: inbox2-marketing
+production:
+  regions: [fsn1]
+domain_redirects:
+  - { from: www.inbox2.com, to: inbox2.com }

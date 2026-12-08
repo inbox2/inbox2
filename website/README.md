@@ -58,7 +58,7 @@ Current routes: `/` · `/about` · `/vision` · `/download`.
 yarn install --ignore-scripts   # --ignore-scripts avoids the transitive sharp postinstall
 yarn dev                        # vite dev (Workers runtime emulated) → :5173
 yarn build                      # react-router build → build/{client,server}
-yarn deploy                     # build + wrangler deploy (uses build/server/wrangler.json)
+yarn deploy                     # pl up --production: Pushleft builds the image and deploys it to Pages (.pl.yaml)
 ```
 
 > The animated ASCII overlays, OS-tile boot sequences, and feature-tab cycling

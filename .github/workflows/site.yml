@@ -8,7 +8,9 @@ name: Site
 #   deploy:site (inbox2.com)      → Pages project `inbox2-marketing`, only
 #                                   when website/ changed
 #
-# Secrets: CLOUDFLARE_API_TOKEN (Pages:Edit), CLOUDFLARE_ACCOUNT_ID.
+# inbox2.com deploys through Pushleft (website/.pl.yaml, project inbox2-site).
+#
+# Secrets: CLOUDFLARE_API_TOKEN (Pages:Edit), CLOUDFLARE_ACCOUNT_ID, PUSHLEFT_TOKEN.
 
 on:
   push:
@@ -83,15 +85,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-      - name: Build + deploy
-        working-directory: website
+      - run: ci/install-pl.sh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # Pushleft builds website/Dockerfile (lint + build), holds it, then the
+      # release runs `wrangler pages deploy` from that image (website/.pl.yaml,
+      # which also holds the www redirect). The Pages token lives in this
+      # repository's secrets and is copied to Pushleft on every run.
+      - name: Build + deploy through Pushleft
         env:
+          PUSHLEFT_TOKEN: ${{ secrets.PUSHLEFT_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          corepack enable
-          yarn install --frozen-lockfile
-          yarn deploy
+          pl up --production --hold --path website
+          printf %s "$CLOUDFLARE_API_TOKEN" | pl secrets set CLOUDFLARE_API_TOKEN --production --path website
+          pl release --production --path website --commit "$(git rev-parse HEAD)"

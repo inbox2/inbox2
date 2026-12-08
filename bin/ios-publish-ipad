@@ -9,7 +9,8 @@
 #   bin/ios-publish-ipad --all           # both
 #
 # One page holds both builds: publishing one platform keeps the other's last build
-# on the page. Each build's signing is checked before it is published (see
+# on the page, if this script published it (a page from before the two-platform
+# version shows only what is published now: run --all once). Each build's signing is checked before it is published (see
 # check_signing): a wrong identity or profile fails here, not on the device.
 #
 # A development build: the device must be registered on team KF53B4S5HD before
@@ -50,9 +51,9 @@ done
 # certificate that signed. Prints the identity and the profile's devices.
 check_signing() { # <app> <platform>
   codesign --verify --deep --strict "$1" || { echo "✗ the signature of $1 is not valid" >&2; return 1; }
-  python3 - "$1" "$2" <<'PY'
-import datetime, glob, os, plistlib, subprocess, sys, tempfile
-app, platform = sys.argv[1], sys.argv[2]
+  python3 - "$1" "$2" "$(sed -n 's/.*DEVELOPMENT_TEAM: *//p' "$IOS_DIR/project.yml" | head -1)" <<'PY'
+import datetime, fnmatch, glob, os, plistlib, subprocess, sys, tempfile
+app, platform, expected_team = sys.argv[1], sys.argv[2], sys.argv[3]
 bad = []
 installs_on = None
 for bundle in [app] + glob.glob(os.path.join(app, "**", "*.appex"), recursive=True):
@@ -72,9 +73,11 @@ for bundle in [app] + glob.glob(os.path.join(app, "**", "*.appex"), recursive=Tr
             bad.append(f"{name}: the signing certificate ({authority}) is expired")
     if leaf not in p.get("DeveloperCertificates", []):
         bad.append(f"{name}: signed with {authority!r}, a certificate that profile {p.get('Name')!r} does not hold")
+    if team != expected_team:
+        bad.append(f"{name}: signed by team {team}, the project's team is {expected_team}")
     if team not in p.get("TeamIdentifier", []):
         bad.append(f"{name}: signed by team {team}, profile {p.get('Name')!r} is for {p.get('TeamIdentifier')}")
-    if p["ExpirationDate"] < datetime.datetime.now(datetime.UTC).replace(tzinfo=None):
+    if p["ExpirationDate"] < datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None):
         bad.append(f"{name}: profile {p.get('Name')!r} expired on {p['ExpirationDate']:%Y-%m-%d}")
     want = {"iOS": {"iOS"}, "visionOS": {"xrOS", "visionOS"}}[platform]
     if not want & set(p.get("Platform", [])):
@@ -84,7 +87,21 @@ for bundle in [app] + glob.glob(os.path.join(app, "**", "*.appex"), recursive=Tr
         bad.append(f"{name}: profile is for {appid}, the bundle is {team}.{bid}")
     if not p["Entitlements"].get("get-task-allow") or not p.get("ProvisionedDevices"):
         bad.append(f"{name}: profile {p.get('Name')!r} is not a development profile with devices")
-    print(f"  signing: {name}: {authority} · team {team} · profile {p.get('Name')!r} until {p['ExpirationDate']:%Y-%m-%d} · {len(p.get('ProvisionedDevices', []))} devices")
+    # Each entitlement the bundle is signed with must be one the profile allows
+    # (a profile value can be a pattern, "TEAM.*").
+    try:
+        signed = plistlib.loads(subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", bundle], capture_output=True).stdout)
+    except Exception:
+        signed = {}
+    if not signed:  # a signed device build always has application-identifier
+        bad.append(f"{name}: could not read the entitlements it is signed with")
+    for key, value in signed.items():
+        allowed = p["Entitlements"].get(key)
+        values = value if isinstance(value, list) else [value]
+        patterns = allowed if isinstance(allowed, list) else [allowed]
+        if not all(any(v == a or (isinstance(v, str) and isinstance(a, str) and fnmatch.fnmatchcase(v, a)) for a in patterns) for v in values):
+            bad.append(f"{name}: signed with entitlement {key} = {value!r}, profile {p.get('Name')!r} allows {allowed!r}")
+    print(f"  signing: {name}: {authority} · team {team} · profile {p.get('Name')!r} until {p['ExpirationDate']:%Y-%m-%d} · {len(p.get('ProvisionedDevices', []))} devices · {len(signed)} entitlements")
     # A device installs the build only when the app's and every extension's profile hold it.
     devices = set(p.get("ProvisionedDevices", []))
     installs_on = devices if installs_on is None else installs_on & devices
@@ -105,6 +122,8 @@ mkdir -p "$SITE"
 sips -z 180 180 "$ICON" --out "$SITE/icon.png" >/dev/null
 cp "$ICON" "$SITE/icon-1024.png"
 COMMIT=$(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet HEAD -- ui/ios || echo "+dirty")
+
+STAGE=$(mktemp -d "$SITE.stage.XXXXXX") # same disk as $SITE, so the move below is a rename
 
 for PLATFORM in $PLATFORMS; do
   case "$PLATFORM" in iOS) SDK_DIR=iphoneos; LABEL="iPhone and iPad" ;; *) SDK_DIR=xros; LABEL="Apple Vision Pro" ;; esac
@@ -127,11 +146,11 @@ for PLATFORM in $PLATFORMS; do
   VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Info.plist")
   BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Info.plist")
 
-  rm -rf "$SITE/Payload" && mkdir -p "$SITE/Payload"
-  cp -cR "$APP" "$SITE/Payload/"
-  (cd "$SITE" && rm -f "Inbox2-$SDK_DIR.ipa" && zip -qry -1 "Inbox2-$SDK_DIR.ipa" Payload && rm -rf Payload)
+  rm -rf "$STAGE/Payload" && mkdir -p "$STAGE/Payload"
+  cp -cR "$APP" "$STAGE/Payload/"
+  (cd "$STAGE" && rm -f "Inbox2-$SDK_DIR.ipa" && zip -qry -1 "Inbox2-$SDK_DIR.ipa" Payload && rm -rf Payload)
 
-  cat > "$SITE/manifest-$SDK_DIR.plist" <<PLIST
+  cat > "$STAGE/manifest-$SDK_DIR.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>items</key><array><dict>
@@ -139,14 +158,19 @@ for PLATFORM in $PLATFORMS; do
 <key>metadata</key><dict><key>bundle-identifier</key><string>$BUNDLE_ID</string><key>bundle-version</key><string>$BUILD</string><key>kind</key><string>software</string><key>title</key><string>inbox2</string></dict>
 </dict></array></dict></plist>
 PLIST
-  SIZE=$(du -m "$SITE/Inbox2-$SDK_DIR.ipa" | cut -f1)
+  SIZE=$(du -m "$STAGE/Inbox2-$SDK_DIR.ipa" | cut -f1)
   # One block of the page per platform; the page is put together from these.
-  cat > "$SITE/block-$SDK_DIR.html" <<HTML
+  cat > "$STAGE/block-$SDK_DIR.html" <<HTML
 <section><h2>$LABEL</h2><p class=mono>$VERSION ($BUILD) · $COMMIT · $SIZE MB</p>
 <a class=install href="itms-services://?action=download-manifest&amp;url=$BASE/manifest-$SDK_DIR.plist">Install</a></section>
 HTML
   LAST_BUILD=$BUILD LAST_SDK=$SDK_DIR
 done
+# Every requested platform built and passed the signing check: publish them together.
+# The old server stops first, so no device reads a new manifest with an old build.
+pkill -f "inbox2-ota-server $LOCAL_PORT" 2>/dev/null || true
+for _ in $(seq 40); do lsof -ti "tcp:$LOCAL_PORT" -sTCP:LISTEN >/dev/null || break; sleep 0.25; done
+mv -f "$STAGE"/* "$SITE"/ && rmdir "$STAGE"
 
 {
   cat <<HTML
@@ -158,8 +182,6 @@ HTML
   echo '<p class=note>Keep Tailscale on until the install finishes.</p></main>'
 } > "$SITE/index.html"
 
-pkill -f "inbox2-ota-server $LOCAL_PORT" 2>/dev/null || true
-for _ in $(seq 40); do lsof -ti "tcp:$LOCAL_PORT" -sTCP:LISTEN >/dev/null || break; sleep 0.25; done
 # Apple wants the manifest served as text/xml for a wireless install.
 nohup python3 -c '
 import functools, http.server as h, sys

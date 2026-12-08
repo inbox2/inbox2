@@ -139,6 +139,14 @@ talks to the API **cross-origin** (`mail.inbox2.com` → `api.inbox2.com`) clean
 `wrangler pages deploy dist --project-name=inbox2`. Wrangler creates the
 project on first run.
 
+The marketing site (`website/`, inbox2.com, Pages project `inbox2-marketing`)
+deploys through Pushleft instead: project `inbox2-site`, manifest
+`website/.pl.yaml`, image `website/Dockerfile`. The `site.yml` job runs
+`pl up --production --hold --path website`, copies the Pages token into the
+Pushleft secret `CLOUDFLARE_API_TOKEN`, then `pl release`; the release runs
+`wrangler pages deploy` from the image. The manifest also holds the
+`www.inbox2.com` → `inbox2.com` redirect (`pl domain redirects`).
+
 > **One-time, in the Cloudflare dashboard/API:** attach the custom domain
 > `mail.inbox2.com` to the `inbox2` Pages project (Wrangler deploys content but
 > doesn't bind the domain). After that, every push to `main` redeploys the web app.
