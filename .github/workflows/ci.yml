@@ -177,8 +177,7 @@ jobs:
   # ---------------------------------------------------------------------------
   # Pushleft production (docs/Deployment.md): builds deploy/pushleft/Dockerfile,
   # scans it and holds it; deploy:production rolls out every role in .pl.yaml
-  # (api.inbox2.com, workers, mail, and the web app on Cloudflare Pages) once the
-  # tests pass. The release role runs
+  # (api.inbox2.com, workers, mail) once the tests pass. The release role runs
   # `rails db:prepare` first, so migrations apply themselves.
   # ---------------------------------------------------------------------------
   build-production:
@@ -193,11 +192,7 @@ jobs:
       - run: |
           git rev-parse HEAD > api/REVISION
           pl up --production --hold
-          # The `web` role (mail.inbox2.com on Cloudflare Pages) reads this at release.
-          printf %s "$CLOUDFLARE_API_TOKEN" | pl secrets set CLOUDFLARE_API_TOKEN --production
-        env:
-          PUSHLEFT_TOKEN: "${{ secrets.PUSHLEFT_TOKEN }}"
-          CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}"
+        env: { PUSHLEFT_TOKEN: "${{ secrets.PUSHLEFT_TOKEN }}" }
 
   deploy-production:
     name: deploy:production
