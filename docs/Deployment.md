@@ -135,13 +135,9 @@ talks to the API **cross-origin** (`mail.inbox2.com` → `api.inbox2.com`) clean
 - **SPA routing:** `ui/web/public/_redirects` (`/*  /index.html  200`).
 - No client-side AI runs on the web (Tauri-only), so no COOP/COEP headers needed.
 
-**Deploy is through Pushleft**: the `web` role of the root `.pl.yaml` has
-`pages:` and its own image (`ui/web/Dockerfile.pages`: `yarn build:pages`, the
-built app in `/site`, the Pages Function in `/app/functions`). Each production
-release runs `wrangler pages deploy` once from that image, to the Pages project
-`inbox2`. CI copies the Pages token into the Pushleft secret
-`CLOUDFLARE_API_TOKEN` after the build. When wrangler fails, the release fails
-and the live app stays.
+**Deploy is via CI** (`deploy_pages` on `main`): `yarn build:pages` then
+`wrangler pages deploy dist --project-name=inbox2`. Wrangler creates the
+project on first run.
 
 The marketing site (`website/`, inbox2.com, Pages project `inbox2-marketing`)
 deploys through Pushleft instead: project `inbox2-site`, manifest
