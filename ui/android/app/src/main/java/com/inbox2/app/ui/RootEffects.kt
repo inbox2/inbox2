@@ -2,6 +2,7 @@ package com.inbox2.app.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -70,6 +71,8 @@ internal fun RootEffects(
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val signedIn by cloud.user.collectAsState()
+    // Domain (MX) attachments download through the signed-in session.
+    LaunchedEffect(cloud) { engine.domainAttachment = cloud::downloadAttachment }
     var tab by tabState
     var reader by readerState
     var compose by composeState
@@ -100,7 +103,14 @@ internal fun RootEffects(
         val key = notifTap ?: return@LaunchedEffect
         // Resolve + navigate FIRST, then clear the flow. Nulling it before the await would
         // re-key this effect and cancel the in-flight lookup, dropping the open (iOS 193a2530).
+        // A local-channel thread is in the store. A domain (MX) one is not: ask each
+        // signed-in org for it, once the stored session is back (a cold-launch tap
+        // arrives before it is).
         val convo = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { engine.store.conversation(key) }
+            ?: run {
+                cloud.restoring.first { !it }
+                cloud.orgs.value.firstNotNullOfOrNull { cloud.conversation(it.id, key) }
+            }
         if (convo != null) {
             tab = 0
             compose = null

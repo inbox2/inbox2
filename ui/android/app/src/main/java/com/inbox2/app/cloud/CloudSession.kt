@@ -311,6 +311,31 @@ class CloudSession(context: Context) {
     /** Reloads the reader, which removes the unlock bar: call last, its scope dies with it. */
     fun sealedChanged() = bump()
 
+    /** The org of an account key: a `dom_…` workspace key names one of its domains. */
+    private fun orgOf(key: String): String =
+        _orgs.value.firstOrNull { o -> o.id == key || o.domains.any { it.id == key } }?.id ?: key
+
+    /** A domain attachment's bytes, or null when the download failed. */
+    suspend fun downloadAttachment(orgId: String, attachmentId: String): ByteArray? =
+        runCatching { client.downloadAttachment(orgOf(orgId), attachmentId) }
+            .onFailure { android.util.Log.w("com.inbox2.cloud", "attachment download failed: ${it.message}") }.getOrNull()
+
+    /** A domain thread as a list/reader row, by id (a tapped notification has only the id). */
+    suspend fun conversation(orgId: String, conversationId: String): Conversation? = runCatching {
+        val d = detail(orgId, conversationId)
+        val first = d.messages.firstOrNull { it.isInbound } ?: d.messages.firstOrNull()
+        val last = d.messages.lastOrNull()
+        Conversation(
+            id = d.id, accountKey = orgId,
+            fromAddress = first?.fromAddress ?: "", toAddress = first?.toAddress ?: "",
+            subject = d.subject ?: "", snippet = "", status = d.status, unread = !d.read,
+            hasAttachment = false, priorityUrgent = false, priorityImportant = false, aiSummary = null,
+            triageLabel = null, aiSummaryMedium = null, aiSummaryShort = null,
+            createdAt = first?.createdAt ?: "", updatedAt = last?.createdAt ?: "",
+            messageCount = d.messages.size,
+        )
+    }.getOrNull()
+
     suspend fun thread(orgId: String, conversationId: String): DomainThread {
         val d = detail(orgId, conversationId)
         return DomainThread(d.messages.map { it.toMessage() }, d.tags, d.assignees, d.notes, d.messages.any { it.isLocked })

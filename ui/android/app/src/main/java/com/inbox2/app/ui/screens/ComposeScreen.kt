@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -165,7 +166,12 @@ fun ComposeScreen(engine: EngineModel, cloud: com.inbox2.app.cloud.CloudSession,
     var cc by remember { mutableStateOf(prefill.cc) }
     var bcc by remember { mutableStateOf(prefill.bcc) }
     var subject by remember { mutableStateOf(prefill.subject) }
-    var body by remember { mutableStateOf(prefill.body) }
+    // Cursor at the top: a reply is typed above the quoted original, not inside it.
+    var bodyValue by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(prefill.body, androidx.compose.ui.text.TextRange(0))) }
+    val body = bodyValue.text
+    val bodyFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    // A reply (recipient and quote already there) starts in the body, keyboard up.
+    LaunchedEffect(Unit) { if (prefill.to.isNotBlank() && prefill.body.isNotEmpty()) runCatching { bodyFocus.requestFocus() } }
     var showCcBcc by remember { mutableStateOf(prefill.cc.isNotEmpty() || prefill.bcc.isNotEmpty()) }
     var sending by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
@@ -192,7 +198,8 @@ fun ComposeScreen(engine: EngineModel, cloud: com.inbox2.app.cloud.CloudSession,
             }
         }
     }
-    val hasPending by remember { derivedStateOf { attachments.any { it.pending } } }
+    // A failed one blocks Send too, until it is removed: sending would leave the file out unsaid.
+    val hasPending by remember { derivedStateOf { attachments.any { it.pending || it.failed } } }
 
     // The exact address picked: an org's own and shared addresses share one key.
     var pickedEmail by remember { mutableStateOf<String?>(null) }
@@ -312,8 +319,9 @@ fun ComposeScreen(engine: EngineModel, cloud: com.inbox2.app.cloud.CloudSession,
         }
     }
 
-    Column(Modifier.fillMaxSize().background(p.bgBase).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().background(p.bgBase)) {
         // iOS sheet-style header: Cancel · centered "New message" · paperplane send.
+        // Pinned: Send stays in reach however long the message or its quote is.
         Box(Modifier.fillMaxWidth().padding(horizontal = Space.s4, vertical = Space.s3)) {
             Text("New message", color = p.textPrimary, style = AppFont.ui(16, FontWeight.SemiBold),
                 maxLines = 1, modifier = Modifier.align(Alignment.Center))
@@ -368,6 +376,9 @@ fun ComposeScreen(engine: EngineModel, cloud: com.inbox2.app.cloud.CloudSession,
             }
         }
 
+        // Under the header, not below the body: a failed send must be seen.
+        statusMsg?.let { Text(it, color = if (it.startsWith("Couldn't")) p.accentDanger else p.textTertiary, style = AppFont.xs, modifier = Modifier.padding(horizontal = Space.s4, vertical = Space.s1)) }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         // From identity picker (offline accounts + domain identities).
         FieldRow("From") {
             Box {
@@ -435,7 +446,7 @@ fun ComposeScreen(engine: EngineModel, cloud: com.inbox2.app.cloud.CloudSession,
                 Spacer(Modifier.width(Space.s2))
                 Text(att.name, color = p.textSecondary, style = AppFont.xs, modifier = Modifier.weight(1f), maxLines = 1)
                 att.bytes?.let { Text(byteSizeLabel(it.size), color = p.textTertiary, style = AppFont.xs2, modifier = Modifier.padding(end = Space.s2)) }
-                if (att.failed) Text("failed", color = p.textTertiary, style = AppFont.xs2, modifier = Modifier.padding(end = Space.s2))
+                if (att.failed) Text("did not load, remove it to send", color = p.textTertiary, style = AppFont.xs2, modifier = Modifier.padding(end = Space.s2))
                 Icon(SfIcon.vector("xmark"), "Remove", tint = p.textTertiary,
                     modifier = Modifier.size(16.dp).noRippleClickable { attachments.removeAt(i) })
             }
@@ -447,10 +458,10 @@ fun ComposeScreen(engine: EngineModel, cloud: com.inbox2.app.cloud.CloudSession,
         ) {
             if (body.isEmpty()) Text("Write your message…", color = p.textTertiary, style = AppFont.body)
             BasicTextField(
-                value = body, onValueChange = { body = it },
+                value = bodyValue, onValueChange = { bodyValue = it },
                 textStyle = AppFont.body.copy(color = p.textPrimary),
                 keyboardOptions = KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
-                cursorBrush = SolidColor(p.accentViolet), modifier = Modifier.fillMaxWidth(),
+                cursorBrush = SolidColor(p.accentViolet), modifier = Modifier.fillMaxWidth().focusRequester(bodyFocus),
             )
         }
         signature?.let { sig ->
@@ -463,8 +474,8 @@ fun ComposeScreen(engine: EngineModel, cloud: com.inbox2.app.cloud.CloudSession,
                 if (!signatureOff) Text(sig.previewText, color = p.textSecondary, style = AppFont.sm, modifier = Modifier.padding(top = Space.s1))
             }
         }
-        statusMsg?.let { Text(it, color = if (it.startsWith("Couldn't")) p.accentDanger else p.textTertiary, style = AppFont.xs, modifier = Modifier.padding(Space.s4)) }
         Spacer(Modifier.height(40.dp))
+        }
     }
 
     if (confirmCancel) {

@@ -92,10 +92,11 @@ internal fun MessageCard(
     // spinner over the reserved area so it never reads as blank/frozen (iOS parity).
     var bodyLoaded by remember { mutableStateOf(false) }
 
-    // Fetch attachment metadata live when the card expands (offline/domain channels skip).
+    // Attachment metadata when the card expands: a domain message carries its own,
+    // a local-channel one is fetched live from the provider.
     LaunchedEffect(expanded, msg.id) {
-        if (expanded && !convo.isDomain && attachments.isEmpty()) {
-            attachments = engine.fetchMessage(convo.accountKey, msg.id).attachments
+        if (expanded && attachments.isEmpty()) {
+            attachments = if (convo.isDomain) msg.attachments else engine.fetchMessage(convo.accountKey, msg.id).attachments
         }
     }
     // Meeting invite (docs/Meeting-Invites.md): MX messages carry a pre-parsed invite;
@@ -504,7 +505,12 @@ private suspend fun openAttachment(
     ctx: android.content.Context, engine: EngineModel, accountKey: String, messageKey: String,
     att: com.inbox2.app.model.AttachmentInfo,
 ) {
-    val bytes = engine.downloadAttachment(accountKey, messageKey, att.attachmentId) ?: return
+    // A tap that does nothing reads as "attachments don't open": say why.
+    suspend fun say(text: String) = withContext(Dispatchers.Main) {
+        android.widget.Toast.makeText(ctx, text, android.widget.Toast.LENGTH_LONG).show()
+    }
+    val bytes = engine.downloadAttachment(accountKey, messageKey, att.attachmentId)
+        ?: return say("Could not download this file. Check the connection and try again.")
     withContext(Dispatchers.IO) {
         val dir = java.io.File(ctx.cacheDir, "attachments").apply { mkdirs() }
         // Strip any path component from the server/email-supplied filename and confirm the
@@ -520,5 +526,6 @@ private suspend fun openAttachment(
             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { ctx.startActivity(intent) }
+            .onFailure { say("No app on this phone opens this file. Hold the file and choose Save to Files.") }
     }
 }

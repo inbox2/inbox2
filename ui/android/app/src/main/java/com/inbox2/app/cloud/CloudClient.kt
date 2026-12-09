@@ -250,6 +250,17 @@ class CloudClient {
             decode<CloudAttachmentResponse>(text).attachment.ref
         }
 
+    /** A domain attachment's bytes (`GET orgs/:org/attachments/:id` streams them). */
+    suspend fun downloadAttachment(orgId: String, attachmentId: String): ByteArray =
+        withContext(Dispatchers.IO) {
+            val c = (URL("$base/orgs/$orgId/attachments/$attachmentId").openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false   // never replay the bearer across a redirect
+                token?.let { setRequestProperty("Authorization", "Bearer $it") }
+            }
+            if (c.responseCode !in 200..299) throw CloudException("attachment download failed (${c.responseCode})")
+            c.inputStream.use { it.readBytes() }
+        }
+
     // ── zones (user-scoped soft focus blocks; never busy time) ───────────────
     /** First call seeds the four defaults server-side (Deep work/Prep/Admin/Personal). */
     suspend fun zoneCategories(): List<CloudZoneCategory> =

@@ -174,16 +174,30 @@ data class CloudMessage(
     val invite: ClientInvite? = null,
     @SerialName("meeting_request") val meetingRequest: com.inbox2.app.model.ClientMeetingRequest? = null,
     @SerialName("encryption_scheme") val encryptionScheme: String? = null,
+    val attachments: List<CloudMessageAttachment> = emptyList(),
 ) {
     /** Sealed, and nothing has opened it for this reader yet. */
     val isLocked get() = (encryptionScheme ?: "none") != "none" && bodyPlain == null && bodyHtml == null
 }
+
+/** A file on a message (`AttachmentSerializer`). A sealed one has no plain filename
+ *  and its bytes are ciphertext. */
+@Serializable
+data class CloudMessageAttachment(
+    val id: String,
+    val filename: String? = null,
+    @SerialName("content_type") val contentType: String? = null,
+    @SerialName("size_bytes") val sizeBytes: Long? = null,
+    @SerialName("has_content") val hasContent: Boolean = true,
+    @SerialName("content_nonce") val contentNonce: String? = null,
+)
 
 @Serializable
 data class CloudConversationDetail(
     val id: String,
     val subject: String? = null,
     val status: String,
+    val read: Boolean = true,
     val messages: List<CloudMessage> = emptyList(),
     val tags: List<CloudTag> = emptyList(),
     val assignees: List<CloudMember> = emptyList(),
@@ -275,6 +289,11 @@ fun CloudMessage.toMessage() = Message(
     isInbound = isInbound, isDraft = isDraft,
     createdAt = createdAt ?: "", sentimentLabel = null, intentLabel = null,
     invite = invite, meetingRequest = meetingRequest,
+    // ponytail: sealed files are left out (their bytes need the domain key); open them
+    // here once the core decrypts attachments.
+    attachments = attachments.filter { it.hasContent && it.contentNonce == null && !it.filename.isNullOrEmpty() }.map {
+        com.inbox2.app.model.AttachmentInfo(it.id, it.filename!!, it.contentType ?: "application/octet-stream", (it.sizeBytes ?: 0).toInt())
+    },
 )
 
 // Cloud-synced per-channel open-tracking config (docs/Open-Tracking.md).

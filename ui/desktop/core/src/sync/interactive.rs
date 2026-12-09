@@ -25,6 +25,34 @@ use crate::sync::oauth::TokenManager;
 use crate::sync::store::SyncStore;
 use crate::sync::util::{json_str, urlencode};
 
+/// A refused Gmail write, with Google's error body kept in the context. Gmail
+/// throttles with 403 and names the quota only in the body; without it
+/// `SyncError::is_permanent` read every throttled send as refused for good and the
+/// outbox gave the message up on its first attempt.
+async fn gmail_failure(what: &str, resp: reqwest::Response) -> SyncError {
+    let status = resp.status();
+    gmail_failure_from(what, status, &resp.text().await.unwrap_or_default())
+}
+
+fn gmail_failure_from(what: &str, status: reqwest::StatusCode, body: &str) -> SyncError {
+    let body: String = body.chars().take(600).collect();
+    SyncError::HttpStatus { code: status.as_u16(), context: format!("{what} {status}: {body}") }
+}
+
+#[cfg(test)]
+mod gmail_failure_tests {
+    use super::*;
+
+    #[test]
+    fn a_throttled_send_is_retried_and_a_refused_one_is_not() {
+        let quota = r#"{"error":{"code":403,"message":"Quota exceeded for quota metric 'Total Query Cost'"}}"#;
+        assert!(!gmail_failure_from("Gmail send", reqwest::StatusCode::FORBIDDEN, quota).is_permanent());
+        assert!(!gmail_failure_from("Gmail send", reqwest::StatusCode::FORBIDDEN, quota).is_auth());
+        let refused = r#"{"error":{"code":400,"message":"Invalid To header"}}"#;
+        assert!(gmail_failure_from("Gmail send", reqwest::StatusCode::BAD_REQUEST, refused).is_permanent());
+    }
+}
+
 const GMAIL_API: &str = "https://gmail.googleapis.com/gmail/v1";
 const GRAPH_API: &str = "https://graph.microsoft.com/v1.0";
 
@@ -462,10 +490,7 @@ impl InteractiveProvider for GmailInteractive {
             .request(reqwest::Method::POST, &url, Some(&body))
             .await?;
         if !resp.status().is_success() {
-            return Err(SyncError::HttpStatus {
-                code: resp.status().as_u16(),
-                context: format!("Gmail send {}", resp.status()),
-            });
+            return Err(gmail_failure("Gmail send", resp).await);
         }
         let v: Value = resp.json().await?;
         Ok(json_str(&v, "id").unwrap_or_default())
@@ -511,10 +536,7 @@ impl InteractiveProvider for GmailInteractive {
                 let v: Value = resp.json().await?;
                 kept = Some(json_str(&v, "id").unwrap_or_else(|| id.clone()));
             } else if resp.status() != reqwest::StatusCode::NOT_FOUND {
-                return Err(SyncError::HttpStatus {
-                    code: resp.status().as_u16(),
-                    context: format!("Gmail draft update {}", resp.status()),
-                });
+                return Err(gmail_failure("Gmail draft update", resp).await);
             }
         }
         if let Some(id) = kept {
@@ -524,10 +546,7 @@ impl InteractiveProvider for GmailInteractive {
         let url = format!("{}/users/me/drafts", self.api_base);
         let resp = self.token.request(reqwest::Method::POST, &url, Some(&body)).await?;
         if !resp.status().is_success() {
-            return Err(SyncError::HttpStatus {
-                code: resp.status().as_u16(),
-                context: format!("Gmail draft {}", resp.status()),
-            });
+            return Err(gmail_failure("Gmail draft", resp).await);
         }
         let v: Value = resp.json().await?;
         Ok(json_str(&v, "id").unwrap_or_default())

@@ -56,9 +56,9 @@ internal fun replyPrefill(convo: Conversation, last: Message?, all: Boolean, own
     val merged = if (all) replyAllRecipients(last, selfEmail) else "" to ""
     val to = merged.first.ifEmpty { sender }
     val subj = if (convo.subject.startsWith("Re:", true)) convo.subject else "Re: ${convo.subject}"
-    val orig = (last?.bodyPlain ?: "").trim()
+    val orig = plainBody(last).trim()
     val quoted = if (orig.isEmpty()) "" else
-        "\n\nOn ${last?.createdAt}, ${last?.sender} wrote:\n" + orig.lines().joinToString("\n") { "> $it" }
+        "\n\nOn ${quoteDate(last?.createdAt)}, ${last?.sender} wrote:\n" + orig.lines().joinToString("\n") { "> $it" }
     return ComposePrefill(
         accountKey = convo.accountKey, to = to, cc = merged.second, subject = subj, body = quoted,
         conversationId = if (convo.isDomain) convo.id else null,
@@ -105,14 +105,24 @@ internal fun replyAllRecipients(m: Message?, selfEmail: String?): Pair<String, S
     return to to cc
 }
 
-/** A forward draft: de-duplicated `Fwd:` subject, the forwarded-message separator + body,
- *  and the original attachments carried as pending placeholders (offline channels only —
- *  domain threads have no per-message provider download path). */
+/** A message's date as a quote header reads it ("26 Nov 2026, 15:42"), not the raw ISO stamp. */
+internal fun quoteDate(iso: String?): String =
+    com.inbox2.app.model.RelativeTime.longParts(iso.orEmpty())?.let { "${it.first}, ${it.second}" } ?: iso.orEmpty()
+
+/** The message's text for quoting: its plain part, else its HTML stripped to text
+ *  (an HTML-only mail has no plain part, and quoted or forwarded as nothing). */
+internal fun plainBody(m: Message?): String =
+    m?.bodyPlain?.takeIf { it.isNotBlank() } ?: m?.bodyHTML?.let(::stripHtmlToText).orEmpty()
+
+/** A forward draft: de-duplicated `Fwd:` subject, the forwarded-message separator, who
+ *  sent it and when, the body, and the original attachments carried as pending
+ *  placeholders the composer downloads. */
 internal suspend fun forwardPrefill(engine: EngineModel, convo: Conversation, last: Message?, own: Set<String> = emptySet()): ComposePrefill {
     val subj = if (convo.subject.startsWith("Fwd:", true)) convo.subject else "Fwd: ${convo.subject}"
-    val quoted = "\n\n---------- Forwarded message ----------\n${last?.bodyPlain.orEmpty()}"
-    val atts = if (last != null && !convo.isDomain) {
-        engine.fetchMessage(convo.accountKey, last.id).attachments.map {
+    val head = last?.let { "From: ${it.fromAddress}\nDate: ${quoteDate(it.createdAt)}\nSubject: ${convo.subject}\nTo: ${it.toAddress}\n\n" }.orEmpty()
+    val quoted = "\n\n---------- Forwarded message ----------\n$head${plainBody(last)}"
+    val atts = if (last != null) {
+        (if (convo.isDomain) last.attachments else engine.fetchMessage(convo.accountKey, last.id).attachments).map {
             PrefillAttachment(it.filename, it.mimeType, bytes = null,
                 download = AttachmentRef(convo.accountKey, last.id, it.attachmentId))
         }

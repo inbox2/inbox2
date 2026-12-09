@@ -365,6 +365,9 @@ class EngineModel(context: Context) {
      * session, and an on-disk copy (keyed by account:message:attachment) that
      * survives app restart.
      */
+    /** Fetches a domain attachment (org id, attachment id); the shell sets it from the cloud session. */
+    @Volatile var domainAttachment: (suspend (String, String) -> ByteArray?)? = null
+
     suspend fun downloadAttachment(accountKey: String, messageKey: String, attachmentId: String): ByteArray? {
         val key = "$accountKey:$messageKey:$attachmentId"
         synchronized(attachmentMemCache) { attachmentMemCache[key] }?.let { return it }
@@ -376,7 +379,9 @@ class EngineModel(context: Context) {
             return fromDisk
         }
 
-        val bytes = io { it.downloadAttachment(accountKey, messageKey, attachmentId) } ?: return null
+        // Domain (MX) files come from the API, not the provider engine.
+        val bytes = (if (com.inbox2.app.model.AccountKey.isDomain(accountKey)) domainAttachment?.invoke(accountKey, attachmentId)
+                     else io { it.downloadAttachment(accountKey, messageKey, attachmentId) }) ?: return null
         synchronized(attachmentMemCache) { attachmentMemCache[key] = bytes }
         withContext(Dispatchers.IO) { runCatching { diskFile.writeBytes(bytes) } } // persist for next session
         return bytes
