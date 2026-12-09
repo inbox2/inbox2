@@ -9,7 +9,8 @@ name: CI
 # The full suite (rspec, vitest, pytest, the Disk e2e) runs nightly in the
 # Pushleft `tests` schedule (.pl.yaml). The Pages sites deploy in site.yml.
 #
-# Secrets: PUSHLEFT_TOKEN (an admin service token of the inbox2 organization)
+# Pushleft: no stored token. A job with `id-token: write` trades its GitHub ID
+# token for a one-hour token of the inbox2 organization (`pl ci trust`).
 # lives in the `production` environment, which only main may use.
 
 on:
@@ -185,6 +186,7 @@ jobs:
     name: build:production
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     environment: production
+    permissions: { contents: read, id-token: write }   # pl trades the ID token for a one-hour Pushleft token
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -196,7 +198,7 @@ jobs:
           # The `web` role (mail.inbox2.com on Cloudflare Pages) reads this at release.
           printf %s "$CLOUDFLARE_API_TOKEN" | pl secrets set CLOUDFLARE_API_TOKEN --production
         env:
-          PUSHLEFT_TOKEN: "${{ secrets.PUSHLEFT_TOKEN }}"
+          PUSHLEFT_ORG: inbox2
           CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}"
 
   deploy-production:
@@ -204,9 +206,10 @@ jobs:
     needs: [build-production, test-rust, test-frontend, test-backend]
     concurrency: { group: pushleft-production }
     environment: production
+    permissions: { contents: read, id-token: write }   # pl trades the ID token for a one-hour Pushleft token
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: ci/install-pl.sh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: pl release --production --commit "$GITHUB_SHA"
-        env: { PUSHLEFT_TOKEN: "${{ secrets.PUSHLEFT_TOKEN }}" }
+        env: { PUSHLEFT_ORG: inbox2 }

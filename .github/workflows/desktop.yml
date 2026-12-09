@@ -23,7 +23,8 @@ name: Desktop release
 #   APPLE_CERTIFICATE_PASSWORD
 #   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (base64) — App Store Connect API key,
 #     used by notarization
-#   PUSHLEFT_TOKEN — uploads into the bucket with `pl storage`
+#   Pushleft needs none: the publish job trades its GitHub ID token for a
+#     one-hour token (`pl ci trust`) and uploads with `pl storage`
 
 on:
   push:
@@ -195,11 +196,11 @@ jobs:
   publish:
     needs: [version, build]
     runs-on: ubuntu-24.04
-    # PUSHLEFT_TOKEN is a secret of the `production` environment (main only).
     environment: production
+    permissions: { contents: read, id-token: write }   # pl trades the ID token for a one-hour Pushleft token
     env:
       V: ${{ needs.version.outputs.v }}
-      PUSHLEFT_TOKEN: ${{ secrets.PUSHLEFT_TOKEN }}
+      PUSHLEFT_ORG: inbox2
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

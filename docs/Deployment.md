@@ -67,12 +67,15 @@ The other workflows: `desktop.yml`
 `android.yml` (Firebase App Distribution), `cli-release.yml`. Source scanning is
 Pushleft's (`SECURITY.md`, "Automated scanning").
 
-Secrets (Settings → Secrets and variables → Actions; `PUSHLEFT_TOKEN` is in the
-`production` environment, which only `main` may use; the rest are repository secrets):
+Pushleft has no stored token. A job with `id-token: write` and `PUSHLEFT_ORG=inbox2`
+trades its GitHub ID token for a one-hour Pushleft token (build:production,
+deploy:production, the site deploy, desktop publish). The organization trusts
+`inbox2/inbox2` on `main` as admin: `pl --org inbox2 ci trust list`.
+
+Secrets (Settings → Secrets and variables → Actions, repository secrets):
 
 | Variable | Content |
 |---|---|
-| `PUSHLEFT_TOKEN` | admin service token `github-ci inbox2 production` of the Pushleft organization `inbox2` (environment `production`; build:production, deploy:production, desktop publish) |
 | `CLOUDFLARE_API_TOKEN` | token with **Pages:Edit** on the inbox2 account (Pages deploy) |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account id owning the Pages projects |
 | `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | desktop updater key |

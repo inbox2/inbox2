@@ -147,7 +147,7 @@ Every push to `main` runs the same release on GitHub-hosted runners: macOS
 (signed with the Developer ID identity from `APPLE_CERTIFICATE`, notarized with
 the App Store Connect key), Windows (native NSIS build) and Linux (`.deb`,
 signed for the updater after the build), then one `publish` job that writes
-`latest.json` and uploads into the Pushleft bucket with `PUSHLEFT_TOKEN`.
+`latest.json` and uploads into the Pushleft bucket with a one-hour token of that run.
 `bin/release-desktop` stays as the local fallback and also swaps the build into
 `/Applications`. The old GitLab `desktop` job on a launchd Mac runner kept going
 stale; hosted runners don't have that problem.

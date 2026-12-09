@@ -8,7 +8,7 @@ name: Site
 # mail.inbox2.com (ui/web) is the `web` role of the root .pl.yaml: it deploys
 # with the production release in ci.yml.
 #
-# Secrets: CLOUDFLARE_API_TOKEN (Pages:Edit), PUSHLEFT_TOKEN (environment production).
+# Secrets: CLOUDFLARE_API_TOKEN (Pages:Edit), none for Pushleft: the job trades its GitHub ID token for a one-hour token.
 
 on:
   push:
@@ -47,7 +47,8 @@ jobs:
     name: deploy:site (inbox2.com)
     needs: website-changed
     if: needs.website-changed.outputs.yes
-    environment: production   # holds PUSHLEFT_TOKEN
+    environment: production
+    permissions: { contents: read, id-token: write }   # pl trades the ID token for a one-hour Pushleft token
     runs-on: ubuntu-24.04
     concurrency:
       group: pages-website
@@ -65,7 +66,7 @@ jobs:
       # repository's secrets and is copied to Pushleft on every run.
       - name: Build + deploy through Pushleft
         env:
-          PUSHLEFT_TOKEN: ${{ secrets.PUSHLEFT_TOKEN }}
+          PUSHLEFT_ORG: inbox2
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           pl up --production --hold --path website
