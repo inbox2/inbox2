@@ -49,6 +49,12 @@
   z-index: 1;
 }
 
+/* A loaded picture with transparent parts gets a white ground, not the tile
+   colour. Only once loaded: until then the initials show through. */
+.avatarImgLoaded {
+  background: #fff;
+}
+
 .avatarFallback {
   position: absolute;
   inset: 0;

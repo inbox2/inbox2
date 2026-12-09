@@ -59,6 +59,7 @@ export default function Avatar({ name, email, size = 28, unread = false, src, lo
     setFailed(new Set())
   }
   const activeSrc = candidates.find(c => !failed.has(c)) || null
+  const [loadedSrc, setLoadedSrc] = useState(null)
 
   const cls = [styles.avatar]
   if (unread) cls.push(styles.unread)
@@ -73,7 +74,8 @@ export default function Avatar({ name, email, size = 28, unread = false, src, lo
               key={activeSrc}
               src={activeSrc}
               alt={name}
-              className={styles.avatarImg}
+              className={`${styles.avatarImg} ${loadedSrc === activeSrc ? styles.avatarImgLoaded : ''}`}
+              onLoad={() => setLoadedSrc(activeSrc)}
               onError={() => setFailed(prev => new Set(prev).add(activeSrc))}
             />
           )}

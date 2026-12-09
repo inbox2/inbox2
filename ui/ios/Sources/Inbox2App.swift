@@ -277,6 +277,7 @@ struct Inbox2App: App {
                     // holding it was the dominant jetsam trigger in the field.
                     AppActivity.isForeground = false
                     Self.scheduleAppRefresh()
+                    Self.finishQueuedActions()
                     briefPrewarmTask?.cancel(); briefPrewarmTask = nil
                     // Off the main thread: unload() waits on the lock held for a
                     // whole model build, and a blocked main thread here is a
@@ -405,6 +406,28 @@ struct Inbox2App: App {
     }
 
     /// Ask iOS to wake us again (best-effort; the system decides the actual cadence).
+    /// Leaving the foreground: iOS suspends the process within seconds, and a
+    /// delete or archive whose request is still in flight then stays claimed in
+    /// the queue until the app comes back. Hold the process a little longer so
+    /// queued actions go out first: hosted mail at once, connected mailboxes on
+    /// the engine's 5 s write-back beat.
+    static func finishQueuedActions() {
+        guard let core = EngineModel.shared.mxEngine else { return }
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask(withName: "queued-actions") { end() }
+        guard task != .invalid else { return }
+        Task.detached {
+            core.mxTick()
+            try? await Task.sleep(for: .seconds(6))
+            await MainActor.run { end() }
+        }
+    }
+
     static func scheduleAppRefresh() {
         let request = BGAppRefreshTaskRequest(identifier: refreshTaskId)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)

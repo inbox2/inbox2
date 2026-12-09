@@ -32,7 +32,7 @@ struct AvatarRing: View {
                 .overlay(
                     Group {
                         if let photo {
-                            Image(uiImage: photo).resizable().scaledToFill().clipShape(Circle())
+                            Image(uiImage: photo).resizable().scaledToFill().background(Color.white).clipShape(Circle())
                         } else if let logoAsset, let ui = BundledImage.named(logoAsset) {
                             Image(uiImage: ui).resizable().scaledToFit().padding(size * (unified ? 0.2 : 0.24))
                         } else if let icon {
@@ -210,8 +210,10 @@ struct ChannelAvatar: View {
                             // A real avatar fills the whole circle, no backing color.
                             // The explicit frame bounds scaledToFill to the circle so a
                             // non-square source is center-cropped (not drifted/overflowing).
+                            // White behind a picture with transparent parts, on every avatar.
                             Image(uiImage: avatarImage).resizable().scaledToFill()
                                 .frame(width: size, height: size)
+                                .background(Color.white)
                                 // Icons are often rounded squares with a clear margin: crop past
                                 // it, or the tile behind shows at the circle's edge.
                                 .scaleEffect(1.1)
@@ -223,6 +225,7 @@ struct ChannelAvatar: View {
                                 if let img = phase.image {
                                     img.resizable().scaledToFill()
                                         .frame(width: size, height: size)
+                                        .background(Color.white)
                                         .scaleEffect(1.1)
                                 } else {
                                     fallbackContent
@@ -284,7 +287,7 @@ struct ChannelBadge: View {
             if let avatarURL = channel.avatarURL, let url = URL(string: avatarURL) {
                 AsyncImage(url: url) { phase in
                     if let img = phase.image {
-                        img.resizable().scaledToFill().clipShape(Circle())
+                        img.resizable().scaledToFill().background(Color.white).clipShape(Circle())
                     } else {
                         mark
                     }

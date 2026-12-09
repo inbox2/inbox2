@@ -57,11 +57,15 @@
 .providerIconCustom {
   border-radius: var(--radius-sm);
   object-fit: cover;
+  /* A picture with transparent parts gets a white ground, not the tile colour. */
+  background: #fff;
 }
 
 .providerIconAvatar {
   border-radius: var(--radius-full);
   object-fit: cover;
+  /* A picture with transparent parts gets a white ground, not the tile colour. */
+  background: #fff;
 }
 
 .triggerInfo {

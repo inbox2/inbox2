@@ -20,6 +20,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -224,12 +226,16 @@ private fun AvatarRemotePhoto(avatarURL: String, label: String?) {
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
         }.getOrNull()
     }
+    // White behind a picture with transparent parts; only once a remote one has
+    // loaded, so the tile's fallback shows while it loads and when it fails.
+    var loaded by remember(avatarURL) { mutableStateOf(false) }
     if (inline != null) Image(
         bitmap = inline, contentDescription = label, contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize().clip(CircleShape),
+        modifier = Modifier.fillMaxSize().clip(CircleShape).background(Color.White),
     ) else AsyncImage(
         model = avatarURL, contentDescription = label, contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize().clip(CircleShape),
+        onSuccess = { loaded = true },
+        modifier = Modifier.fillMaxSize().clip(CircleShape).then(if (loaded) Modifier.background(Color.White) else Modifier),
     )
 }
 
