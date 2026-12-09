@@ -4,6 +4,9 @@ What it takes to move inbox2 from the single `test` environment to a real
 production environment at **`api.inbox2.com`** (API) + **`mail.inbox2.com`** (web,
 on Cloudflare Pages), and to get the third-party integrations out of "test mode".
 
+> **Historical infra.** §0 describes the Rancher cluster (`deploy/prod` Terraform,
+> deleted 2026-12-09). Prod runs on Pushleft now; see [Deployment.md](Deployment.md).
+
 Status legend: **P0** = hard blocker for any public launch · **P1** = needed for a
 real (non-friends-and-family) launch · **P2** = hardening, can follow shortly after.
 

@@ -4,7 +4,7 @@
 # and the managed database onto inbox2's own variable names).
 #
 # Deploy: `pl up --production` from the repository root (CI does this on main).
-# Secrets: the keys of the Rancher secret api-env, each set with
+# Secrets: the names under each role's `secrets:`, each set with
 # `pl secrets set NAME --production < file`; they arrive as files and `run`
 # exports them.
 #

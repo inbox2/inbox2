@@ -4,8 +4,7 @@ How inbox2 gets to the cloud. There is **one environment: production.** Since
 November 2026 it runs on **Pushleft** (our own platform, `~/Development/pushleft`,
 migration in its `docs/robot-migration-plan.md`, phase 3). The Rancher "empire"
 cluster (`rancher.erip.me`) is **dead**: no kubectl, no kubeconfig, no Terraform
-apply against it; its Terraform moved to the private inbox2/internal repo when
-this one went public (2026-11-20). GitHub Actions deploys every push to `main`
+apply against it; its Terraform was deleted on 2026-12-09. GitHub Actions deploys every push to `main`
 with `pl up --production` and publishes the web app to Cloudflare Pages.
 
 ## Topology

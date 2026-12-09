@@ -104,7 +104,7 @@ What the feature uses:
 | Symptom | Cause / fix |
 |---|---|
 | Provider shows `redirect_uri_mismatch` / invalid redirect | URI not registered, typo'd, or (Google) still propagating — must match `https://<api-host>/api/v1/conferencing/<provider>/callback` byte-for-byte |
-| Bounced back with `?conferencing=error` right after consent | Check `kubectl logs deploy/api \| grep conferencing` — token exchange failed (wrong secret, secret expired) or the provider returned no refresh token |
+| Bounced back with `?conferencing=error` right after consent | Check `pl --org inbox2 logs --production --role api \| grep conferencing` — token exchange failed (wrong secret, secret expired) or the provider returned no refresh token |
 | Google consent shows "unverified app" warning | The sensitive scope is pending review (or the screen is in Testing mode and the user isn't a test user) — functional either way for consented users |
 | Connect works but accepts return `conference_error` | Meet API not enabled on the project; or Microsoft account is a personal MSA (`/me/onlineMeetings` is work/school only); or the connection was disconnected after the link was created |
 | Teams generation stops after months of working | Rotated refresh token lost (shouldn't happen — `ConferenceLink` persists rotations) or the client secret expired — check logs, reconnect from Settings |

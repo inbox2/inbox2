@@ -230,10 +230,9 @@ xcrun devicectl device copy from \
 Cross-check the server side (prod):
 
 ```sh
-export KUBECONFIG=deploy/prod/kubeconfig.yaml
-kubectl -n inbox2-prod logs deploy/api    --since=5m | grep live-activity
-kubectl -n inbox2-prod logs deploy/worker --since=5m | grep MobilePushDeliveryJob
-kubectl -n inbox2-prod exec deploy/api -c api -- bin/rails runner \
+pl --org inbox2 logs --production --role api    | grep live-activity
+pl --org inbox2 logs --production --role worker | grep MobilePushDeliveryJob
+pl --org inbox2 exec api --production -- bin/rails runner \
   'd=PushDevice.where(platform:"ios").first; puts "start=#{d.live_activity_start_token.present?} act=#{d.live_activity_token.present?}"'
 ```
 

@@ -622,9 +622,9 @@ The codebase is organised into one repository (or a workspace) with the followin
 | H2 | `ui/web/` | The React web application — implements Part B; contains the CSS architecture (F1), the component library and Storybook (F2), and the design tokens (G). | 12.2.1, 16.4.1 |
 | H3 | `ui/desktop/` | The Tauri desktop client — wraps `ui/web` for macOS/Windows/Linux; additionally houses the local datastore and offline sync layer (feature spec 16.7). | 12.2.2, 16.4.2, 16.7 |
 | H4 | `ui/cli/` | The Python/Textual CLI client. Consumes the same Part A API. | 12.2.4, 16.4.3 |
-| H5 | `deploy/` | Infrastructure-as-code — Terraform files managing the Rancher / Kubernetes deployment. Details of how it works are to be filled in later. | 16.5 |
+| H5 | `deploy/` | Deployment — the Pushleft image and run script (`deploy/pushleft`, manifest `.pl.yaml`), Cloudflare DNS Terraform (`deploy/dns`) and Gmail Pub/Sub Terraform (`deploy/gcp-pubsub`). See docs/Deployment.md. | 16.5 |
 
-Notes: the Go MX and SMTP components, the NATS/JetStream queue, Rspamd, PostgreSQL, and the Garage object store (feature spec 16.2, 16.3, 16.5) are deployed services. Their service definitions sit outside the `api/` and `ui/` application code; `deploy/` (H5) holds the Terraform that provisions and manages them on Rancher/K8s.
+Notes: the Go MX and SMTP components, the NATS/JetStream queue, Rspamd, PostgreSQL, and the Garage object store (feature spec 16.2, 16.3, 16.5) are deployed services. Their service definitions sit outside the `api/` and `ui/` application code; `.pl.yaml` declares them as Pushleft roles and managed databases, built from the image in `deploy/pushleft` (H5).
 
 ---
 

@@ -13,8 +13,8 @@ namespace :web_bot_auth do
     puts "JWK keyid:    #{thumbprint}"
     puts
     puts "Setup (secrets stay local-only — never commit the PEM):"
-    puts "  1. Store the PEM above as the WEB_BOT_AUTH_KEY env var (k8s secret in prod):"
-    puts "       kubectl -n <ns> create secret generic web-bot-auth --from-literal=WEB_BOT_AUTH_KEY='<pem>'"
+    puts "  1. Store the PEM above as the WEB_BOT_AUTH_KEY secret (Pushleft in prod):"
+    puts "       pl --org inbox2 secrets set WEB_BOT_AUTH_KEY --production < key.pem"
     puts "  2. Optionally set WEB_BOT_AUTH_AGENT (default #{WebBotAuth::DEFAULT_AGENT})."
     puts "     Its origin must serve #{WebBotAuth::DIRECTORY_PATH}."
     puts "  3. Verify: curl https://<api-host>#{WebBotAuth::DIRECTORY_PATH}"

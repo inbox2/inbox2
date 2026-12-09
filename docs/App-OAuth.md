@@ -215,7 +215,7 @@ Testing locally needs the web dev server pointed at the local API
 default, whose `WEB_APP_URL` sends the consent page to `mail.inbox2.com`.
 
 Env: `WEB_APP_URL` (where the consent page lives) and `API_PUBLIC_URL` (icon URLs)
-are already set in `deploy/prod/main.tf`. `OAUTH_APP_CALLBACK_URL` overrides the
+are already set in `.pl.yaml` `env:`. `OAUTH_APP_CALLBACK_URL` overrides the
 callback when the API is reached on a different public name than Rails sees;
 unset, it's derived from the serving host.
 

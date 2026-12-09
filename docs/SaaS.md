@@ -105,7 +105,7 @@ chmod 600 "$DIR/client.key" "$DIR/client.pem"
 # 2. Compute the fingerprint to store.
 cd ui/admin-cli && .venv/bin/inbox2-saas fingerprint "$DIR/client.pem"
 
-# 3. Create the credential on the API host (cluster: kubectl exec deploy/api -- …).
+# 3. Create the credential on the API host (pl --org inbox2 exec api --production -- …).
 #    bin/rails runner:
 #    AdminCredential.create!(label: "waseem", email: "waseem@…", cert_fingerprint: "<fp>")
 

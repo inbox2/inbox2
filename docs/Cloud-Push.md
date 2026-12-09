@@ -298,16 +298,16 @@ re-runs after MX login; sign-out forgets the marker so the next login re-registe
 
 FCM sender identity: service account `inbox2-fcm@inbox2-497321.iam.gserviceaccount.com`
 (`roles/firebasecloudmessaging.admin`), key kept out of git (test env: tfvars).
-APNs is configured (token auth, team `KF53B4S5HD`): the `.p8` Auth Keys live in
-`deploy/test/terraform.tfvars` (gitignored) — production key `YY282MH435`
+APNs is configured (token auth, team `KF53B4S5HD`): the `.p8` Auth Keys are Pushleft
+secrets (source files local-only) — production key `YY282MH435`
 (`APNS_KEY_P8`/`APNS_KEY_ID`) plus a sandbox-only key `7R2X5PW65D`
 (`APNS_SANDBOX_KEY_P8`/`APNS_SANDBOX_KEY_ID`), since debug builds register
 `environment: sandbox` and a portal key can be environment-restricted. One token
-key is account-wide (all topics, both gateways). The values reach the cluster as a
-k8s secret on `terraform apply`; `MobilePushConfig.apns_configured?` gates delivery
-on them being present, so if iOS pushes aren't arriving, confirm the latest
-`terraform apply` ran (the secret data is sensitive — not visible in tf state) and
-that the device registered the matching environment. The `.p8` files themselves are
+key is account-wide (all topics, both gateways). The values reach the roles as
+Pushleft secrets (`pl --org inbox2 secrets set NAME --production < file`);
+`MobilePushConfig.apns_configured?` gates delivery on them being present, so if iOS
+pushes aren't arriving, confirm the secrets are set (`pl --org inbox2 secrets list
+--production`) and that the device registered the matching environment. The `.p8` files themselves are
 kept out of git; do not paste private keys into docs.
 
 ### Live Activity (ActivityKit push)

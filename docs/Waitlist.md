@@ -76,11 +76,11 @@ DB-table step). Operator-API detail also lives in [SaaS.md](SaaS.md).
 
 | Var | Where | Purpose | Default |
 |---|---|---|---|
-| `INVITE_ENABLED` | configmap (`var.invite_enabled`) | Gate `auth#signup` to invite-only | `true` |
+| `INVITE_ENABLED` | `.pl.yaml` `env:` | Gate `auth#signup` to invite-only | `true` |
 | `TURNSTILE_SITE_KEY` | **secret**, written by Pushleft (`turnstile:` in `.pl.yaml`) | Public Turnstile key, served via `/waitlist/config` | `""` = no challenge |
 | `TURNSTILE_SECRET` | **secret**, written by Pushleft (`turnstile:` in `.pl.yaml`) | Turnstile server-verify secret | unset = no challenge |
-| `WAITLIST_NOTIFY_EMAIL` | configmap (`var.waitlist_notify_email`) | New-signup notification recipient | `waseem@sadiq.nl` |
-| `WEB_APP_URL` | configmap (reused) | Base for the invite link (`…/signup?invite=`) | `https://app.inbox2.com` |
+| `WAITLIST_NOTIFY_EMAIL` | `.pl.yaml` `env:` | New-signup notification recipient | `waseem@sadiq.nl` |
+| `WEB_APP_URL` | `.pl.yaml` `env:` (reused) | Base for the invite link (`…/signup?invite=`) | `https://app.inbox2.com` |
 | `MESSY_API_KEY` | **secret** (reused) | Messy transactional-email key (already set for password reset) | — |
 
 Pushleft makes the widget (its domains: the environment's custom domains plus `inbox2.com` and
@@ -91,97 +91,26 @@ Pushleft makes the widget (its domains: the environment's custom domains plus `i
 
 ## Cloudflare Turnstile setup
 
-Wrangler cannot manage Turnstile (no `turnstile` command; its OAuth token lacks the
-scope), so the widget is created by hand in the dashboard:
-
-1. **Turnstile → Add widget**
-2. **Hostnames:** `mail.inbox2.com` (add `localhost` to test the form locally)
-3. **Widget mode:** Managed
-4. Copy the **Site Key** (public) and **Secret Key**
-
-Then wire them into the prod env (next section): site key → `turnstile_site_key`,
-secret → `api_secret_env.TURNSTILE_SECRET`. The widget is bound to its hostname, so a key
-pair only validates challenges served from `mail.inbox2.com`.
+Pushleft makes the prod widget from the `turnstile:` block in `.pl.yaml` and writes
+both keys as secrets. The widget is bound to its hostnames, so a key pair only validates
+challenges served from the listed domains. To test the form locally, make a widget by hand
+in the Cloudflare dashboard (**Turnstile → Add widget**, hostname `localhost`, mode
+Managed) and put its keys in `api/.env`.
 
 ---
 
 ## Prod deployment
 
-Prod is `inbox2-prod` (`api.inbox2.com` API in-cluster; `mail.inbox2.com` web on
-Cloudflare Pages). Config is Terraform in `deploy/prod/` — non-secret env in
-`local.rails_env` (configmap, `main.tf`); secret env in `var.api_secret_env` (the
-**gitignored** `terraform.tfvars`). The same env is shared by `module.api`,
-`module.worker`, and `module.nats_subscriber`.
+Prod is the Pushleft project `inbox2` (`api.inbox2.com` is the `api` role;
+`mail.inbox2.com` web on Cloudflare Pages). See [Deployment.md](Deployment.md).
 
-### 1. Terraform wiring (committed)
+- `INVITE_ENABLED` and `WAITLIST_NOTIFY_EMAIL` are plain env in `.pl.yaml` `env:`.
+- `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` are written by Pushleft from the
+  `turnstile:` block in `.pl.yaml`.
+- The `waitlist_signups` table comes from the migrations, which the `release`
+  role runs (`rails db:prepare`) before each rollout.
 
-`deploy/prod/variables.tf` declares `invite_enabled`, `turnstile_site_key`,
-`waitlist_notify_email`. `deploy/prod/main.tf` adds them to `rails_env` — the Turnstile
-site key is `merge`d in only when non-empty (an empty map value renders as `null` in the
-configmap):
-
-```hcl
-rails_env = merge(var.turnstile_site_key == "" ? {} : { TURNSTILE_SITE_KEY = var.turnstile_site_key }, {
-  # … existing env …
-  INVITE_ENABLED        = tostring(var.invite_enabled)
-  WAITLIST_NOTIFY_EMAIL = var.waitlist_notify_email
-})
-```
-
-### 2. Secret + values (local, gitignored `terraform.tfvars`)
-
-```hcl
-turnstile_site_key = "0x4AAAA…"          # public Turnstile site key
-
-api_secret_env = {
-  # … existing secrets …
-  TURNSTILE_SECRET = "0x4AAAA…"          # Turnstile secret key
-}
-# invite_enabled / waitlist_notify_email use their defaults (true / waseem@sadiq.nl).
-```
-
-> **Historical (Rancher, 2026-10).** Steps 3–4 below were the one-time rollout on the
-> dead Rancher cluster. On Pushleft, env goes in `.pl.yaml` `env:`, secrets via
-> `pl secrets set NAME --production`, and migrations run in the `release` role
-> (see [Deployment.md](Deployment.md)).
-
-### 3. Create the DB table on prod (one-time, additive)
-
-The deploy is `kubectl set image` — it **does not create tables**. New tables (this one,
-and any future one) must be added to the prod DB additively, preserving data (never
-`db:schema:load` against prod):
-
-```sh
-export KUBECONFIG=deploy/prod/kubeconfig.yaml
-POD=$(kubectl get pods -n inbox2-prod -l app=api -o jsonpath='{.items[0].metadata.name}')
-kubectl exec -n inbox2-prod $POD -- bin/rails runner '
-  unless ActiveRecord::Base.connection.table_exists?(:waitlist_signups)
-    ActiveRecord::Schema.define { create_table("waitlist_signups", force: :cascade) { |t| ... } }
-  end'
-```
-
-(Use the exact column/index block from `api/db/schema.rb`.)
-
-### 4. Apply
-
-Terraform no longer manages the running image (CI deploys by digest, and the
-deployments ignore image changes; see [Deployment.md](Deployment.md#ci-vs-terraform-image-ownership)),
-so there is nothing to re-pin before applying.
-
-Then apply **only** the env-bearing resources (a `-target` apply avoids stripping the
-Rancher `cattle.io` namespace annotations and the unrelated mx/ingress drift). Changing a
-configmap does **not** restart pods — the deployment's `inbox2/config-hash` annotation
-forces it, so target the deployment too:
-
-```sh
-cd deploy/prod
-terraform apply -input=false -auto-approve \
-  -target=module.api.kubernetes_config_map.env  -target=module.api.kubernetes_secret.env  -target=module.api.kubernetes_deployment.this \
-  -target=module.worker.kubernetes_config_map.env -target=module.worker.kubernetes_secret.env -target=module.worker.kubernetes_deployment.this \
-  -target=module.nats_subscriber.kubernetes_config_map.env -target=module.nats_subscriber.kubernetes_secret.env -target=module.nats_subscriber.kubernetes_deployment.this
-```
-
-### 5. Verify
+### Verify
 
 ```sh
 curl -s https://api.inbox2.com/api/v1/waitlist/config
@@ -203,12 +132,11 @@ curl -s -o /dev/null -w "%{http_code}\n" -X POST https://api.inbox2.com/api/v1/w
 **Invite a prospect** — `ui/admin-cli` (`inbox2-saas`), press `w` → select → `i`. Or
 `POST /api/v1/saas/waitlist_signups/<key>/invite`. Re-inviting re-sends a fresh link.
 
-**Go open (lift invite-only)** — set `INVITE_ENABLED: "false"` in `.pl.yaml` and push (was: tfvars + re-apply)
-(step 4). `/auth/signup` immediately accepts again and the web `/signup` shows the normal
+**Go open (lift invite-only)** — set `INVITE_ENABLED: "false"` in `.pl.yaml` and push. `/auth/signup` immediately accepts again and the web `/signup` shows the normal
 form (it reads `/waitlist/config` on load).
 
-**Rotate / disable Turnstile** — change `turnstile_site_key` + `TURNSTILE_SECRET` and
-re-apply. Clearing both disables the challenge without code changes.
+**Rotate / disable Turnstile** — set `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET` with
+`pl --org inbox2 secrets set NAME --production`. Clearing both disables the challenge without code changes.
 
 **Funnel** — the marketing landing page (`website/index.html`) CTAs point to
 `mail.inbox2.com/waitlist`; the web `/signup` route self-gates via `/waitlist/config`.

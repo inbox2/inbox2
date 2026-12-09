@@ -12,7 +12,7 @@ enum AppConfig {
     /// UserDefaults key for a manual API-base override (full URL incl. `/api/v1`).
     static let baseURLKey = "inbox2_cloud_api_base"
 
-    /// The hosted production environment (Rancher `inbox2-prod`, see docs/Deployment.md).
+    /// The hosted production environment (Pushleft project `inbox2`, see docs/Deployment.md).
     private static let hostedBase = "https://api.inbox2.com/api/v1"
 
     /// Compiled-in default for the current build target.

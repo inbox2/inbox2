@@ -38,7 +38,7 @@ role, below.)
   the key behind `inbox2._domainkey.inbox2.com`).
 - **Payload size**: the whole MIME rides base64 inside the job JSON (~1.8× the
   attachments). NATS `max_payload` is raised to its 64MB ceiling via a mounted
-  config file (`deploy/modules/nats`); the 1MB default failed any send with an
+  config file (`deploy/pushleft/nats.conf`); the 1MB default failed any send with an
   attachment over ~700KB.
 - **Not wired yet**: `SMTP_DELIVERY_PRIVATE_KEY` (sealed E2EE domains can't
   send until the deliverykey pair is generated) and `SMTP_WARMUP_START`.

@@ -810,7 +810,7 @@ Realtime Gmail/Office365 delivery via a Rails-backed push token mechanism, witho
 
 ### 44. Deployment Infrastructure
 
-Live — `deploy/` holds the Terraform (modules + per-env roots + Cloudflare DNS); prod (`inbox2-prod`) auto-deploys on push to `main`. See docs/Deployment.md + docs/Go-Live.md.
+Live — prod runs on Pushleft (`.pl.yaml`, image in `deploy/pushleft`) and deploys on push to `main`; `deploy/dns` holds the Cloudflare DNS Terraform. See docs/Deployment.md.
 
 - [x] 44.1 Terraform configuration for Rancher/K8s cluster
 - [x] 44.2 Kubernetes manifests via Terraform modules for all services (spec 16.5.3)
