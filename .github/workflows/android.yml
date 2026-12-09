@@ -3,7 +3,9 @@ name: Android test build
 # A push to main that touches the Android app or the shared Rust core builds a
 # signed release APK and hands it to testers through Firebase App Distribution
 # (project inbox2-497321). Same pattern as the other apps: upload key from
-# secrets, never a debug-key fallback.
+# secrets, never a debug-key fallback. The same APK goes to the app's Pushleft
+# install page (`apps:` in .pl.yaml, `pl app share inbox2` makes a link); the job
+# trades its GitHub ID token for a one-hour Pushleft token, nothing is stored.
 #
 # Secrets:
 #   ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD — the upload key (alias `upload`)
@@ -23,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write   # pl trades the ID token for a one-hour Pushleft token
 
 concurrency:
   group: android-distribution
@@ -135,3 +138,14 @@ jobs:
             --app "$FIREBASE_ANDROID_APP_ID" \
             --release-notes "$(git log -1 --format='%h %s')" \
             --testers "$FIREBASE_TESTERS"
+
+      # Last, so a Pushleft failure never keeps a build from the Firebase testers.
+      # A rerun of the same run number is refused (409): that build is already there.
+      - name: Pushleft install page
+        if: github.ref == 'refs/heads/main'
+        env:
+          PUSHLEFT_ORG: inbox2
+        run: |
+          ci/install-pl.sh && export PATH="$HOME/.local/bin:$PATH"
+          pl app upload inbox2 ui/android/app/build/outputs/apk/release/app-release.apk \
+            --build-number "$VERSION_CODE" --commit "$GITHUB_SHA" --branch "$GITHUB_REF_NAME"

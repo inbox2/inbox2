@@ -68,6 +68,14 @@ data:
   valkey:
     plan: dev
     databases: [{ name: rspamd }]
+# The Android app's install page. GitHub Actions builds and signs the APK
+# (.github/workflows/android.yml) and uploads it with `pl app upload`; Pushleft
+# never builds it.
+apps:
+  inbox2:
+    branch: main
+    android:
+      upload: true
 # The full test suite (scripts/ci/tests.sh), every night; a push runs only the
 # tests of the changed files (push-tests, .push-tests). Pushleft reads the JUnit files, runs each failed test
 # again on its own and marks one that then passes as flaky.
