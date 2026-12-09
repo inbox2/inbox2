@@ -87,6 +87,7 @@ struct ComposeView: View {
     @State private var capturing = false
     @State private var sending = false
     @State private var sendError: String?
+    @State private var sendErrorExpanded = false
     @State private var allContacts: [Contact] = []
     @State private var draftId: UUID
     @State private var showSaveDialog = false
@@ -197,7 +198,7 @@ struct ComposeView: View {
     }
     private var canSend: Bool {
         !to.trimmingCharacters(in: .whitespaces).isEmpty && resolvedFromKey != nil && !sending
-            && !attachments.contains(where: { $0.pending })
+            && !attachments.contains(where: { $0.pending || $0.failed })
     }
 
     var body: some View {
@@ -216,12 +217,22 @@ struct ComposeView: View {
                     attachmentBar
                     bodyEditor
                     signatureRow
-                    if let sendError {
-                        Text(sendError).font(AppFont.xs).foregroundStyle(p.accentDanger)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
                 }
                 .padding(Space.s4)
+            }
+            // Above the scroll, not under the body: below a long quoted mail the
+            // line was off screen and a failed Send looked like a dead button.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let sendError {
+                    // A provider's own words can run long: three lines, tap for the rest.
+                    Text(sendError).font(AppFont.xs).foregroundStyle(p.accentDanger)
+                        .lineLimit(sendErrorExpanded ? 12 : 3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { sendErrorExpanded.toggle() }
+                        .padding(.horizontal, Space.s4).padding(.vertical, Space.s2)
+                        .background(p.isDark ? p.bgBase : p.bgElevated)
+                }
             }
             // Light mode: one flat white sheet — the body editor melts into it.
             .background((p.isDark ? p.bgBase : p.bgElevated).ignoresSafeArea())
@@ -509,7 +520,7 @@ struct ComposeView: View {
                     if let data = att.data {
                         Text(byteLabel(data.count)).font(AppFont.xs3).foregroundStyle(p.textMuted)
                     } else if att.failed {
-                        Text("failed").font(AppFont.xs3).foregroundStyle(p.textMuted)
+                        Text("did not load, remove it to send").font(AppFont.xs3).foregroundStyle(p.accentDanger)
                     }
                     Spacer()
                     Button { attachments.removeAll { $0.id == att.id } } label: {
