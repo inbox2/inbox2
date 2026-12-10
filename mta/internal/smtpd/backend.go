@@ -52,6 +52,10 @@ type Config struct {
 	// tempfails first-contact triples from PTR-less clients.
 	RBLZones        []string
 	ConnRateLimit   int
+	// LoopbackAs is the address a loopback client counts as: our own sender in
+	// this role delivers over 127.0.0.1, and SPF must see our public IP. Empty:
+	// a loopback client stays loopback.
+	LoopbackAs string
 	ConnRateWindow  time.Duration
 	GreylistEnabled bool
 }
@@ -224,6 +228,19 @@ func (b *Backend) NewSession(conn *smtp.Conn) (smtp.Session, error) {
 		} else {
 			clientIP = addr.String()
 		}
+	}
+	// Our own sender, beside us in the role: no edge limits (they are for
+	// strangers, and all of its mail would share one address), and the checks
+	// on the message see our public IP.
+	// ponytail: loopback is the trust boundary. The container runs only our own
+	// mail binaries, which already hold the DKIM keys and the queue; a process
+	// that can dial 127.0.0.1 here gains nothing by this path. LoopbackAs is
+	// empty unless SMTP_PUBLIC_IP is set, so a dev box or a shared host is not
+	// affected. Give the sender a credential if another tenant ever shares the role.
+	if ip := net.ParseIP(clientIP); ip != nil && ip.IsLoopback() && b.config.LoopbackAs != "" {
+		metrics.Inc("mx_connections_total")
+		b.log.ConnectionOpen(clientIP)
+		return &Session{backend: b, clientIP: b.config.LoopbackAs, ownSender: true}, nil
 	}
 
 	metrics.Inc("mx_connections_total")

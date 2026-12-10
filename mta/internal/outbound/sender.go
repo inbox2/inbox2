@@ -50,6 +50,16 @@ type Sender struct {
 	// mode a downgraded delivery (non-matching MX, no TLS, invalid cert) is
 	// refused as a transient failure instead of sent in the clear.
 	sts *mtasts.Store
+	// selfMX is where our own MX host (the EHLO domain) is dialed instead of
+	// its public address. Empty: dial it like any other host.
+	selfMX string
+}
+
+// SetSelfMX makes deliveries to our own MX host dial addr (host:port) instead.
+// A role cannot reach a public port of its own node, so mail to an address we
+// host ourselves timed out on connect (2026-12-10).
+func (s *Sender) SetSelfMX(addr string) {
+	s.selfMX = addr
 }
 
 // NewSender creates a Sender with the given EHLO domain and logger.
@@ -384,6 +394,9 @@ func (s *Sender) deliverToHost(host string, envelope OutboundEnvelope, rawMessag
 // A non-zero deadline bounds the whole conversation on this connection.
 func (s *Sender) connect(host string, deadline time.Time) (*smtp.Client, error) {
 	addr := net.JoinHostPort(host, s.port)
+	if s.selfMX != "" && strings.EqualFold(strings.TrimSuffix(host, "."), s.domain) {
+		addr = s.selfMX
+	}
 	timeout := dialTimeout
 	if !deadline.IsZero() {
 		if timeout = min(timeout, time.Until(deadline)); timeout <= 0 {

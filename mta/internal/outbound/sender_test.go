@@ -3,6 +3,7 @@ package outbound_test
 import (
 	"encoding/base64"
 	"io"
+	"net"
 	"net/smtp"
 	"strings"
 	"sync"
@@ -290,4 +291,30 @@ func sinkPort(t *testing.T, sink *outbound.Sink) string {
 	addr := sink.Addr()
 	parts := strings.Split(addr, ":")
 	return parts[len(parts)-1]
+}
+
+// Mail to an address we host: the MX is our own host, whose public port this
+// role cannot reach, so the sender dials the address it was given instead.
+func TestSender_OwnMXIsDialedAtSelfAddress(t *testing.T) {
+	sink, err := outbound.NewSink()
+	if err != nil {
+		t.Fatalf("NewSink: %v", err)
+	}
+	defer sink.Close()
+
+	sender := outbound.NewSender("mx.orchard.test", outbound.NewLoggerFromWriter(io.Discard))
+	sender.SetResolver(&staticResolver{host: "MX.orchard.test."}) // resolves nowhere
+	sender.SetSelfMX(net.JoinHostPort("127.0.0.1", sinkPort(t, sink)))
+
+	rawMsg := "From: a@orchard.test\r\nTo: b@orchard.test\r\nSubject: self\r\nMessage-ID: <self-1@orchard.test>\r\n\r\nhi\r\n"
+	result := sender.Send(&outbound.OutboundMessage{
+		Version:           1,
+		DeliveryStatusKey: "ds_self_1",
+		MessageKey:        "msg_self_1",
+		Envelope:          outbound.OutboundEnvelope{MailFrom: "a@orchard.test", RcptTo: []string{"b@orchard.test"}},
+		RFC5322B64:        base64.StdEncoding.EncodeToString([]byte(rawMsg)),
+	})
+	if result.Result != "success" {
+		t.Fatalf("Send result = %q (%s), want success", result.Result, result.ResponseMessage)
+	}
 }

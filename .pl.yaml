@@ -238,6 +238,9 @@ roles:
       MX_DOMAIN: mx.inbox2.com
       SMTP_DOMAIN: mx.inbox2.com
       SMTP_PUBLIC_IP: 138.201.227.97
+      # Mail to an address we host: the sender dials the mx beside it. A role
+      # cannot reach a public port of its own node (Pushleft, 2026-12-10).
+      SMTP_SELF_MX: "127.0.0.1:2525"
       # The Pushleft relay (docs/Mail-Deliverability.md). It listens once
       # RELAY_PASSWORD is set, and takes mail only once SMTP_WARMUP_START
       # (YYYY-MM-DD, day 1 of the four-week ramp) is set here.

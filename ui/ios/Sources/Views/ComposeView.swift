@@ -224,14 +224,22 @@ struct ComposeView: View {
             // line was off screen and a failed Send looked like a dead button.
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let sendError {
-                    // A provider's own words can run long: three lines, tap for the rest.
-                    Text(sendError).font(AppFont.xs).foregroundStyle(p.accentDanger)
-                        .lineLimit(sendErrorExpanded ? 12 : 3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .onTapGesture { sendErrorExpanded.toggle() }
-                        .padding(.horizontal, Space.s4).padding(.vertical, Space.s2)
-                        .background(p.isDark ? p.bgBase : p.bgElevated)
+                    // A provider's own words can run long: three lines, tap for
+                    // all of it in a box that scrolls.
+                    let line = Button { sendErrorExpanded.toggle() } label: {
+                        Text(sendError).font(AppFont.xs).foregroundStyle(p.accentDanger)
+                            .lineLimit(sendErrorExpanded ? nil : 3)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(sendErrorExpanded ? "Shows less" : "Shows the full message")
+                    Group {
+                        if sendErrorExpanded { ScrollView { line }.frame(maxHeight: 200) } else { line }
+                    }
+                    .padding(.horizontal, Space.s4).padding(.vertical, Space.s2)
+                    .background(p.isDark ? p.bgBase : p.bgElevated)
                 }
             }
             // Light mode: one flat white sheet — the body editor melts into it.

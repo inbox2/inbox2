@@ -62,6 +62,11 @@ func main() {
 	logger.NATSConnected(natsURL)
 
 	sender := outbound.NewSender(domain, logger)
+	// Our own MX, reached inside the role (the mx process beside this one).
+	if self := os.Getenv("SMTP_SELF_MX"); self != "" {
+		sender.SetSelfMX(self)
+		logger.Info("self_mx", "host", domain, "addr", self)
+	}
 	if keyDir := os.Getenv("SMTP_DKIM_KEY_DIR"); keyDir != "" {
 		sender.SetKeyStore(outbound.NewDKIMKeyStore(keyDir))
 		logger.Info("dkim.keystore", "dir", keyDir)

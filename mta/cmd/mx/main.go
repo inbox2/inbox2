@@ -51,6 +51,8 @@ func main() {
 	if key := os.Getenv("MX_TLS_KEY"); key != "" {
 		cfg.TLSKeyFile = key
 	}
+	// Our own sender delivers over loopback (SMTP_SELF_MX); it counts as our public IP.
+	cfg.LoopbackAs = os.Getenv("SMTP_PUBLIC_IP")
 	if mc := os.Getenv("MX_MAX_CONNECTIONS"); mc != "" {
 		if n, err := strconv.Atoi(mc); err == nil && n >= 0 {
 			cfg.MaxConnections = n

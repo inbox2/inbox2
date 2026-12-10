@@ -32,6 +32,9 @@ type recipient struct {
 
 // Session handles a single SMTP connection/transaction.
 type Session struct {
+	// ownSender: our own sender on loopback. It took no per-IP slot (Logout frees
+	// none) and the limits for strangers (RCPT failure budget, greylist) skip it.
+	ownSender bool
 	backend    *Backend
 	clientIP   string
 	heloDomain string
@@ -50,7 +53,7 @@ func (s *Session) Mail(from string, opts *smtp.MailOptions) error {
 // failure budget (backend.go); an exhausted budget tempfails every further
 // RCPT from that IP for the rest of the window (directory-harvest brake).
 func (s *Session) Rcpt(to string, opts *smtp.RcptOptions) error {
-	if s.backend.rcptBudgetExhausted(s.clientIP) {
+	if !s.ownSender && s.backend.rcptBudgetExhausted(s.clientIP) {
 		s.backend.log.RcptReject(s.clientIP, to, "", 451, "per-IP RCPT failure budget exhausted")
 		return &smtp.SMTPError{
 			Code:         451,
@@ -66,7 +69,7 @@ func (s *Session) Rcpt(to string, opts *smtp.RcptOptions) error {
 	// Greylisting (edge.go) runs AFTER recipient validation so a tempfailed
 	// first contact is a real deliverable triple — and doesn't burn the
 	// client's RCPT-failure budget (it's not a bad address).
-	if s.backend.greylisted(s.clientIP, s.mailFrom, to) {
+	if !s.ownSender && s.backend.greylisted(s.clientIP, s.mailFrom, to) {
 		s.backend.log.RcptReject(s.clientIP, to, "", 451, "greylisted, retry shortly")
 		metrics.Inc("mx_rejects_total", "reason", "greylist")
 		return &smtp.SMTPError{
@@ -373,7 +376,9 @@ func (s *Session) Reset() {
 
 // Logout is called when the connection is closed.
 func (s *Session) Logout() error {
-	s.backend.releaseConn(s.clientIP)
+	if !s.ownSender {
+		s.backend.releaseConn(s.clientIP)
+	}
 	s.backend.log.ConnectionClose(s.clientIP)
 	return nil
 }
