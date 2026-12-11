@@ -3,6 +3,8 @@ require "active_support/core_ext/integer/time"
 Rails.application.configure do
   # The Disk e2e server (ui/web/e2e/disk/env.js) sets E2E_NO_RELOAD: nobody edits
   # code during a run, and the per-request file check is slow on the nightly runner.
+  # It also logs warnings only: a debug line with its source for every query halved
+  # what the one server process could answer (measured 2026-12-11).
   config.enable_reloading = ENV["E2E_NO_RELOAD"].blank?
   config.eager_load = ENV["E2E_NO_RELOAD"].present?
   config.consider_all_requests_local = true
@@ -19,9 +21,10 @@ Rails.application.configure do
   config.cache_store = :memory_store
   config.active_support.deprecation = :log
   config.active_record.migration_error = :page_load
-  config.active_record.verbose_query_logs = true
-  config.active_record.query_log_tags_enabled = true
-  config.active_job.verbose_enqueue_logs = true
+  config.active_record.verbose_query_logs = ENV["E2E_NO_RELOAD"].blank?
+  config.active_record.query_log_tags_enabled = ENV["E2E_NO_RELOAD"].blank?
+  config.active_job.verbose_enqueue_logs = ENV["E2E_NO_RELOAD"].blank?
+  config.log_level = :warn if ENV["E2E_NO_RELOAD"].present?
 
   # Action Cable — allow from React dev server
   config.action_cable.disable_request_forgery_protection = true

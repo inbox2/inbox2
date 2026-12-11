@@ -41,7 +41,10 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `bin/rails server -p ${RAILS_PORT} -P tmp/pids/e2e-disk.pid`,
+      // Playwright starts this only when nothing answers on the port, so a pid file
+      // found here is left from a killed server. Rails refuses to start over one: on
+      // the nightly runner that made every rerun of a failed test fail unrun.
+      command: `rm -f tmp/pids/e2e-disk.pid && bin/rails server -p ${RAILS_PORT} -P tmp/pids/e2e-disk.pid`,
       cwd: API,
       env: railsEnv(),
       url: `${RAILS}/up`,
