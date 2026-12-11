@@ -33,6 +33,7 @@ export function railsEnv() {
   return {
     ...env,
     RAILS_ENV: 'development',
+    E2E_NO_RELOAD: '1', // no code reloading: see api/config/environments/development.rb
     DATABASE_URL: `postgres:///${DB}`,
     SKIP_TEST_DATABASE: '1', // db tasks in development otherwise also touch api_test
     DISK_S3_BUCKET: BUCKET,

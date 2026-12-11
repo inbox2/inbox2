@@ -1,8 +1,10 @@
 require "active_support/core_ext/integer/time"
 
 Rails.application.configure do
-  config.enable_reloading = true
-  config.eager_load = false
+  # The Disk e2e server (ui/web/e2e/disk/env.js) sets E2E_NO_RELOAD: nobody edits
+  # code during a run, and the per-request file check is slow on the nightly runner.
+  config.enable_reloading = ENV["E2E_NO_RELOAD"].blank?
+  config.eager_load = ENV["E2E_NO_RELOAD"].present?
   config.consider_all_requests_local = true
   config.server_timing = true
 
