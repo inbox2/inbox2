@@ -36,10 +36,19 @@ test.describe('signing out reaches every tab', () => {
     b.on('request', (r) => { if (r.url().includes('/api/')) asked.push(r.url()) })
     const statuses = []
     b.on('response', (r) => statuses.push(r.status()))
-    const t0 = Date.now()
+    // The time from the click in one tab to the screen in the other, read from the
+    // pages' own clock. Timing it around click() also counted Playwright's wait for
+    // the first tab's move to /login, which on the nightly runner alone passed the limit.
+    const at = {}
+    await a.exposeFunction('__e2eClicked', (t) => { at.clicked ??= t })
+    await b.exposeFunction('__e2eShown', (t) => { at.shown ??= t })
+    await a.evaluate(() => addEventListener('click', () => window.__e2eClicked(Date.now()), { capture: true, once: true }))
+    await b.evaluate(() => new MutationObserver((_, o) => {
+      if (document.querySelector('[role=alertdialog]')) { o.disconnect(); window.__e2eShown(Date.now()) }
+    }).observe(document.body, { childList: true, subtree: true }))
     await a.getByRole('button', { name: 'Log out' }).click()
     await expect(screen(b)).toBeVisible({ timeout: 1000 })
-    expect(Date.now() - t0).toBeLessThan(1500)
+    await expect.poll(() => at.shown - at.clicked).toBeLessThan(1500)
     expect(statuses).not.toContain(401) // it came from the other tab, not from a refused request
     expect(asked.filter((u) => !u.includes('/auth/logout'))).toEqual([])
     await expect(screen(b).getByRole('button', { name: 'Sign in again' })).toBeFocused()
