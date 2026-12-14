@@ -105,6 +105,8 @@ test.describe('F7 sealed', () => {
     await field.fill('Zipped')
     await field.press('Enter')
     await row(page, 'Zipped').getByRole('button', { name: /^Zipped/ }).click()
+    // The folder must be open first: an upload sent before that goes to the share, where notes.md is a taken name.
+    await expect(page.getByRole('navigation', { name: 'Path' }).getByRole('button', { name: 'Zipped' })).toBeVisible()
     await uploadHere(page, [sample('notes.md')])
     // Two rows carry the name: the previews step uploaded a notes.md too.
     await expect(uploads(page).locator('li', { hasText: 'notes.md' }).filter({ hasText: 'Done' })).toHaveCount(2, { timeout: 30_000 }) // the row shows from the reservation; the zip needs the stored version

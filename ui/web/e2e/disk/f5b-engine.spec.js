@@ -11,6 +11,9 @@ import { ENGINE_PORT, STATE } from './env.js'
 
 const hasEngine = fs.existsSync(path.join(STATE, 'engine', 'manifest.json'))
 const ENGINE = `localhost:${ENGINE_PORT}`
+// One conversion, engine start included. About 5 s on a dev machine; on the nightly
+// runner LibreOffice alone took over 105 s to start (2026-12-13), so the budget is wide.
+const CONVERT = 420_000
 const bar = (panel) => panel.getByRole('status').filter({ hasText: /exact view|engine|quick view/i }).first()
 
 test.describe('F5b exact-view engine', () => {
@@ -66,7 +69,7 @@ test.describe('F5b exact-view engine', () => {
 
   test('F5b.4-7 download with progress and cancel, the engine window converts, exact view replaces quick view, asks once, survives a reload', async ({ page, context }) => {
     test.skip(!hasEngine, 'the engine was not packed (scripts/disk-engine-pack.mjs); only the offer and fallback paths ran')
-    test.setTimeout(240_000)
+    test.setTimeout(2 * CONVERT + 120_000)
     // The first Office file starts the download by itself. Slow the engine host so the progress bar has time to show.
     await page.route(`**/${ENGINE}/**`, async (route) => {
       if (!route.request().url().endsWith('manifest.json')) await new Promise((r) => setTimeout(r, 1500))
@@ -97,7 +100,7 @@ test.describe('F5b exact-view engine', () => {
     await panel.getByRole('button', { name: 'Get exact view' }).click()
     const engineWindow = await popup
     expect(engineWindow.url()).toContain('/disk-engine')
-    await expect(panel.getByText(/^Exact view, made on this device$/)).toBeVisible({ timeout: 180_000 })
+    await expect(panel.getByText(/^Exact view, made on this device$/)).toBeVisible({ timeout: CONVERT })
     await expect(panel.locator('canvas')).toBeVisible()
     await expect(bar(panel)).toContainText('Always open Office files in exact view on this device?')
     await bar(panel).getByRole('button', { name: 'Yes' }).click()
@@ -115,7 +118,7 @@ test.describe('F5b exact-view engine', () => {
 
   test('F5b.8 a device with the engine but no engine window open still stores a rendition at upload: one click in the upload panel, or the Upload click itself with "always"', async ({ page, context }) => {
     test.skip(!hasEngine, 'the engine was not packed')
-    test.setTimeout(300_000)
+    test.setTimeout(2 * CONVERT + 120_000)
     await fetchEngine(page, idUrl(node('sample_plan_docx')))
     const hasRendition = (folderId, name) => async () => {
       const n = (await api('e2e_owner').get(`/nodes/${folderId}/children`)).nodes.find((x) => x.name === name)
@@ -141,7 +144,7 @@ test.describe('F5b exact-view engine', () => {
     const win = context.waitForEvent('page')
     await make.click()
     const engineWindow = await win
-    await expect.poll(hasRendition(f.id, 'plan.docx'), { timeout: 120_000 }).toBe(true)
+    await expect.poll(hasRendition(f.id, 'plan.docx'), { timeout: CONVERT }).toBe(true)
     await expect(make).toHaveCount(0)
     // The rendition does not count against the quota: the meter moved by the docx alone (one worker, nothing else uploads meanwhile).
     expect(await used() - usedBefore).toBe(fs.statSync(sample('plan.docx')).size)
@@ -154,13 +157,13 @@ test.describe('F5b exact-view engine', () => {
     const win2 = context.waitForEvent('page')
     await upload(g, sample('plan.docx'))
     await win2
-    await expect.poll(hasRendition(g.id, 'plan.docx'), { timeout: 120_000 }).toBe(true)
+    await expect.poll(hasRendition(g.id, 'plan.docx'), { timeout: CONVERT }).toBe(true)
     await expect(uploads(page).getByRole('button', { name: /Make exact view/ })).toHaveCount(0)
   })
 
   test('F5b.8 an Office upload from a device with the engine stores an exact-view rendition other devices use; conversions go through the worker and a third tab sees no file bytes', async ({ page, context, as }) => {
     test.skip(!hasEngine, 'the engine was not packed')
-    test.setTimeout(240_000)
+    test.setTimeout(2 * CONVERT + 120_000)
     // The first Office file on this device fetches the engine.
     await fetchEngine(page, idUrl(node('sample_plan_docx')))
     // A third Disk tab of the same origin listens on the engine channel and on the
@@ -189,7 +192,7 @@ test.describe('F5b exact-view engine', () => {
     const win = context.waitForEvent('page')
     await slideOver(page).getByRole('button', { name: 'Show exact view' }).click()
     await win
-    await expect(slideOver(page).getByText(/^Exact view, made on this device$/)).toBeVisible({ timeout: 120_000 })
+    await expect(slideOver(page).getByText(/^Exact view, made on this device$/)).toBeVisible({ timeout: CONVERT })
     await page.keyboard.press('Escape')
 
     const f = await scratch('e2e_ben', node('samples').id, 'f5b-rendition') // in a share, so Ana can open it
@@ -206,7 +209,7 @@ test.describe('F5b exact-view engine', () => {
       const { versions } = await api('e2e_owner').get(`/nodes/${n.id}/versions`)
       return versions[0].has_rendition
     }
-    await expect.poll(versionHas, { timeout: 120_000 }).toBe(true)
+    await expect.poll(versionHas, { timeout: CONVERT }).toBe(true)
 
     // The spy heard the engine's discovery traffic (so it was listening) and nothing with bytes.
     const heard = await spy.evaluate(() => window.__heard)
