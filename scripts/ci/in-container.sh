@@ -71,7 +71,7 @@ rerun() {
   case "$file$class" in
     *_spec.rb*) rspec_lane "${file#./}" -e "$name" ;;
     *.test.js*|*.test.jsx*|*.test.ts*|*.test.tsx*) vitest_lane "${file:-$class}" ;;
-    *.spec.js*) disk_lane "$(basename "${file:-$class}")" -g "$(printf '%s' "${name##* › }" | sed 's/[][\\.*+?(){}|^$]/\\&/g')" ;;
+    *.spec.js*) E2E_DISK_KEEP_BUILD=1 disk_lane "$(basename "${file:-$class}")" -g "$(printf '%s' "${name##* › }" | sed 's/[][\\.*+?(){}|^$]/\\&/g')" ;;
     tests.*|*tests/test_*.py*)
       local id=${file:-$(echo "${class%.*}" | tr . /).py}
       local last=${class##*.}; [[ $last =~ ^[A-Z] ]] && id+="::$last"

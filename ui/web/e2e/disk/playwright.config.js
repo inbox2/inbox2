@@ -9,6 +9,10 @@ import { API, BASE, ENGINE_PORT, FAKE, FAKE_PORT, HERE, RAILS, RAILS_PORT, SAMPL
  * engine host and fake providers on 4620-4623 and talks to nothing else. See README.md. */
 const engineDir = path.join(STATE, 'engine')
 const DIST = path.join(STATE, 'dist')
+// A rerun of one failed test (scripts/ci/in-container.sh) serves the bundle the full
+// lane built minutes before, from the same commit: on the nightly runner the build
+// was most of each rerun's start, and 17 reruns took over two hours (2026-12-13).
+const KEEP_BUILD = process.env.E2E_DISK_KEEP_BUILD ? `test -f ${DIST}/index.html || ` : ''
 const hasEngine = fs.existsSync(path.join(engineDir, 'manifest.json'))
 
 export default defineConfig({
@@ -60,7 +64,7 @@ export default defineConfig({
       // bearer in localStorage that the seeded sessions use; --mode alone does not). E2E_DISK_DEV=1 serves source instead.
       command: process.env.E2E_DISK_DEV
         ? `yarn dev --port ${WEB_PORT} --strictPort`
-        : `NODE_ENV=development npx vite build --mode development --outDir ${DIST} --emptyOutDir --logLevel warn && npx vite preview --mode development --outDir ${DIST} --port ${WEB_PORT} --strictPort`,
+        : `${KEEP_BUILD}NODE_ENV=development npx vite build --mode development --outDir ${DIST} --emptyOutDir --logLevel warn && npx vite preview --mode development --outDir ${DIST} --port ${WEB_PORT} --strictPort`,
       cwd: WEB,
       env: {
         INBOX2_API_ORIGIN: RAILS,
