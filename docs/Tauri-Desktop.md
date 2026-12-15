@@ -460,3 +460,7 @@ Attachments and WhatsApp media drag out of Inbox2 into Finder, Mail and other ap
 included); MX keeps no raw MIME, so `buildEml` writes headers + plain/HTML bodies and embeds each
 attachment (fetched, sealed ones decrypted) as a multipart/mixed part. Which path is decided by the
 thread's provider type, not the route's org.
+
+## Log file
+
+`tauri_plugin_log` writes the Rust log and the webview's `lib/log.js` lines to one file, rotated at 10 MB: `~/Library/Logs/com.inbox2.desktop/Inbox2.log` on macOS, the platform's log folder elsewhere (`app_log_dir`). Settings › About has **Show log file** (`reveal_log_file` in `commands.rs`), which selects the newest log in the file manager so a person can send it to support.

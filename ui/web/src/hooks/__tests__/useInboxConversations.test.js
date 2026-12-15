@@ -20,7 +20,10 @@ vi.mock('../useRefetchOnFocus', () => ({ default: () => {} }));
 
 const getConversations = vi.fn();
 vi.mock('../../lib/localFirstApi', () => ({
-  default: { getConversations: (...args) => getConversations(...args) },
+  default: {
+    getConversations: (...args) => getConversations(...args),
+    getConversation: async (_org, id) => ({ conversation: { id, messages: [] } }),
+  },
 }));
 
 const { default: useInboxConversations } = await import('../useInboxConversations');
@@ -173,5 +176,28 @@ describe('useInboxConversations MX paging', () => {
     await flush();
     expect(held.current.conversations).toHaveLength(4);
     expect(held.current.hasMoreConversations).toBe(false);
+  });
+
+  it('keeps a thread from a scrolled-in page selected (2026-12-15: it jumped to the newest)', async () => {
+    const { default: useNavigationStore } = await import('../../stores/navigationStore');
+    getConversations.mockResolvedValue({ ...page(0, PAGE_SIZE), meta: { total: 137 } });
+    const held = mount();
+    await flush();
+    getConversations.mockResolvedValue({ ...page(PAGE_SIZE, PAGE_SIZE), meta: { total: 137 } });
+    await act(async () => { await held.current.loadMoreConversations(); });
+    await flush();
+
+    // The click on a row of page 2: the list reloads its first page.
+    const navigateTo = vi.spyOn(useNavigationStore.getState(), 'navigateTo');
+    getConversations.mockResolvedValue({ ...page(0, PAGE_SIZE), meta: { total: 137 } });
+    held.rerender({ ...PROPS, selectedId: `c${PAGE_SIZE + 10}` });
+    await flush();
+    expect(navigateTo).not.toHaveBeenCalled();
+
+    // An id that is on no loaded page still gets the default.
+    held.rerender({ ...PROPS, selectedId: 'gone' });
+    await flush();
+    expect(navigateTo).toHaveBeenCalledWith({ conversationId: 'c0' }, expect.anything());
+    navigateTo.mockRestore();
   });
 });

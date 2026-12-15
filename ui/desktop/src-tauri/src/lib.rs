@@ -239,6 +239,7 @@ pub fn run() {
             alert_sound::play_alert_sound,
             commands::get_file_type_icon,
             commands::js_log,
+            commands::reveal_log_file,
             commands::quit_app,
             commands::convert_notification_to_panel,
             commands::popup_windows_supported,

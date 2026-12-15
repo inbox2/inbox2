@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import api from '../lib/localFirstApi';
 import { isTauri } from '../lib/tauri';
 import syncManager from '../lib/sync-manager';
+import log from '../lib/log';
 import { loadAndEnrichExternalDetail } from '../lib/conversationDetail.js';
 import { CONVERSATION_PATCHED } from '../lib/triage';
 
@@ -26,6 +27,11 @@ export default function useSelectedConversationDetail({
     if (!selectedId) { setSelectedConv(null); return; }
     if (!meta) { setSelectedConv(null); return; }
 
+    // The pane must never show the thread of the row selected before: while this
+    // one loads, and when its load fails, it shows none (2026-12-14: a click on one
+    // domain's result kept another domain's thread on screen).
+    setSelectedConv(prev => (prev && (prev.id === selectedId || prev.key === selectedId) ? prev : null));
+
     let cancelled = false;
     if (meta.providerType !== 'inbox2') {
       if (!isTauri()) return;
@@ -41,7 +47,7 @@ export default function useSelectedConversationDetail({
       // is a dom_ id there); accountKey elsewhere (search rows key by org).
       api.getConversation(meta.orgKey || meta.accountKey, selectedId)
         .then(data => { if (!cancelled) setSelectedConv(data.conversation); })
-        .catch(() => {});
+        .catch((e) => log.warn(logTag, `Thread ${selectedId} did not load: ${e?.message || e}`));
     }
     return () => { cancelled = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run when the selection OR its resolved row changes

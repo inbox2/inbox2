@@ -124,6 +124,23 @@ pub fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+/// Show the app's log file in the file manager, so a person can send it to support.
+#[tauri::command]
+pub fn reveal_log_file(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    use tauri_plugin_opener::OpenerExt;
+    let dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+    // The current file is the newest one; rotated files sit next to it.
+    let newest = std::fs::read_dir(&dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|x| x == "log"))
+        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
+        .map(|e| e.path())
+        .unwrap_or(dir);
+    app.opener().reveal_item_in_dir(newest).map_err(|e| e.to_string())
+}
+
 /// Log a message from the JS webview to the Rust log.
 #[tauri::command]
 pub async fn js_log(level: String, message: String) {

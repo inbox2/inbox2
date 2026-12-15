@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Button from '../../components/Button/Button';
 import Icon from '../../components/Icon';
+import { invoke } from '@tauri-apps/api/core';
 import log from '../../lib/log';
 import { checkForUpdates } from '../../lib/updater';
 import useUpdateStore from '../../stores/updateStore';
@@ -15,6 +16,7 @@ export default function AboutSettings() {
   // idle | checking | up-to-date | error — the check flow only; the install
   // flow's state comes from the store.
   const [status, setStatus] = useState('idle');
+  const [logFailed, setLogFailed] = useState(false);
   const [checkError, setCheckError] = useState('');
   const { update, busy, progress, deferred, error: installError, found, install } = useUpdateStore();
   const progressRef = useRef(null);
@@ -109,6 +111,13 @@ export default function AboutSettings() {
           </div>
         )}
 
+        {logFailed && (
+          <div className={styles.banner} data-kind="error">
+            <Icon name="exclamationmark.triangle.fill" size={14} />
+            <span>The log file did not open.</span>
+          </div>
+        )}
+
         <div className={styles.actions}>
           {update ? (
             <Button onClick={install} disabled={busy || deferred}>
@@ -119,6 +128,10 @@ export default function AboutSettings() {
               {status === 'checking' ? 'Checking…' : 'Check for updates'}
             </Button>
           )}
+          {/* Support asks for this file; it opens selected in the file manager. */}
+          <Button variant="secondary" onClick={() => { setLogFailed(false); invoke('reveal_log_file').catch(e => { log.error('about', `log file: ${e}`); setLogFailed(true); }); }}>
+            Show log file
+          </Button>
         </div>
       </div>
     </>

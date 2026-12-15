@@ -445,6 +445,11 @@ export default function useInboxConversations({
   // load resolves — a refetch of the SAME query must keep the depth instead.
   useEffect(() => { orgPageRef.current = 1; }, [orgChannel, orgListParams]);
 
+  // The rows on screen, for the load below: a thread from a scrolled-in page is
+  // a valid selection even though it is not in the first page that load fetches.
+  const loadedRef = useRef(conversations);
+  useEffect(() => { loadedRef.current = conversations; }, [conversations]);
+
   useEffect(() => {
     if (activeAccountKey || !orgId) return;
     let cancelled = false;
@@ -475,7 +480,12 @@ export default function useInboxConversations({
         // stale id carried over from another channel/folder), restore this
         // channel's last-selected conversation if it's present, else the first.
         const userDeselectedHere = !selectedId && channelAlreadyLoaded;
-        if (autoSelect && !userDeselectedHere && data.conversations.length > 0 && (!selectedId || !data.conversations.some(c => c.id === selectedId))) {
+        // A row from a deeper page is on screen and valid: this load fetched page 1
+        // only, and judging by that alone sent every click below the first 50 rows
+        // (scrolled to, or found with the list filter) to the newest thread.
+        const inList = (id) => data.conversations.some(c => c.id === id)
+          || (channelAlreadyLoaded && orgPageRef.current > 1 && loadedRef.current.some(c => c.id === id));
+        if (autoSelect && !userDeselectedHere && data.conversations.length > 0 && (!selectedId || !inList(selectedId))) {
           const remembered = channelSelections[orgChannel];
           const target = remembered && data.conversations.some(c => c.id === remembered)
             ? remembered : data.conversations[0].id;

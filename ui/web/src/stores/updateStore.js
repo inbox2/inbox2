@@ -32,7 +32,11 @@ const useUpdateStore = create((set, get) => ({
       set({ busy: false, deferred: true });
     } catch (err) {
       log.error('updater', 'install failed', err);
-      set({ busy: false, progress: null, error: String(err?.message || err) });
+      // "Read-only file system (os error 30)": the app runs from its disk image or from
+      // the place macOS starts a downloaded app that was never moved, and cannot replace
+      // itself there. Shown after "Update failed: ", so it says what to do.
+      const cause = String(err?.message || err);
+      set({ busy: false, progress: null, error: /read-only file system|os error 30/i.test(cause) ? 'move Inbox2 to the Applications folder, then retry.' : cause });
     }
   },
 }));
