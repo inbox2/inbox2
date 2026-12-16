@@ -43,7 +43,7 @@ services() {
 in_container() {
   docker run --rm --network host --shm-size 2g \
     -v "$ROOT:/src" -w /src \
-    -e CI_UID="$(id -u)" \
+    -e CI_UID="$(id -u)" -e PROBE_RUNS -e PROBE_BUDGET -e PROBE_MODES -e PROBE_ARGS \
     ruby:3.4.10-bookworm bash scripts/ci/in-container.sh "$@"
 }
 
@@ -51,6 +51,9 @@ services
 if [ "${1:-}" = rerun ]; then
   shift
   in_container rerun "$@"
+elif [ "${1:-}" = probe ]; then
+  # The exact-view engine alone (engine-probe.mjs). PROBE_* variables pass through.
+  in_container probe
 else
   rm -f reports/junit/*.xml
   in_container all
