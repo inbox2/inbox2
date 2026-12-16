@@ -86,8 +86,6 @@ setup
 status=0
 if [ "$1" = rerun ]; then
   shift; rerun "$@"; status=$?
-elif [ "$1" = probe ]; then
-  node $ROOT/scripts/ci/engine-probe.mjs; status=$?
 else
   for lane in rspec_lane vitest_lane pytest_lane disk_lane; do
     echo "==> $lane"

@@ -79,20 +79,20 @@ export function engineSupport(env) {
 export const needsStorageWarning = (estimate, need) =>
   !!estimate?.quota && estimate.quota - (estimate.usage || 0) < need * 2
 
-/**
- * One job at a time, in order. add(fn) returns a promise for fn's result and a
- * cancel() that drops the job if it has not started (a running one is
- * stopped by its own signal).
- */
 // soffice.js starts 4 engine threads ahead of use. On a slow CPU LibreOffice asks for
 // a fifth while its main thread is blocked; a thread made then never starts and the
-// conversion hangs with idle CPUs (the nightly runner, 2026-12-16, shown with
-// scripts/ci/engine-probe.mjs: 6 of 6 stalled with 4 threads, none with 16).
+// conversion hangs with idle CPUs (the nightly runner, 2026-12-16: 6 of 6
+// conversions stalled with 4 threads, none with 16).
 // ponytail: a text patch on the package's loader; a package update that renames the
 // variable makes this a no-op, and converter.js warns then.
 export const ENGINE_THREADS = 16
 export const withThreadPool = (sofficeJs) => sofficeJs.replace('var pthreadPoolSize=4', `var pthreadPoolSize=${ENGINE_THREADS}`)
 
+/**
+ * One job at a time, in order. add(fn) returns a promise for fn's result and a
+ * cancel() that drops the job if it has not started (a running one is
+ * stopped by its own signal).
+ */
 export class SerialQueue {
   constructor() {
     this.jobs = []
