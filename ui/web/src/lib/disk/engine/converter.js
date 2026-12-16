@@ -3,7 +3,7 @@
 // One conversion at a time; the worker and its memory are released after a
 // few idle minutes or on cancel.
 import { engineFiles } from './install'
-import { SerialQueue } from './logic'
+import { SerialQueue, withThreadPool } from './logic'
 
 const IDLE_MS = 3 * 60_000
 const FILES = {
@@ -26,7 +26,13 @@ async function load() {
   const paths = {}
   for (const [opt, name] of Object.entries(FILES)) {
     const type = name.endsWith('.js') ? 'text/javascript' : name.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream'
-    const url = URL.createObjectURL(new Blob([blobs[name]], { type }))
+    let part = blobs[name]
+    if (opt === 'sofficeJs') {
+      const text = await part.text()
+      part = withThreadPool(text)
+      if (part === text) console.warn('[DiskEngine] soffice.js has no thread pool size to raise; conversions can hang on a slow CPU')
+    }
+    const url = URL.createObjectURL(new Blob([part], { type }))
     urls.push(url)
     paths[opt] = url
   }

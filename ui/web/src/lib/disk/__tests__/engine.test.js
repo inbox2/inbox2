@@ -1,7 +1,8 @@
+import fs from 'node:fs'
 import { describe, it, expect, vi } from 'vitest'
 import {
   missingParts, cachedBytes, downloadBytes, installedBytes, staleEngineCaches, otherAccountCaches,
-  lruEvict, engineSupport, needsStorageWarning, SerialQueue, partKey, fileKey, cacheNameFor,
+  lruEvict, engineSupport, needsStorageWarning, SerialQueue, withThreadPool, ENGINE_THREADS, partKey, fileKey, cacheNameFor,
 } from '../engine/logic'
 
 const manifest = {
@@ -64,6 +65,15 @@ describe('when to offer', () => {
     expect(needsStorageWarning({ quota: 1000, usage: 900 }, 100)).toBe(true)
     expect(needsStorageWarning({ quota: 10_000, usage: 0 }, 100)).toBe(false)
     expect(needsStorageWarning(null, 100)).toBe(false)
+  })
+})
+
+describe('engine thread pool', () => {
+  it('raises the pool in the real soffice.js, and leaves other text alone', () => {
+    const real = fs.readFileSync(new URL('../../../../node_modules/@matbee/libreoffice-converter/wasm/soffice.js', import.meta.url), 'utf8')
+    expect(withThreadPool(real)).toContain(`var pthreadPoolSize=${ENGINE_THREADS}`)
+    expect(withThreadPool(real)).not.toContain('var pthreadPoolSize=4')
+    expect(withThreadPool('nothing here')).toBe('nothing here')
   })
 })
 
