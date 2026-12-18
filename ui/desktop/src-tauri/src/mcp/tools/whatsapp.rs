@@ -5,7 +5,9 @@
 use serde_json::{json, Value};
 
 use crate::mcp::protocol::ToolResult;
-use crate::whatsapp::{wa_chats, wa_messages, wa_search};
+use super::attachments::{content_block, MAX_BYTES};
+use crate::sync::interactive::AttachmentRef;
+use crate::whatsapp::{media_file_path, wa_chats, wa_messages, wa_search};
 
 /// Unix ms as local RFC 3339, so "tomorrow at three" in a chat reads against the right day.
 fn local(ms: i64) -> Option<String> {
@@ -55,10 +57,60 @@ pub(super) fn exec_messages(params: &Value) -> ToolResult {
             "has_earlier": page.has_earlier,
             "messages": page.messages.iter().map(|m| json!({
                 "id": m.id, "at": local(m.at), "from_me": m.from_me, "sender": m.sender, "text": m.text,
+                // False: the file was never downloaded on this Mac, so whatsapp_media has nothing to return.
+                "attachment_downloaded": m.media.as_ref().map(|a| a.path.is_some()),
                 "attachment": m.media.as_ref().and_then(|a| a.name.clone().or(a.title.clone())),
             })).collect::<Vec<_>>(),
         })),
         Err(e) => ToolResult::error(e),
+    }
+}
+
+/// The file of one message: a picture as an image, a voice note or document as a
+/// file. The app reads it, under the access the person gave Inbox2 for WhatsApp.
+pub(super) fn exec_media(params: &Value) -> ToolResult {
+    let (Some(chat_id), Some(id)) = (params["chat_id"].as_i64(), params["message_id"].as_i64()) else {
+        return ToolResult::error("chat_id and message_id are required".into());
+    };
+    // Same rule as whatsapp_messages: only a chat the list shows is readable.
+    match tauri::async_runtime::block_on(wa_chats()) {
+        Ok(chats) if chats.iter().any(|c| c.id == chat_id) => {}
+        Ok(_) => return ToolResult::error("No such chat".into()),
+        Err(e) => return ToolResult::error(e),
+    }
+    let page = match tauri::async_runtime::block_on(wa_messages(chat_id, None, Some(id), Some(10))) {
+        Ok(page) => page,
+        Err(e) => return ToolResult::error(e),
+    };
+    let Some(media) = page.messages.into_iter().find(|m| m.id == id).and_then(|m| m.media) else {
+        return ToolResult::error("That message has no attachment".into());
+    };
+    let Some(rel) = media.path else {
+        return ToolResult::error("The file is not on this Mac. Open the message in WhatsApp to download it.".into());
+    };
+    let file = match media_file_path(&rel) {
+        Ok(f) => f,
+        Err(e) => return ToolResult::error(e),
+    };
+    let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+    if size > MAX_BYTES {
+        return ToolResult::error(format!("The file is {size} bytes; whatsapp_media returns files up to {MAX_BYTES} bytes"));
+    }
+    let data = match std::fs::read(&file) {
+        Ok(d) => d,
+        Err(e) => return ToolResult::error(e.to_string()),
+    };
+    let stored = rel.rsplit('/').next().unwrap_or("file").to_string();
+    let meta = AttachmentRef {
+        attachment_id: id.to_string(),
+        filename: media.name.unwrap_or(stored),
+        mime_type: "application/octet-stream".into(), // content_block reads the kind from the name
+        size,
+    };
+    let info = json!({ "filename": meta.filename, "size": size });
+    ToolResult {
+        content: vec![json!({ "type": "text", "text": info.to_string() }), content_block(&format!("whatsapp-{chat_id}"), &meta, data)],
+        is_error: None,
     }
 }
 

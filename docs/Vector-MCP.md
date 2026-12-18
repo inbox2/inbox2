@@ -304,6 +304,7 @@ POST /mcp  tools/call({ name: "archive", arguments: {…} })
 | `whatsapp_chats` | `query?` (part of a name), `limit?` | WhatsApp chats on this Mac (`whatsapp::wa_chats`, the query the WhatsApp tab runs; docs/Local-WhatsApp.md): `chat_id`, name, unread, last text, local time. macOS only; an error when WhatsApp Desktop's database is not readable |
 | `whatsapp_messages` | `chat_id` (req), `limit?`, `before?` (message id) | A chat's newest messages, oldest first, times local; `has_earlier` + `before` page backwards |
 | `whatsapp_search` | `query` (req), `limit?` | Message text across all chats, every word must appear (the tab's LIKE scan) |
+| `whatsapp_media` | `chat_id` (req), `message_id` (req) | The file of one message, up to 10 MB, shaped as `get_attachment` returns one: a picture as an `image` block, a voice note, video or document as an embedded resource. The app reads the file under the access the person gave Inbox2, so an agent whose own shell macOS blocks still gets it. An error when WhatsApp has not downloaded the file on this Mac (`attachment_downloaded` is false in `whatsapp_messages`) |
 
 Search, read and the `inbox2://` conversation/message resources go through the `agent_conversations`/`agent_messages` views, so they cover inbox2-hosted mail and never sealed mail. `search_messages` also matches attachment filenames.
 

@@ -363,5 +363,17 @@ pub fn tool_definitions() -> Vec<ToolDefinition> {
                 "required": ["query"]
             }),
         },
+        ToolDefinition {
+            name: "whatsapp_media".into(),
+            description: "The file of one WhatsApp message: a picture, voice note, video or document, up to 10 MB. Use the ids from whatsapp_messages. A file WhatsApp has not downloaded on this Mac gives an error.".into(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "chat_id": { "type": "integer" },
+                    "message_id": { "type": "integer", "description": "The message's id from whatsapp_messages or whatsapp_search" }
+                },
+                "required": ["chat_id", "message_id"]
+            }),
+        },
     ]
 }

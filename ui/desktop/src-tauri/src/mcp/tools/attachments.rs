@@ -16,7 +16,7 @@ use crate::sync::interactive::AttachmentRef;
 /// Largest file returned inline. Base64 in a JSON-RPC body grows it by a third,
 /// and most MCP hosts cap a tool result well below that.
 // ponytail: hard cap, not chunked reads. Add a byte-range param if agents need bigger files.
-const MAX_BYTES: u64 = 10 * 1024 * 1024;
+pub(super) const MAX_BYTES: u64 = 10 * 1024 * 1024;
 
 enum Source {
     /// inbox2-hosted: the payload's `attachments` array.
@@ -205,6 +205,11 @@ fn effective_mime(meta: &AttachmentRef) -> String {
         "csv" => "text/csv",
         "eml" => "message/rfc822",
         "ics" => "text/calendar",
+        "webp" => "image/webp",
+        "opus" | "ogg" => "audio/ogg",
+        "m4a" => "audio/mp4",
+        "mp3" => "audio/mpeg",
+        "mp4" => "video/mp4",
         "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         _ => "application/octet-stream",
@@ -214,7 +219,7 @@ fn effective_mime(meta: &AttachmentRef) -> String {
 
 /// Images as `image` blocks (models can look at them), text as text, anything
 /// else (PDF, Office, zip) as a base64 embedded resource.
-fn content_block(message_key: &str, meta: &AttachmentRef, data: Vec<u8>) -> Value {
+pub(super) fn content_block(message_key: &str, meta: &AttachmentRef, data: Vec<u8>) -> Value {
     let mime = effective_mime(meta);
     let b64 = || base64::engine::general_purpose::STANDARD.encode(&data);
     if matches!(mime.as_str(), "image/png" | "image/jpeg" | "image/gif" | "image/webp") {

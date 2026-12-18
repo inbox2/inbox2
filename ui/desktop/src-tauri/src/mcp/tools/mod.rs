@@ -38,7 +38,7 @@ pub fn tool_permission(name: &str) -> PermissionLevel {
         "search_messages" | "search_similar" | "read_message" | "read_conversation"
         | "list_conversations" | "list_accounts" | "list_folders" | "get_calendar_events"
         | "get_contact_context" | "list_attachments" | "get_attachment" | "whatsapp_chats"
-        | "whatsapp_messages" | "whatsapp_search" => PermissionLevel::Read,
+        | "whatsapp_messages" | "whatsapp_search" | "whatsapp_media" => PermissionLevel::Read,
 
         // Write
         "mark_read" | "mark_unread" | "archive" | "set_priority" | "compose_draft" | "add_tag"
@@ -102,6 +102,7 @@ pub fn execute_tool(
         "whatsapp_chats" => whatsapp::exec_chats(params),
         "whatsapp_messages" => whatsapp::exec_messages(params),
         "whatsapp_search" => whatsapp::exec_search(params),
+        "whatsapp_media" => whatsapp::exec_media(params),
         _ => ToolResult::error(format!("Unknown tool '{name}'")),
     }
 }
