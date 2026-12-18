@@ -77,6 +77,10 @@ struct MessageView: View {
     @State private var composeDraft: ComposeDraft?
     /// True while a Forward's attachments are downloading before the sheet opens.
     @State private var preparingForward = false
+    // Unsubscribe: the sender's page when the person has to finish there, and
+    // the one-line result otherwise.
+    @StateObject private var unsubscribeFlow = UnsubscribeFlow()
+    @Environment(\.openURL) private var openURL
     @State private var dwellTask: Task<Void, Never>?
     @State private var didMarkRead = false
     // Domain (inbox2 team pool) collaboration UI lives in `DomainCollabSection`.
@@ -140,7 +144,7 @@ struct MessageView: View {
                 .onChange(of: anchorTick) { anchor(proxy) }
             }
         }
-        .background(p.bgBase.ignoresSafeArea())
+        .background(p.ground.ignoresSafeArea())
         .navigationTitle(convo.subject)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -163,6 +167,7 @@ struct MessageView: View {
         .overlay(alignment: .top) {
             if summariesProcessing || reprocessing { ProcessingHairline() }
         }
+        .unsubscribeFlow(unsubscribeFlow) { _ in act(.trash) }
         .alert("Processing failed", isPresented: .init(
             get: { reprocessError != nil },
             set: { if !$0 { reprocessError = nil } }
@@ -185,7 +190,7 @@ struct MessageView: View {
             // "When I leave it" marks read on the way out.
             if markRead.mode == .selectionChange { markReadNow() }
         }
-        .sheet(item: $composeDraft) { draft in ComposeView(draft: draft) }
+        .composer(item: $composeDraft)
         .sheet(isPresented: $showUnlock, onDismiss: { load() }) {
             SealedUnlockSheet { await cloud.thread(conversationId: convo.id, orgId: convo.mxOrgId).stillLocked }
         }
@@ -202,25 +207,7 @@ struct MessageView: View {
     }
 
     private func replyDraft(all: Bool) -> ComposeDraft {
-        let latest = messages.last
-        let selfEmail = domainFromEmail ?? engine.accounts.first { $0.id == convo.accountKey }?.email
-        var to = ReplyComposer.replyTo(latest, from: selfEmail, fallback: convo.email)
-        var cc = ""
-        if all {
-            let merged = ReplyComposer.replyAllRecipients(latest, selfEmail: selfEmail)
-            if !merged.to.isEmpty { to = merged.to }
-            cc = merged.cc
-        }
-        return ComposeDraft(
-            fromAccountKey: convo.accountKey,
-            conversationId: convo.id,
-            fromEmailOverride: domainFromEmail,
-            to: to,
-            cc: cc,
-            subject: ReplyComposer.subjectPrefixed("Re:", convo.subject),
-            body: "\n\n\(ReplyComposer.attributedQuote(latest, fallbackSnippet: convo.snippet))",
-            replyToMessageKey: latest?.id
-        )
+        ReplyComposer.replyDraft(for: convo, latest: messages.last, all: all, engine: engine, cloud: cloud)
     }
 
     /// Forward the last message, carrying its attachments as *pending* placeholders
@@ -382,7 +369,7 @@ struct MessageView: View {
         adjustBadge(action)
         // The thread is leaving the inbox — suppress the dwell / mark-on-leave so it
         // can't double-decrement the badge or fire a redundant mark-read write-back.
-        if action.removesRow { dwellTask?.cancel(); didMarkRead = true }
+        if action.removesRow || action == .markUnread { dwellTask?.cancel(); didMarkRead = true }
         // Leave the reader immediately and run the durable write-back in the
         // background — don't make the UI sit on the thread for ~1s while the FFI
         // queues the action. The list drops the row optimistically and the store
@@ -519,6 +506,11 @@ struct MessageView: View {
                              speaker: speaker, presence: presence)
     }
 
+    /// The newsletter in this thread, in a connected mailbox.
+    private var newsletterMessage: Message? {
+        convo.isDomain ? nil : UnsubscribeFlow.newsletter(in: messages)
+    }
+
     private var moreMenu: some View {
         Menu {
             moreMenuItems
@@ -543,7 +535,19 @@ struct MessageView: View {
             }
             .disabled(preparingForward)
             speakWithMenu
+            if let newsletter = newsletterMessage {
+                Button { unsubscribeFlow.start(convo, message: newsletter, engine: engine, openURL: openURL) } label: {
+                    Label(unsubscribeFlow.running ? "Unsubscribing…" : "Unsubscribe", systemImage: "nosign")
+                }
+                .disabled(unsubscribeFlow.running)
+            }
             Divider()
+            // Same toggle as the inbox row menu. Marking unread leaves the reader.
+            if current.unread && !didMarkRead {
+                Button { markReadNow() } label: { Label("Mark as read", systemImage: "envelope.open") }
+            } else {
+                Button { act(.markUnread) } label: { Label("Mark as unread", systemImage: "envelope.badge") }
+            }
             // Destination submenus sit in their own group, above the
             // archive/trash block (mirrors the inbox row menu).
             // Triage quadrants are engine-only (domain uses tags/assignment). inbox2

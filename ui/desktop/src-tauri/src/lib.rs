@@ -12,7 +12,9 @@ mod disk_finder;
 mod setup;
 mod shutdown;
 mod tray;
+mod unsubscribe;
 mod updater;
+mod discord;
 mod whatsapp;
 mod whatsapp_actions;
 #[cfg(target_os = "macos")]
@@ -97,7 +99,7 @@ pub fn run() {
                     tauri_plugin_window_state::StateFlags::all()
                         & !tauri_plugin_window_state::StateFlags::MAXIMIZED,
                 )
-                .with_denylist(&["notification", tray::WINDOW])
+                .with_denylist(&["notification", tray::WINDOW, unsubscribe::WINDOW])
                 .build(),
         )
         // Must come before the sql plugin: see quit_guard.
@@ -156,6 +158,10 @@ pub fn run() {
                 })
                 .build(),
         )
+        // Pictures stored from Discord (discord.rs), confined to their folder.
+        .register_asynchronous_uri_scheme_protocol("discordmedia", |_ctx, request, responder| {
+            tauri::async_runtime::spawn_blocking(move || responder.respond(discord::serve_media(&request)));
+        })
         // Local WhatsApp media + avatars, confined to WhatsApp's container (whatsapp.rs).
         .register_asynchronous_uri_scheme_protocol("wamedia", |_ctx, request, responder| {
             tauri::async_runtime::spawn_blocking(move || responder.respond(whatsapp::serve_media(&request)));
@@ -183,6 +189,7 @@ pub fn run() {
             // AI/vector subsystems can still access the store's DB connection.
             let engine_for_vector = engine.clone();
 
+            app.manage(unsubscribe::UnsubscribeState::default());
             app.manage(SyncState {
                 engine,
                 bus: bus_client,
@@ -213,6 +220,13 @@ pub fn run() {
             disk_finder::disk_finder_open,
             disk_finder::disk_finder_open_system_settings,
             app_icon::set_app_icon,
+            discord::discord_connect,
+            discord::discord_disconnect,
+            discord::discord_status,
+            discord::discord_channels,
+            discord::discord_messages,
+            discord::discord_open,
+            discord::discord_search,
             whatsapp::wa_status,
             whatsapp::wa_chats,
             whatsapp::wa_messages,
@@ -391,6 +405,11 @@ pub fn run() {
             mcp_client::mcp_remove_connection,
             mcp_client::mcp_list_tools,
             mcp_client::mcp_call_tool,
+            unsubscribe::unsubscribe_scan,
+            unsubscribe::unsubscribe_in_thread,
+            unsubscribe::unsubscribe_start,
+            unsubscribe::unsubscribe_stop,
+            unsubscribe::unsubscribe_open,
             local_agents::commands::detect_local_agents,
             local_agents::commands::set_local_agent_enabled,
             local_agents::commands::list_local_rules,

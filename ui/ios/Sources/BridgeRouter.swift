@@ -22,7 +22,8 @@ final class BridgeRouter: ObservableObject {
                 fromAccountKey: p["accountKey"] as? String,
                 to: p["to"] as? String ?? "",
                 subject: p["subject"] as? String ?? "",
-                body: p["body"] as? String ?? "")
+                body: p["body"] as? String ?? "",
+                unsaved: true)
         case "draft_event":
             let start = Self.isoDate(p["startISO"] as? String) ?? Date().addingTimeInterval(3600)
             pendingEvent = EventDraftSeed(

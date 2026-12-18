@@ -16,6 +16,8 @@ export const PROVIDER = {
   INSTAGRAM: 'instagram',
   MESSENGER: 'messenger',
   WHATSAPP: 'whatsapp',
+  // Discord on this computer (lib/localDiscord.js): a tab per server, not a sync account.
+  DISCORD: 'discord',
   // Not yet a live sync channel — reserved so brand theming / icons resolve the
   // moment a `threads` provider/channel lands (see "Threads future channel").
   THREADS: 'threads',
@@ -59,6 +61,7 @@ export const PROVIDER_ICON = {
   [PROVIDER.INSTAGRAM]: '/channels/instagram.svg',
   [PROVIDER.MESSENGER]: '/channels/messenger.svg',
   [PROVIDER.WHATSAPP]: '/channels/whatsapp.svg',
+  [PROVIDER.DISCORD]: '/channels/discord.svg',
   [PROVIDER.THREADS]: '/channels/threads.svg',
   // The `facebook` *channel* (Page comments) rides the messenger provider but
   // gets its own brand glyph for the comment surface.
@@ -144,6 +147,10 @@ export const CHANNEL_BRAND = {
   [META_CHANNEL.WHATSAPP]: {
     accent: '#25D366', tint: 'rgba(37, 211, 102, 0.10)', radius: '8px',
     logo: '/channels/whatsapp.svg', label: 'WhatsApp', wallpaper: '/channels/whatsapp-bg.svg',
+  },
+  [PROVIDER.DISCORD]: {
+    accent: '#5865F2', tint: 'rgba(88, 101, 242, 0.10)', radius: '8px',
+    logo: '/channels/discord.svg', label: 'Discord', wallpaper: null,
   },
   [META_CHANNEL.THREADS]: {
     accent: '#8A2BE2', tint: 'rgba(138, 43, 226, 0.10)', radius: '18px',

@@ -74,7 +74,7 @@ src/
     ├── protocol.rs      # JSON-RPC 2.0 types, MCP tool/resource definitions
     ├── server.rs        # Transport-agnostic JSON-RPC dispatch, agent sessions
     ├── http.rs          # Loopback HTTP transport (tiny_http), bearer-token auth
-    ├── tools/           # 27 tool definitions + execution; writes → engine (write-back queue / outbox / MX action queue); attachments.rs
+    ├── tools/           # 30 tool definitions + execution; writes → engine (write-back queue / outbox / MX action queue); attachments.rs
     ├── resources.rs     # 4 resource URIs (accounts, stats, conversations, messages)
     └── permissions.rs   # 3-tier permission model, agent registry, audit logging
 ```
@@ -305,6 +305,9 @@ POST /mcp  tools/call({ name: "archive", arguments: {…} })
 | `whatsapp_messages` | `chat_id` (req), `limit?`, `before?` (message id) | A chat's newest messages, oldest first, times local; `has_earlier` + `before` page backwards |
 | `whatsapp_search` | `query` (req), `limit?` | Message text across all chats, every word must appear (the tab's LIKE scan) |
 | `whatsapp_media` | `chat_id` (req), `message_id` (req) | The file of one message, up to 10 MB, shaped as `get_attachment` returns one: a picture as an `image` block, a voice note, video or document as an embedded resource. The app reads the file under the access the person gave Inbox2, so an agent whose own shell macOS blocks still gets it. An error when WhatsApp has not downloaded the file on this Mac (`attachment_downloaded` is false in `whatsapp_messages`) |
+| `discord_channels` | `query?` (part of a server or channel name) | Discord text channels by server (docs/Discord.md), with the stored message count and the newest time. An error until Discord is connected on this computer |
+| `discord_messages` | `channel_id` (req), `limit?`, `before?` (message id) | A channel's newest stored messages, oldest first; attachments as links |
+| `discord_search` | `query` (req), `limit?` | Stored messages where every word appears in author, text or embeds |
 
 Search, read and the `inbox2://` conversation/message resources go through the `agent_conversations`/`agent_messages` views, so they cover inbox2-hosted mail and never sealed mail. `search_messages` also matches attachment filenames.
 

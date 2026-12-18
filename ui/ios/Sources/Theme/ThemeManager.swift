@@ -94,6 +94,11 @@ final class ThemeManager: ObservableObject {
 
     /// Resolve the token set, falling back to the system scheme when `.system`.
     func theme(systemScheme: ColorScheme) -> Theme {
+        let theme = chosen(systemScheme)
+        return theme.palette.onGlass ? Theme(palette: theme.palette.glass) : theme
+    }
+
+    private func chosen(_ systemScheme: ColorScheme) -> Theme {
         switch appearance {
         case .dark: return .dark
         case .light: return .light

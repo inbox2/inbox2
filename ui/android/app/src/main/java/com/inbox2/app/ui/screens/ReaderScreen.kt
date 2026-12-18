@@ -67,6 +67,14 @@ fun ReaderScreen(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var messages by remember { mutableStateOf<List<Message>>(emptyList()) }
+    // The newest mail from someone else with an unsubscribe footer, in a connected
+    // mailbox: the engine reads the sender's unsubscribe route from it.
+    val newsletter = remember(messages) {
+        if (convo.isDomain) null else com.inbox2.app.ui.components.newsletterIn(messages)
+    }
+    // How an unsubscribe ended, with the steps taken, until the person closes it.
+    var unsubscribed by remember { mutableStateOf<EngineModel.Unsubscribed?>(null) }
+    var unsubscribing by remember { mutableStateOf(false) }
     var summaryOpen by remember { mutableStateOf(false) }   // collapsed by default (iOS)
     var domain by remember { mutableStateOf<com.inbox2.app.cloud.DomainThread?>(null) }
     val cloudRevision by cloud.revision.collectAsState()
@@ -209,6 +217,15 @@ fun ReaderScreen(
                             scope.launch { cloud.snooze(convo.accountKey, convo.id, java.time.Instant.ofEpochMilli(w.date().time).toString()) }
                             onSnoozed(convo)
                         } } else null,
+                        // Off the menu while one runs: a second tap would send the request twice.
+                        onUnsubscribe = newsletter?.takeIf { !unsubscribing }?.let { m -> {
+                            unsubscribing = true
+                            scope.launch {
+                                val out = engine.unsubscribe(convo.accountKey, m.id)
+                                unsubscribing = false
+                                if (!com.inbox2.app.ui.components.openUnsubscribeLink(out, ctx, onOpenUrl)) unsubscribed = out
+                            }
+                        } },
                         speak = speakWith,
                         onAction = { action ->
                             scope.launch { act(action.verb) }
@@ -227,6 +244,16 @@ fun ReaderScreen(
                 )
             }
 
+            unsubscribed?.let { out ->
+                com.inbox2.app.ui.components.UnsubscribedDialog(
+                    out,
+                    onDelete = {
+                        scope.launch { act(ConversationAction.Trash.verb) }
+                        onAdvance(convo, ConversationAction.Trash)
+                    },
+                    onDismiss = { unsubscribed = null },
+                )
+            }
             // Pinned above the list: the reader scrolls to the last message.
             if (sealedLocked) SealedBanner(cloud, convo.accountKey, convo.id)
             LazyColumn(

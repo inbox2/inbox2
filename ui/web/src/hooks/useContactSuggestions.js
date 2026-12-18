@@ -54,6 +54,9 @@ export default function useContactSuggestions(orgSlug) {
           const db = await getDb();
           const rows = await db.select(
             `SELECT from_address, to_address FROM conversations
+             WHERE ${statusNotIn(DISCARDED_STATUSES)}
+             UNION ALL
+             SELECT from_address, to_address FROM mx_conversations
              WHERE ${statusNotIn(DISCARDED_STATUSES)}`
           );
           for (const row of rows) {

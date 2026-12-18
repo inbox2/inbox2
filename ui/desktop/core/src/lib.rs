@@ -20,6 +20,7 @@ pub mod sync;
 pub mod triage;
 pub mod triage_eval;
 pub mod typesafe;
+pub mod unsubscribe;
 
 // Cross-language parity tests against fixtures/parity/fixtures.json (Ruby half in
 // api/spec/services/cross_language_parity_spec.rb). See fixtures/parity/README.md.

@@ -33,6 +33,9 @@ import BackgroundTasks
     /// (VisionShellOrnaments); a tap comes back through `pendingChannel`.
     @Published var visionChannels: [Channel] = []
     @Published var visionChannel = "unified"
+    /// The folder panel is open at the list's left, where the Incoming window stands.
+    /// An ornament cannot go in front of another window, so Incoming fades meanwhile.
+    @Published var visionFoldersOpen = false
     #endif
     /// Arrived in a channel from a folder in the unified Inbox: its chip spins the
     /// brand ring, the others dim, and a back button returns to Unified.
@@ -139,6 +142,7 @@ struct Inbox2App: App {
                 }
                 return WindowPlacement()
             }
+            .defaultSize(width: 600, height: 860)
             .backgroundTask(.appRefresh(Self.refreshTaskId)) { await appRefresh() }
         #else
         WindowGroup(id: "main") { mainRoot }
@@ -164,11 +168,38 @@ struct Inbox2App: App {
             return WindowPlacement(.utilityPanel)
         }
 
+        // The thread selected in the list, at the list's right. Never there at launch:
+        // it opens on a tap and closes with the selection.
+        Window("Preview", id: "preview") {
+            visionWindow(PreviewWindow())
+        }
+        .defaultSize(width: 800, height: 860)
+        .defaultWindowPlacement { _, context in Self.rightOf(["main"], context) }
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
+
         // One window per thread; opening a thread again brings its window forward.
         WindowGroup(id: "thread", for: ThreadRef.self) { $ref in
             if let ref { visionWindow(ThreadWindow(ref: ref)) }
         }
         .defaultSize(width: 820, height: 920)
+        .defaultWindowPlacement { _, context in Self.rightOf(["preview", "main"], context) }
+
+        // One window per message being written: at the list's right, or at the left of the
+        // open mail, which stays in view while you answer it.
+        // Not brought back at launch: an unsent one is in Drafts.
+        WindowGroup("New message", id: "compose", for: UUID.self) { $id in
+            if let id { visionWindow(ComposeWindow(id: id)) }
+        }
+        .defaultSize(width: 680, height: 820)
+        .defaultWindowPlacement { _, context in
+            if let mail = context.windows.first(where: { $0.id == "preview" }) ?? context.windows.first(where: { $0.id == "thread" }) {
+                return WindowPlacement(.leading(mail))
+            }
+            return Self.rightOf(["main"], context)
+        }
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
 
         // Lore: a window of its own, so it moves and resizes apart from the inbox.
         // The reader's toolbar button opens it, at the inbox's right.
@@ -176,12 +207,14 @@ struct Inbox2App: App {
             visionWindow(LoreView())
         }
         .defaultSize(width: 440, height: 820)
-        .defaultWindowPlacement { _, context in
-            if let main = context.windows.first(where: { $0.id == "main" }) {
-                return WindowPlacement(.trailing(main))
-            }
-            return WindowPlacement()
+        .defaultWindowPlacement { _, context in Self.rightOf(["preview", "main"], context) }
+
+        Window("Calendar", id: "calendar") {
+            visionWindow(CalendarWindow())
         }
+        .defaultSize(width: 1180, height: 820)
+        .defaultWindowPlacement { _, context in Self.rightOf(["preview", "main"], context) }
+        .defaultLaunchBehavior(.suppressed)
 
         // The live voice session's orb: a plain window the person places in the room.
         // Lore's mic opens it; it is never there at launch.
@@ -194,6 +227,16 @@ struct Inbox2App: App {
         .defaultLaunchBehavior(.suppressed)
         #endif
     }
+
+    #if os(visionOS)
+    /// A new window goes at the right of the first of these that is open.
+    private static func rightOf(_ ids: [String], _ context: WindowPlacementContext) -> WindowPlacement {
+        for id in ids {
+            if let window = context.windows.first(where: { $0.id == id }) { return WindowPlacement(.trailing(window)) }
+        }
+        return WindowPlacement()
+    }
+    #endif
 
     /// The main window: the iOS app as it is, with the app-wide wiring.
     private var mainRoot: some View {
@@ -477,11 +520,11 @@ struct ThemedRoot: View {
                         }
                     }
             } else {
-                theme.palette.bgBase.ignoresSafeArea()
+                theme.palette.ground.ignoresSafeArea()
             }
         }
         .environment(\.theme, theme)
-        .tint(theme.palette.accentViolet)
+        .tint(theme.palette.windowTint)
         .preferredColorScheme(themeManager.preferredColorScheme)
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { built = true }
@@ -504,7 +547,7 @@ struct RootTabs: View {
     // delegate) — observed so a tap can pull the app onto the Inbox tab.
     @ObservedObject private var notifications = NotificationManager.shared
     @State private var selection = 0
-    @State private var showCompose = false
+    @State private var composing: ComposeDraft?
     @State private var showFolders = false
     @State private var selectedFolder = MailFolder.inbox
     /// Active account's provider type (lifted from InboxListView) so the folder
@@ -548,7 +591,7 @@ struct RootTabs: View {
             // Adding an account (or signing in) repopulates `engine.accounts` and this
             // view swaps to the tabs automatically.
             OnboardingView()
-                .background(theme.palette.bgBase.ignoresSafeArea())
+                .background(theme.palette.ground.ignoresSafeArea())
         } else {
             ZStack(alignment: .bottom) {
                 // Compile the orb Metal pipeline at launch so the first Bridge open
@@ -556,7 +599,7 @@ struct RootTabs: View {
                 OrbWarmup()
                 if sizeClass == .regular {
                     IPadShell(selection: $selection, selectedFolder: $selectedFolder,
-                              activeProvider: $activeProvider, onCompose: { showCompose = true })
+                              activeProvider: $activeProvider, onCompose: { composing = ComposeDraft() })
                 } else {
                 Group {
                     switch selection {
@@ -567,7 +610,7 @@ struct RootTabs: View {
                     }
                 }
                 if !chrome.hideNav {
-                    FloatingNavBar(selection: $selection, items: navItems, onCompose: { showCompose = true })
+                    FloatingNavBar(selection: $selection, items: navItems, onCompose: { composing = ComposeDraft() })
                         .padding(.bottom, Space.s2)
                         // Pin to the screen bottom, never the keyboard: re-inserting on
                         // back while a dismissing keyboard's inset was still stale left
@@ -590,7 +633,7 @@ struct RootTabs: View {
             .onChange(of: notifications.pendingConversationKey) { _, key in
                 guard key != nil else { return }
                 selection = 0
-                showCompose = false
+                composing = nil
                 showFolders = false
             }
             // A meeting-invite banner tap → jump to the Calendar tab (CalendarView
@@ -602,7 +645,7 @@ struct RootTabs: View {
                 guard on else { return }
                 selection = 2
                 chrome.showCalendar = false
-                showCompose = false
+                composing = nil
                 showFolders = false
             }
             // A tapped meeting alarm routes through the same key. `initial: true`
@@ -611,10 +654,10 @@ struct RootTabs: View {
                 guard let key else { return }
                 chrome.pendingCalendarEventKey = key
                 notifications.pendingEventKey = nil
-                showCompose = false
+                composing = nil
                 showFolders = false
             }
-            .background(theme.palette.bgBase.ignoresSafeArea())
+            .background(theme.palette.ground.ignoresSafeArea())
             // "You're in the zone" — above every tab while a notify-zone runs.
             // (Vision Pro: on the command panel instead, PanelZoneCard.)
             #if !os(visionOS)
@@ -633,12 +676,12 @@ struct RootTabs: View {
             #if !os(visionOS)
             .overlay { FloatingLiveOrb().zIndex(21) }
             #endif
-            .sheet(isPresented: $showCompose) { ComposeView() }
+            .composer(item: $composing)
             // Drafts surfaced by the Bridge voice agent — never sent/saved until the
             // user taps Send / Add on these sheets.
             // While Lore's Bridge sheet is up it presents these itself (a second sheet
             // can't come from here over it).
-            .sheet(item: voicePresence.bridgeVisible ? .constant(nil) : $bridgeRouter.pendingCompose) { draft in ComposeView(draft: draft) }
+            .composer(item: voicePresence.bridgeVisible ? .constant(nil) : $bridgeRouter.pendingCompose)
             .sheet(item: voicePresence.bridgeVisible ? .constant(nil) : $bridgeRouter.pendingEvent) { seed in NewEventSheet(seed: seed) }
             // One-time prompt when an account's sign-in expires, so the user
             // learns about it even if they're not in Settings. "Reconnect" opens

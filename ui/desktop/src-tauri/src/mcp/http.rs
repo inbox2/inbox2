@@ -286,7 +286,7 @@ fn to_json(resp: &JsonRpcResponse) -> String {
 /// Reject browser DNS-rebinding: a present `Origin` must be a loopback web origin
 /// (or the literal `null`). Non-browser MCP clients (Claude Desktop, curl) send no
 /// Origin and pass through to the bearer-token check.
-fn origin_allowed(req: &Request) -> bool {
+pub(crate) fn origin_allowed(req: &Request) -> bool {
     origin_value_allowed(header_value(req, "Origin"))
 }
 
@@ -308,7 +308,7 @@ fn origin_value_allowed(origin: Option<&str>) -> bool {
 /// A present `Host` header must name loopback, so a public hostname rebound to
 /// this port is rejected. Absent Host (rare, non-browser) is allowed — the bearer
 /// token and Origin check still apply, and browsers always send Host.
-fn host_is_loopback(req: &Request) -> bool {
+pub(crate) fn host_is_loopback(req: &Request) -> bool {
     host_value_loopback(header_value(req, "Host"))
 }
 
@@ -334,7 +334,7 @@ fn host_part_is_loopback(hostport: &str) -> bool {
 /// Constant-time byte comparison. The length check leaks only the token length
 /// (fixed and not secret); the byte comparison itself runs in time independent
 /// of how many leading bytes match.
-fn ct_eq(a: &str, b: &str) -> bool {
+pub(crate) fn ct_eq(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     if a.len() != b.len() {
         return false;

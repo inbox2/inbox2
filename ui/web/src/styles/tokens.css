@@ -296,6 +296,7 @@
 
   /* Accents — warm steel & operational tones */
   --accent-primary: #a0a8b8;
+  --brand-discord: #5865f2;
   --accent-primary-dim: rgba(160, 168, 184, 0.12);
   --accent-warm: rgba(27, 105, 212, 0.85);
   --accent-warm-bright: rgba(40, 120, 230, 1);

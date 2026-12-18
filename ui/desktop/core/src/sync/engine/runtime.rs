@@ -313,9 +313,15 @@ impl SyncEngine {
         self.shutdown.notify_one();
         // Collect adapter handles under a brief map lock, then disconnect each
         // without holding the map.
-        let adapters: Vec<AdapterHandle> = {
-            let accounts = self.accounts.lock().await;
-            accounts.values().map(|s| s.adapter.clone()).collect()
+        // The map lock gets two seconds: a task that holds it across a slow call
+        // must not keep the app from quitting (the main thread waits here, and
+        // on 2026-12-14 it waited for good). Without the map, the OS closes the sockets.
+        let adapters: Vec<AdapterHandle> = match tokio::time::timeout(Duration::from_secs(2), self.accounts.lock()).await {
+            Ok(accounts) => accounts.values().map(|s| s.adapter.clone()).collect(),
+            Err(_) => {
+                log::warn!("[shutdown] account map busy: adapters left to the OS");
+                Vec::new()
+            }
         };
         let total = adapters.len();
         let mut disconnected = 0usize;

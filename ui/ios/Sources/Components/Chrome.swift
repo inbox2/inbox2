@@ -199,7 +199,7 @@ private struct PageBackground: ViewModifier {
             if theme.palette.guidebookGrid {
                 GrooveboxScene(shapes: false)
             } else {
-                (fallback ?? theme.palette.bgBase).ignoresSafeArea()
+                (theme.palette.onGlass ? .clear : fallback ?? theme.palette.bgBase).ignoresSafeArea()
             }
         }
     }

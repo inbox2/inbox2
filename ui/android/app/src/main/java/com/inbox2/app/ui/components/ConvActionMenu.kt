@@ -59,10 +59,12 @@ fun ConvActionMenu(
     onSnooze: ((SnoozeWhen) -> Unit)? = null,
     /** Inbox rows lead with Read aloud (iOS); the reader has its header speaker instead. */
     onReadAloud: (() -> Unit)? = null,
-    /** Reply/forward actions (reader only — iOS keeps these in the ••• menu, no bottom bar). */
+    /** Reply/forward actions: the same on the inbox row and in the reader's ••• menu. */
     onReply: (() -> Unit)? = null,
     onReplyAll: (() -> Unit)? = null,
     onForward: (() -> Unit)? = null,
+    /** On mail with an unsubscribe footer in a connected mailbox (row and reader). */
+    onUnsubscribe: (() -> Unit)? = null,
     /** Reader-only "Speak with" summary tiers + "Process with" engines (iOS). Null on rows. */
     speak: SpeakWith? = null,
     /** The folder the thread is open in (reader only) — hides destructive actions that
@@ -85,14 +87,11 @@ fun ConvActionMenu(
                     onForward?.let { MenuRow("Forward", "arrowshape.turn.up.right", p.accentViolet) { it(); onDismiss() } }
                     HorizontalDivider()
                 }
-                if (onReadAloud != null) {
-                    MenuRow("Read aloud", "speaker.wave.2") { onReadAloud(); onDismiss() }
-                    HorizontalDivider()
-                }
-                if (speak != null) {
-                    MenuRow("Speak with", "speaker.wave.2", trailing = true) { section = MenuSection.SPEAK }
-                    HorizontalDivider()
-                }
+                // One group, same order on the row and in the reader (iOS): listen, then unsubscribe.
+                if (onReadAloud != null) MenuRow("Read aloud", "speaker.wave.2") { onReadAloud(); onDismiss() }
+                if (speak != null) MenuRow("Speak with", "speaker.wave.2", trailing = true) { section = MenuSection.SPEAK }
+                if (onUnsubscribe != null) MenuRow("Unsubscribe", "nosign") { onUnsubscribe(); onDismiss() }
+                if (onReadAloud != null || speak != null || onUnsubscribe != null) HorizontalDivider()
                 if (convo.unread) MenuRow("Mark read", "envelope.open") { onAction(ConversationAction.MarkRead); onDismiss() }
                 else MenuRow("Mark unread", "envelope.badge") { onAction(ConversationAction.MarkUnread); onDismiss() }
 

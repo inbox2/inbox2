@@ -96,6 +96,16 @@
   min-width: 0;
 }
 
+/* `wide`: a bubble may take the whole column; it still hugs short text. */
+.threadWide .bubbleWrap {
+  max-width: none;
+}
+
+.threadWide .bubble {
+  max-width: 100%;
+  min-width: 0;
+}
+
 .outbound .bubbleWrap {
   align-items: flex-end;
 }

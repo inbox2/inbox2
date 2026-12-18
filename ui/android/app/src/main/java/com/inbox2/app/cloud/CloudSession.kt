@@ -362,16 +362,16 @@ class CloudSession(context: Context) {
     suspend fun importCalendarEvent(orgId: String, messageId: String): Boolean =
         runCatching { client.importCalendarEvent(orgId, messageId); bump(); true }.getOrDefault(false)
 
-    suspend fun send(orgId: String, conversationId: String?, from: String, to: String, cc: String?, subject: String?, typed: String, attachments: List<OutgoingAttachment> = emptyList(), signature: com.inbox2.app.model.MailSignature? = null) {
+    suspend fun send(orgId: String, conversationId: String?, from: String, to: String, cc: String?, subject: String?, typed: String, attachments: List<OutgoingAttachment> = emptyList(), signature: com.inbox2.app.model.MailSignature? = null, bcc: String? = null) {
         val (body, html) = com.inbox2.app.model.MailSignature.body(typed, signature)
         val messageId = if (attachments.isEmpty()) {
-            client.send(orgId, conversationId, from, to, cc, subject, body, html)
+            client.send(orgId, conversationId, from, to, cc, subject, body, html, bcc = bcc)
         } else {
             // Attachments need a message to upload against: create a draft, upload to it,
             // send threaded to the draft's conversation, then drop the draft (iOS parity).
-            val draft = client.createDraft(orgId, from, to, cc, subject, body, conversationId, html)
+            val draft = client.createDraft(orgId, from, to, cc, subject, body, conversationId, html, bcc)
             val keys = attachments.map { client.uploadAttachment(orgId, draft.id, it.filename, it.mimeType, it.data) }
-            val id = client.send(orgId, conversationId ?: draft.conversationId, from, to, cc, subject, body, html, attachmentKeys = keys)
+            val id = client.send(orgId, conversationId ?: draft.conversationId, from, to, cc, subject, body, html, attachmentKeys = keys, bcc = bcc)
             client.deleteDraft(orgId, draft.id)
             id
         }
@@ -512,10 +512,10 @@ class CloudSession(context: Context) {
     suspend fun scheduleSend(orgId: String, draftId: String, sendAtISO: String) { runCatching { client.scheduleSend(orgId, draftId, sendAtISO); bump() } }
 
     /** Compose-and-schedule: create a draft (with any attachments) then schedule it for `sendAtISO`. */
-    suspend fun scheduleNewSend(orgId: String, conversationId: String?, from: String, to: String, cc: String?, subject: String?, typed: String, sendAtISO: String, attachments: List<OutgoingAttachment> = emptyList(), signature: com.inbox2.app.model.MailSignature? = null): Boolean =
+    suspend fun scheduleNewSend(orgId: String, conversationId: String?, from: String, to: String, cc: String?, subject: String?, typed: String, sendAtISO: String, attachments: List<OutgoingAttachment> = emptyList(), signature: com.inbox2.app.model.MailSignature? = null, bcc: String? = null): Boolean =
         runCatching {
             val (body, html) = com.inbox2.app.model.MailSignature.body(typed, signature)
-            val d = client.createDraft(orgId, from, to, cc, subject, body, conversationId, html)
+            val d = client.createDraft(orgId, from, to, cc, subject, body, conversationId, html, bcc)
             attachments.forEach { client.uploadAttachment(orgId, d.id, it.filename, it.mimeType, it.data) }
             client.scheduleSend(orgId, d.id, sendAtISO); bump(); true
         }.getOrDefault(false)

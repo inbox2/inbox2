@@ -97,3 +97,4 @@ export const DISK_SEAL_ACK = 'inbox2_disk_seal_ack';
 export const LOCAL_WHATSAPP_ENABLED = 'inbox2_local_whatsapp';
 // Local WhatsApp: the chats open as columns on this device (pages/whatsapp/WhatsAppPage.jsx).
 export const WA_OPEN_COLUMNS = 'inbox2_wa_open_columns';
+export const DISCORD_OPEN_COLUMNS = 'inbox2_discord_open_columns';

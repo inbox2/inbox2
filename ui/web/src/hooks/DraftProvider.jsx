@@ -336,9 +336,16 @@ export default function DraftProvider({ orgId, activeAccountKey, children }) {
       }
       sendResult = result
     } else {
-      // Rails API path: send via backend SMTP
+      // Rails API path: send via backend SMTP, through the org that owns the From
+      // address: another org refuses it.
+      const from = (draft.fromAddress || '').toLowerCase()
+      const sendOrg = fromIdentities.find(i => i.providerType === 'inbox2' && i.email.toLowerCase() === from)?.orgId || orgId
+      // ponytail: uploads belong to the draft's org. Move them over when somebody needs it.
+      if (draft.orgId && sendOrg !== draft.orgId && draft.attachments.length > 0) {
+        throw new Error('These files can’t go from this address. Remove them, or choose the first address again.')
+      }
       const params = {
-        conversation_id: draft.conversationId,
+        conversation_id: !draft.orgId || sendOrg === draft.orgId ? draft.conversationId : undefined,
         from_address: draft.fromAddress,
         to_address: draft.toAddress,
         cc_address: draft.ccAddress,
@@ -359,7 +366,7 @@ export default function DraftProvider({ orgId, activeAccountKey, children }) {
         params.attachment_keys = draft.attachments.map(a => a.id || a.key).filter(Boolean)
       }
 
-      await api.sendMessage(orgId, params)
+      await api.sendMessage(sendOrg, params)
     }
 
     log.info('Draft', `Draft ${draftId} sent successfully`)
@@ -377,7 +384,7 @@ export default function DraftProvider({ orgId, activeAccountKey, children }) {
     }
     setDrafts(prev => prev.filter(d => d.id !== draftId))
     return sendResult
-  }, [orgId, providerKeyForFrom, drafts, destroyYjsDoc])
+  }, [orgId, providerKeyForFrom, fromIdentities, drafts, destroyYjsDoc])
 
   // Send a reply directly from the inline composer, bypassing the draft popup
   // lifecycle. Same transport as sendDraft (provider for external accounts,

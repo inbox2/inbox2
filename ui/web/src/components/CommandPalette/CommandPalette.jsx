@@ -13,6 +13,7 @@ import { isTauri } from '../../lib/tauri';
 import { isRealOrgId } from '../../lib/org';
 import { isDemoMode, toggleDemoMode } from '../../lib/demoData';
 import usePlannerStore from '../../stores/plannerStore';
+import useUnsubscribeStore from '../../stores/unsubscribeStore';
 import { emitDemoMail, emitDemoMailBurst, emitDemoOtpCode, emitDemoSignInLink, emitDemoSocial, emitDemoMeeting, emitDemoInvite } from '../../lib/demoNotifications';
 import styles from './CommandPalette.module.css';
 
@@ -35,6 +36,8 @@ function buildCommands({ org, navigate, mode, toggleTheme, actions, devMode }) {
     actions?.compose && { id: 'compose', group: GROUP.ACTION, icon: 'square.and.pencil', keywords: 'new write email draft send', label: 'Compose new message', shortcut: 'C', run: actions.compose },
     actions?.refresh && { id: 'refresh', group: GROUP.ACTION, icon: 'arrow.clockwise', keywords: 'sync reload update channels fetch', label: 'Resync all channels', shortcut: shortcutHint('sync'), run: actions.refresh },
     { id: 'timezone-planner', group: GROUP.ACTION, icon: 'globe', keywords: 'timezone time zone world clock meeting overlap utc gmt cest est plan', label: 'Open time zone planner', run: () => usePlannerStore.getState().openPlanner() },
+    // Desktop only: the scan runs on the mail stored on this computer.
+    isTauri() && { id: 'unsubscribe', group: GROUP.ACTION, icon: 'envelope.badge', keywords: 'newsletter mailing list subscription stop marketing bulk clean opt out', label: 'Unsubscribe from newsletters', run: () => useUnsubscribeStore.getState().openScan() },
     actions?.notifications && { id: 'notifications', group: GROUP.ACTION, icon: 'bell', keywords: 'alerts bell activity', label: 'Open notifications', run: actions.notifications },
 
     actions?.toggleView && { id: 'view', group: GROUP.VIEW, icon: 'square.grid.2x2', keywords: 'layout grid list columns density', label: 'Toggle list / grid view', shortcut: shortcutHint('view_toggle'), run: actions.toggleView },

@@ -185,6 +185,10 @@ struct ZoneBanner: View {
         }
         .overlay(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).strokeBorder(tone.opacity(0.6), lineWidth: 1))
         .shadow(color: .black.opacity(p.isDark ? 0.4 : 0.12), radius: 12, y: 6)
+        // A card, not a bar: on an iPad it keeps a card's width (480, as on the Vision
+        // Pro panel) in the middle. A phone is narrower, so nothing changes there.
+        .frame(maxWidth: 480)
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, Space.s4)
         .padding(.top, Space.s1)
         .transition(.move(edge: .top).combined(with: .opacity))

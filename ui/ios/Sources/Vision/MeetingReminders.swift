@@ -182,7 +182,6 @@ struct PanelMeetingCard: View {
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
     @Environment(\.openWindow) private var openWindow
-    @EnvironmentObject private var chrome: ChromeModel
     @ObservedObject private var reminders = MeetingReminders.shared
 
     var body: some View {
@@ -282,8 +281,7 @@ struct PanelMeetingCard: View {
     }
 
     private func openCalendar() {
-        chrome.showCalendar = true
-        openWindow(id: "main")
+        openWindow(id: "calendar")
     }
 
     /// The call's brand mark on a light tile, else a calendar glyph.

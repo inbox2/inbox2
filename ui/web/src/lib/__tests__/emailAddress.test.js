@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseAddress, formatMailbox, displayName, emailOnly, parseAddressList, replyAllRecipients, replyFromAddress } from '../emailAddress';
+import { parseAddress, formatMailbox, displayName, emailOnly, parseAddressList, replyAllRecipients, replyFromAddress, replyToAddress } from '../emailAddress';
 
 describe('parseAddress', () => {
   it('parses a quoted display name with a comma', () => {
@@ -163,5 +163,18 @@ describe('formatMailbox', () => {
 
   it('keeps an explicit name that matches the address', () => {
     expect(parseAddress('"John Doe" <john.doe@x.com>').explicit).toBe(true);
+  });
+});
+
+describe('replyToAddress', () => {
+  const msg = { from_address: 'Pim <pim@orchard.test>', to_address: 'me@shipyard.test' };
+  it('answers the sender', () => {
+    expect(replyToAddress(msg, 'me@shipyard.test')).toBe('Pim <pim@orchard.test>');
+  });
+  it('answers the people you wrote to on your own message', () => {
+    expect(replyToAddress(msg, 'PIM@orchard.test')).toBe('me@shipyard.test');
+  });
+  it('is empty for a message that names nobody', () => {
+    expect(replyToAddress(undefined, 'me@shipyard.test')).toBe('');
   });
 });

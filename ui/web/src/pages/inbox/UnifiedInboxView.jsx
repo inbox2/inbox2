@@ -58,6 +58,7 @@ import { QUADRANTS } from '../../lib/priority';
 import { filterUnread } from '../../lib/unreadFilter';
 import { CONV_ACTION, REMOVAL_ACTIONS, conversationContextMenuItems, bulkActionMenuItems } from '../../lib/conversationActions';
 import useManualTriage, { manualTriageTarget } from '../../hooks/useManualTriage';
+import useThreadUnsubscribe from '../../hooks/useThreadUnsubscribe';
 import useNavigationStore from '../../stores/navigationStore';
 import Icon from '../../components/Icon';
 import syncManager from '../../lib/sync-manager';
@@ -535,6 +536,7 @@ export default function UnifiedInboxView() {
   // Right-click inside a multi-selection → the batch menu (Archive all, Delete
   // all, …); otherwise the single-conversation menu for the clicked row.
   const contextIsBulk = ctxConv && selectedIds.size > 1 && selectedIds.has(ctxConv.id);
+  const ctxUnsubscribe = useThreadUnsubscribe(contextIsBulk ? null : ctxConv, (c) => performAndAdvance(c, CONV_ACTION.TRASH));
   const ctxManualTriage = useManualTriage(contextIsBulk ? null : manualTriageTarget(ctxConv, orgId));
   const contextMenuItems = !ctxConv ? [] : contextIsBulk ? bulkActionMenuItems(selectedIds, {
     hasUnread: hasUnreadInSelection,
@@ -558,6 +560,7 @@ export default function UnifiedInboxView() {
     // conversation status is 'archived' (Gmail mixed-label threads).
     folderRole: null,
     manualTriage: ctxManualTriage,
+    onUnsubscribe: ctxUnsubscribe,
     // triageSubmenu passes (convIds, quadrantKey); route to this conv's channel.
     executePriority: (_ids, key) => {
       if (!key) removePriority(ctxConv.id, ctxConv.accountKey);

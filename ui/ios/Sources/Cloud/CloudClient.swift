@@ -352,11 +352,12 @@ actor CloudClient {
     /// the created message id (for undo-send). `attachmentKeys` references
     /// pre-uploaded attachments (see `uploadAttachment`).
     @discardableResult
-    func send(orgId: String, conversationId: String?, from: String, to: String, cc: String?,
+    func send(orgId: String, conversationId: String?, from: String, to: String, cc: String?, bcc: String? = nil,
               subject: String?, bodyPlain: String, bodyHtml: String?, attachmentKeys: [String] = []) async throws -> String {
         var body: [String: Any] = ["from_address": from, "to_address": to, "body_plain": bodyPlain]
         if let conversationId { body["conversation_id"] = conversationId }
         if let cc, !cc.isEmpty { body["cc_address"] = cc }
+        if let bcc, !bcc.isEmpty { body["bcc_address"] = bcc }
         if let subject { body["subject"] = subject }
         if let bodyHtml { body["body_html"] = bodyHtml; body["content_type"] = "text/html" }
         if !attachmentKeys.isEmpty { body["attachment_keys"] = attachmentKeys }
@@ -372,12 +373,13 @@ actor CloudClient {
 
     /// Create a draft (a stub message) so attachments can be uploaded against it
     /// before the real send. Returns the draft (carries its id + conversation_id).
-    func createDraft(orgId: String, from: String, to: String, cc: String?, subject: String?,
+    func createDraft(orgId: String, from: String, to: String, cc: String?, bcc: String? = nil, subject: String?,
                      bodyPlain: String, bodyHtml: String? = nil, conversationId: String?) async throws -> CloudMessage {
         var body: [String: Any] = ["from_address": from, "to_address": to, "body_plain": bodyPlain]
         if let bodyHtml { body["body_html"] = bodyHtml }
         if let conversationId { body["conversation_id"] = conversationId }
         if let cc, !cc.isEmpty { body["cc_address"] = cc }
+        if let bcc, !bcc.isEmpty { body["bcc_address"] = bcc }
         if let subject { body["subject"] = subject }
         let resp: CloudDraftResponse = try await request("POST", "/orgs/\(orgId)/drafts", body: body, authed: true)
         return resp.draft

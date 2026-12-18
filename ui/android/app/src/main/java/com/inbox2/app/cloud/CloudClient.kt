@@ -164,11 +164,12 @@ class CloudClient {
         request("POST", "/orgs/$orgId/messages/$messageId/calendar-import",
             JSONObject().put("time_zone", java.util.TimeZone.getDefault().id).toString(), authed = true)
     }
-    suspend fun createDraft(orgId: String, from: String, to: String, cc: String?, subject: String?, bodyPlain: String, conversationId: String?, bodyHtml: String? = null): CloudMessage {
+    suspend fun createDraft(orgId: String, from: String, to: String, cc: String?, subject: String?, bodyPlain: String, conversationId: String?, bodyHtml: String? = null, bcc: String? = null): CloudMessage {
         val body = JSONObject().put("from_address", from).put("to_address", to).put("body_plain", bodyPlain)
         bodyHtml?.let { body.put("body_html", it) }
         conversationId?.let { body.put("conversation_id", it) }
         cc?.takeIf { it.isNotEmpty() }?.let { body.put("cc_address", it) }
+        bcc?.takeIf { it.isNotEmpty() }?.let { body.put("bcc_address", it) }
         subject?.let { body.put("subject", it) }
         return decode<CloudDraftResponse>(request("POST", "/orgs/$orgId/drafts", body.toString(), authed = true)).draft
     }
@@ -217,10 +218,11 @@ class CloudClient {
     }
 
     /** Send (new thread or reply); returns the created message id (for undo-send). */
-    suspend fun send(orgId: String, conversationId: String?, from: String, to: String, cc: String?, subject: String?, bodyPlain: String, bodyHtml: String? = null, attachmentKeys: List<String> = emptyList()): String {
+    suspend fun send(orgId: String, conversationId: String?, from: String, to: String, cc: String?, subject: String?, bodyPlain: String, bodyHtml: String? = null, attachmentKeys: List<String> = emptyList(), bcc: String? = null): String {
         val body = JSONObject().put("from_address", from).put("to_address", to).put("body_plain", bodyPlain)
         if (conversationId != null) body.put("conversation_id", conversationId)
         if (cc != null) body.put("cc_address", cc)
+        if (bcc != null) body.put("bcc_address", bcc)
         if (subject != null) body.put("subject", subject)
         if (bodyHtml != null) { body.put("body_html", bodyHtml); body.put("content_type", "text/html") }
         if (attachmentKeys.isNotEmpty()) body.put("attachment_keys", JSONArray(attachmentKeys))

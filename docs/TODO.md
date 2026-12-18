@@ -991,3 +991,19 @@ Payments (no plan document; Feature-Spec section 13)
   read-only. To settle in the build: what a sealed domain does on Free.
 - [ ] 48.29 **Annual billing, two months free** (ten times the monthly price), with a monthly/yearly toggle
   and proration on a mid-year change.
+
+Compose (decided with Waseem 2026-12-18)
+- [x] 48.32 Vision Pro: **a window for each message being written**. Bcc reaches hosted mail on iOS and
+  Android; a saved draft keeps its thread, From address and files; hosted correspondents appear in
+  autocomplete; the browser autocomplete, smart replies and the inline reply's recipient work again.
+- [ ] 48.33 Context while writing, **Vision Pro and iPad only**: a panel with earlier mail from the people in
+  To, plus search; a tap opens the thread. Phones and desktop stay as they are. Lore and calendar
+  availability in the panel were declined.
+- [ ] 48.34 Drafts: **one list of hosted drafts on every device.** Phones save hosted drafts to the server;
+  desktop and web get a Drafts folder (`getDrafts` exists and is never called). Drafts of connected
+  mailboxes stay on the device.
+- [ ] 48.35 **Send later and Undo on desktop and web**, for hosted mail and for connected mailboxes.
+- [ ] 48.36 Before Send: **ask once when the text names an attachment and no file is attached.** The empty
+  subject check was declined.
+- Declined: a From address chosen by recipient, a searchable From picker and a mismatch warning. The From
+  rule stays: the inbox you are in, else the address last sent from.

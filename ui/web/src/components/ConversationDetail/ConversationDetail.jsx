@@ -181,7 +181,7 @@ export default function ConversationDetail({ conversation: rawConversation, defa
           emailText={conversation.messages[conversation.messages.length - 1]?.body_plain || ''}
           senderName={senderName(conversation.messages[conversation.messages.length - 1]?.from_address)}
           onSelectReply={(reply) => {
-            document.dispatchEvent(new CustomEvent('smart-reply-selected', { detail: reply }));
+            document.dispatchEvent(new CustomEvent('smart-reply-selected', { detail: { reply, conversationId: conversation.id } }));
           }}
         />
       )}

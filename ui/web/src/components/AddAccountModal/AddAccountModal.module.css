@@ -402,6 +402,13 @@
   line-height: var(--leading-normal);
 }
 
+/* Discord on this computer: the application ID and secret, under the link. */
+.localForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 .linkButton {
   padding: 0;
   border: 0;

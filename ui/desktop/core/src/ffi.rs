@@ -1400,6 +1400,21 @@ impl InboxEngine {
         Ok(serde_json::to_string(&keys)?)
     }
 
+    /// Senders in the inbox that look like mailing lists, as a JSON array of
+    /// `{ address, name, count, message_key, account_key, subject, last_at }`.
+    pub fn unsubscribe_scan_json(&self) -> Result<String, FfiError> {
+        let found = crate::unsubscribe::scan(&self.engine).map_err(FfiError::Engine)?;
+        Ok(serde_json::to_string(&found)?)
+    }
+
+    /// Unsubscribe from the sender of one message (live network call). Returns
+    /// JSON `{ status: done|manual|failed, detail, link, steps }`: `done` when the
+    /// sender's one-click link took it, `manual` with the page to finish on.
+    pub fn unsubscribe_message_json(&self, account_key: String, message_key: String) -> Result<String, FfiError> {
+        let outcome = self.rt.block_on(crate::unsubscribe::run(&self.engine, &account_key, &message_key));
+        Ok(serde_json::to_string(&outcome)?)
+    }
+
     /// The provider's own search (Gmail `q`, Graph `$search`), which reads inside
     /// attachments; the local conversation keys it hit, as a JSON array (live
     /// network call). `[]` for IMAP/Meta. Mobile appends these after its FTS rows.

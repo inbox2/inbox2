@@ -850,4 +850,8 @@ pub fn init_ai_subsystems(app: &tauri::App, engine: Arc<SyncEngine>, app_data_di
     tauri::async_runtime::spawn(async move {
         crate::whatsapp_lore::run(wa_engine).await;
     });
+
+    // Discord (discord.rs): idles until the person connects it, then stores what the Discord client shows.
+    let discord_engine = engine.clone();
+    std::thread::spawn(move || crate::discord::run(discord_engine));
 }

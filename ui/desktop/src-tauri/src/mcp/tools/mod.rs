@@ -22,6 +22,7 @@ macro_rules! required_str {
 
 mod attachments;
 mod definitions;
+mod discord;
 mod read;
 mod whatsapp;
 mod write;
@@ -38,7 +39,8 @@ pub fn tool_permission(name: &str) -> PermissionLevel {
         "search_messages" | "search_similar" | "read_message" | "read_conversation"
         | "list_conversations" | "list_accounts" | "list_folders" | "get_calendar_events"
         | "get_contact_context" | "list_attachments" | "get_attachment" | "whatsapp_chats"
-        | "whatsapp_messages" | "whatsapp_search" | "whatsapp_media" => PermissionLevel::Read,
+        | "whatsapp_messages" | "whatsapp_search" | "whatsapp_media" | "discord_channels" | "discord_messages"
+        | "discord_search" => PermissionLevel::Read,
 
         // Write
         "mark_read" | "mark_unread" | "archive" | "set_priority" | "compose_draft" | "add_tag"
@@ -103,6 +105,9 @@ pub fn execute_tool(
         "whatsapp_messages" => whatsapp::exec_messages(params),
         "whatsapp_search" => whatsapp::exec_search(params),
         "whatsapp_media" => whatsapp::exec_media(params),
+        "discord_channels" => discord::exec_channels(params),
+        "discord_messages" => discord::exec_messages(params),
+        "discord_search" => discord::exec_search(params),
         _ => ToolResult::error(format!("Unknown tool '{name}'")),
     }
 }

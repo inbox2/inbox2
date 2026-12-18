@@ -70,6 +70,18 @@ extension InboxStore {
         return Self.wrap("conversations", rows)
     }
 
+    /// Whether a thread is read or out of the inbox, from its list row: also true for
+    /// one that was never opened (`mxConversationDetail` needs the children). `nil`
+    /// when the mirror does not hold the thread.
+    func mxConversationHandled(org: String, id: String) -> Bool? {
+        queue.sync {
+            run("""
+                SELECT CASE WHEN read = 1 OR status IN ('archived', 'trash', 'spam') THEN '1' ELSE '0' END
+                FROM mx_conversations WHERE key = ?1 AND organization_id = ?2
+                """, binds: [id, org], Self.payload).first.map { $0 == "1" }
+        }
+    }
+
     /// `{"conversation": {…, "messages": [...], "notes": [...]}}` for a thread whose
     /// children are all here; `nil` for one held only as a list row.
     func mxConversationDetail(org: String, id: String) -> Data? {

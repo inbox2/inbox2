@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A non-editing inbox row with its actions attached: the long-press context menu on
-/// the text column (read aloud / forward / read / move / snooze / file) and the
+/// the text column (reply / forward / read aloud / unsubscribe / read / move / snooze / file) and the
 /// leading + trailing swipe actions. Pure presentation — every action calls back to
 /// the list, which owns the optimistic row mutations and undo.
 struct ConversationRowActions: View {
@@ -15,7 +15,11 @@ struct ConversationRowActions: View {
     let onAvatarLongPress: () -> Void
     let onOpen: () -> Void
     let onReadAloud: () -> Void
+    /// Reply to the thread's latest message; `true` is reply all.
+    let onReply: (Bool) -> Void
     let onForward: () -> Void
+    /// Set when the thread holds a newsletter in a connected mailbox.
+    var onUnsubscribe: (() -> Void)?
     /// Undo-able action (swipe / menu file + read toggles).
     let onAct: (ConversationAction) -> Void
     /// Fire-and-forget triage move (no undo toast).
@@ -55,12 +59,9 @@ struct ConversationRowActions: View {
     /// toggles (flag, read, quadrant) leave it in place and let the next re-query
     /// reflect state.
     @ViewBuilder private var rowMenu: some View {
-        // Read it aloud + arm voice triage (trash / archive) right here on the list,
-        // the same flow as the reader's speaker button.
-        Button(action: onReadAloud) {
-            Label("Read aloud", systemImage: "speaker.wave.2.fill")
-        }
-
+        // Same order as the reader's ••• menu: reply, reply all, forward first.
+        Button { onReply(false) } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+        Button { onReply(true) } label: { Label("Reply all", systemImage: "arrowshape.turn.up.left.2") }
         // Forward the thread's latest message (with its attachments) — opens the
         // composer once the bytes are downloaded.
         Button(action: onForward) {
@@ -68,6 +69,14 @@ struct ConversationRowActions: View {
                   systemImage: "arrowshape.turn.up.right")
         }
         .disabled(preparingForwardId != nil)
+        // Read it aloud + arm voice triage (trash / archive) right here on the list,
+        // the same flow as the reader's speaker button.
+        Button(action: onReadAloud) {
+            Label("Read aloud", systemImage: "speaker.wave.2.fill")
+        }
+        if let onUnsubscribe {
+            Button(action: onUnsubscribe) { Label("Unsubscribe", systemImage: "nosign") }
+        }
         Divider()
 
         let toRead = convo.unread

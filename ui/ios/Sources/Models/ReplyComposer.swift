@@ -25,7 +25,9 @@ enum ReplyComposer {
     /// plain body. Returns "" for a nil message.
     static func attributedQuote(_ m: Message?, fallbackSnippet: String) -> String {
         guard let m else { return "" }
-        let body = (m.bodyPlain ?? "").isEmpty ? fallbackSnippet : (m.bodyPlain ?? "")
+        // Many mails carry only HTML: its text, not the first line the list shows.
+        let text = [m.bodyPlain, m.bodyHTML].compactMap { $0 }.first { !$0.isEmpty }.map(MessageView.plainText) ?? ""
+        let body = text.isEmpty ? fallbackSnippet : text
         return "On \(m.time), \(m.sender) <\(m.email)> wrote:\n\(quoteLines(body))"
     }
 
@@ -135,6 +137,43 @@ enum ReplyComposer {
         Calendar.current.date(byAdding: .hour, value: hours, to: now) ?? now
     }
 
+    /// A reply to `latest` (reply-all also keeps its cc), quoting its body. Shared by
+    /// the reader's Reply and the inbox row menu's.
+    @MainActor
+    static func replyDraft(for convo: Conversation, latest: Message?, all: Bool,
+                           engine: EngineModel, cloud: CloudSession) -> ComposeDraft {
+        let fromOverride = fromEmailOverride(for: convo, latest: latest, own: domainEmails(for: convo, cloud: cloud),
+                                             folderReplyAs: AddressFolderStore.shared.replyAs)
+        let selfEmail = fromOverride ?? engine.accounts.first { $0.id == convo.accountKey }?.email
+        var to = replyTo(latest, from: selfEmail, fallback: convo.email)
+        var cc = ""
+        if all {
+            let merged = replyAllRecipients(latest, selfEmail: selfEmail)
+            if !merged.to.isEmpty { to = merged.to }
+            cc = merged.cc
+        }
+        return ComposeDraft(
+            fromAccountKey: convo.accountKey,
+            conversationId: convo.id,
+            fromEmailOverride: fromOverride,
+            to: to,
+            cc: cc,
+            subject: subjectPrefixed("Re:", convo.subject),
+            body: "\n\n\(attributedQuote(latest, fallbackSnippet: convo.snippet))",
+            replyToMessageKey: latest?.id
+        )
+    }
+
+    /// The same reply for a thread that is not open: its latest message is fetched
+    /// first (cloud thread for domain, else the engine store).
+    @MainActor
+    static func replyDraft(for convo: Conversation, all: Bool, engine: EngineModel, cloud: CloudSession) async -> ComposeDraft {
+        let latest: Message? = convo.isDomain
+            ? await cloud.thread(conversationId: convo.id, orgId: convo.mxOrgId).messages.last
+            : await engine.store.read { $0.messages(conversationKey: convo.id).last }
+        return replyDraft(for: convo, latest: latest, all: all, engine: engine, cloud: cloud)
+    }
+
     /// A ready "Fwd:" draft of the conversation's latest message — fetches it
     /// (cloud thread for domain, else the engine store) and maps its attachments
     /// to *pending* placeholders (metadata only; ComposeView downloads the bytes
@@ -145,7 +184,7 @@ enum ReplyComposer {
         var atts: [ComposeDraft.Attachment] = []
         let last: Message?
         if convo.isDomain {
-            last = await cloud.thread(conversationId: convo.id).messages.last
+            last = await cloud.thread(conversationId: convo.id, orgId: convo.mxOrgId).messages.last
         } else {
             last = await engine.store.read { $0.messages(conversationKey: convo.id).last }
             if let last {

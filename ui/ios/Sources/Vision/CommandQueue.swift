@@ -167,8 +167,9 @@ final class CommandQueue: ObservableObject {
         var gone: Set<String> = []
         for card in cards {
             if let org = card.orgId {
-                if let d = await MxMirror.shared.conversationDetail(orgId: org, id: card.id),
-                   d.read || Self.hidden.contains(d.status) { gone.insert(card.id) }
+                // The list row, not the detail: a thread deleted in the main window
+                // without being opened has no detail in the mirror.
+                if await MxMirror.shared.conversationHandled(orgId: org, id: card.id) { gone.insert(card.id) }
             } else if let c = await EngineModel.shared.store.read({ $0.conversation(key: card.id) }),
                       !c.unread || Self.hidden.contains(c.status) {
                 gone.insert(card.id)

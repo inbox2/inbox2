@@ -36,9 +36,10 @@ function bubbleTime(d) {
 // attachments with an `onOpen`, and `hasEarlier` + `onLoadEarlier` paging.
 // `narrow` centres the bubbles in a messenger-width column inside a wide pane;
 // `bare` drops the thread's own scrim so a lane's background shows through.
+// `wide` lets a bubble use the whole column (Discord: code blocks, long posts).
 // `scrollToId` brings a row (bubble or system line) into view once, by its message id.
 // `onOpenMedia(a)`: typed media in a bubble was clicked.
-export default function ChatThread({ conversation, enrichingKeys, focusedMsgIndex = -1, scrollToId = null, hasEarlier = false, onLoadEarlier, onOpenMedia, narrow = false, bare = false }) {
+export default function ChatThread({ conversation, enrichingKeys, focusedMsgIndex = -1, scrollToId = null, hasEarlier = false, onLoadEarlier, onOpenMedia, narrow = false, bare = false, wide = false }) {
   const scrollRef = useRef(null)
   const wrapRef = useRef(null)
 
@@ -92,7 +93,8 @@ export default function ChatThread({ conversation, enrichingKeys, focusedMsgInde
         sender: msg.sender_label || senderName(msg.from_address) || msg.from_address || '',
         senderLabel: isInbound && msg.sender_label && (newGroup || !sameRun(msgs[i - 1])) ? msg.sender_label : null,
         avatarSrc: msg.avatar_url || conversation.from_avatar || null,
-        bodyHtml: linkifyText(messagePlainText(msg)),
+        // `body_html`: already rendered and sanitized by the caller (Discord's markdown).
+        bodyHtml: msg.body_html || linkifyText(messagePlainText(msg)),
         attachments: msg.attachments,
         reaction: msg.reaction || null,
         deleted: !!msg.deleted,
@@ -194,7 +196,7 @@ export default function ChatThread({ conversation, enrichingKeys, focusedMsgInde
           New messages <Icon name="arrow.down" size={10} />
         </button>
       )}
-      <div ref={scrollRef} onScroll={onScroll} className={narrow ? `${styles.thread} ${styles.threadNarrow}` : styles.thread}>
+      <div ref={scrollRef} onScroll={onScroll} className={`${styles.thread}${narrow ? ` ${styles.threadNarrow}` : ''}${wide ? ` ${styles.threadWide}` : ''}`}>
         {hasEarlier && onLoadEarlier && (
           <button type="button" className={styles.loadEarlier} onClick={onLoadEarlier}>Load earlier messages</button>
         )}

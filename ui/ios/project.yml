@@ -312,6 +312,10 @@ targets:
       - path: Sources/Models/PaletteMatch.swift
       - path: Sources/Models/MailSignature.swift
       - path: Sources/Cloud/CloudDTOs.swift
+      # Saved drafts: what a reply keeps between save and resume.
+      - path: Sources/Models/ComposeDraft.swift
+      - path: Sources/DraftStore.swift
+      - path: Sources/Data/Log.swift
       # Touch Strip maths + layout merge (treemap, time zones, rain) — pure Foundation.
       - path: Sources/TouchStrip/TouchStripMath.swift
       - path: Tests

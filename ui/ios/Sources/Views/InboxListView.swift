@@ -96,6 +96,10 @@ struct InboxListView: View {
     /// The conversation whose Forward is currently downloading attachments before
     /// the composer opens (drives the "Preparing…" menu label).
     @State private var preparingForwardId: String?
+    @StateObject private var unsubscribeFlow = UnsubscribeFlow()
+    /// Thread id → holds a newsletter. Each thread is looked up once.
+    @State private var newsletters: [String: Bool] = [:]
+    @Environment(\.openURL) private var openURL
     @EnvironmentObject private var draftStore: DraftStore
 
     private var p: ThemePalette { theme.palette }
@@ -262,6 +266,9 @@ struct InboxListView: View {
             return
         }
         guard !bulk.editing else { return }
+        #if os(visionOS)
+        if let split { split.tapped(convo) { showInSplit(convo) }; return }
+        #endif
         if split != nil { showInSplit(convo); return }
         guard openGuardId == nil else { return }
         openGuardId = convo.id
@@ -320,6 +327,9 @@ struct InboxListView: View {
         guard let split else { return }
         bindSplit()
         split.convo = convo
+        #if os(visionOS)
+        split.previews += 1
+        #endif
     }
 
     /// Point the reader's actions at THIS list's loader/undo. Re-run on mount: in iPad
@@ -467,7 +477,9 @@ struct InboxListView: View {
             .sheet(isPresented: $showActivity) {
                 NavigationStack { ActivityView() }
             }
-            .sheet(item: $composeDraft) { ComposeView(draft: $0) }
+            .composer(item: $composeDraft)
+            .unsubscribeFlow(unsubscribeFlow) { bulk.act($0, .trash) }
+            .task(id: loader.conversations.map(\.id)) { await findNewsletters() }
             .task(id: reloadKey) { await reload(); if !Task.isCancelled { searching = false } }
             // A triage result landed: upgrade the visible row in place (label +
             // one-liner preview) — no store re-query, no list rebuild. Only a
@@ -815,7 +827,9 @@ struct InboxListView: View {
     /// (replaces flat black, per the design reference).
     /// Groovebox swaps it for the guidebook grid the list well floats over.
     @ViewBuilder private var pageBackground: some View {
-        if p.guidebookGrid {
+        if p.onGlass {
+            Color.clear // RootTabs' ground
+        } else if p.guidebookGrid {
             GrooveboxScene(shapes: false)
         } else {
             LinearGradient(
@@ -842,7 +856,14 @@ struct InboxListView: View {
     /// else in either app is lit that way, which is what read as "shiny".
     /// `header: true` swaps the inset row hairline for a full-width groove — the
     /// column header's own bottom edge, not a divider between two rows.
-    private func cardBG(first: Bool, last: Bool, header: Bool = false) -> some View {
+    @ViewBuilder private func cardBG(first: Bool, last: Bool, header: Bool = false) -> some View {
+        // On glass the rows lie on the window itself: one hairline between them.
+        if p.onGlass {
+            VStack { Spacer(); if !last || header { Rectangle().fill(.white.opacity(0.1)).frame(height: 1).padding(.horizontal, Space.s5) } }
+        } else { well(first: first, last: last, header: header) }
+    }
+
+    private func well(first: Bool, last: Bool, header: Bool) -> some View {
         let r = split != nil ? 0 : (p.panelRadius ?? 8)
         let radii = RectangleCornerRadii(
             topLeading: first ? r : 0, bottomLeading: last ? r : 0,
@@ -1062,8 +1083,7 @@ struct InboxListView: View {
                     drafts: draftStore.drafts,
                     cardBackground: { _, last in AnyView(cardBG(first: false, last: last)) },
                     onResume: { d in
-                        composeDraft = ComposeDraft(savedDraftId: d.id, fromAccountKey: d.fromAccountKey,
-                                                    to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, body: d.body)
+                        composeDraft = draftStore.resume(d)
                     },
                     onDelete: { draftStore.delete(id: $0) }
                 )
@@ -1113,7 +1133,10 @@ struct InboxListView: View {
                                 },
                                 onOpen: { open(convo) },
                                 onReadAloud: { readAloud(convo) },
+                                onReply: { replyRow(convo, all: $0) },
                                 onForward: { forwardRow(convo) },
+                                onUnsubscribe: newsletters[convo.id] == true
+                                    ? { unsubscribeFlow.start(convo, engine: engine, openURL: openURL) } : nil,
                                 onAct: { bulk.act(convo, $0) },
                                 onQuick: { bulk.quick(convo, $0) },
                                 onSnooze: { bulk.snoozeRow(convo, date: $0) })
@@ -1380,6 +1403,21 @@ struct InboxListView: View {
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
                 .visionHover(Circle())
         }
+    }
+
+    /// Reply to the conversation's latest message from the inbox list.
+    private func replyRow(_ convo: Conversation, all: Bool) {
+        Task { composeDraft = await ReplyComposer.replyDraft(for: convo, all: all, engine: engine, cloud: cloud) }
+    }
+
+    /// Look up which of the loaded threads hold a newsletter (connected mailboxes
+    /// only), so their row menu offers Unsubscribe.
+    private func findNewsletters() async {
+        let fresh = loader.conversations.filter { !$0.isDomain && newsletters[$0.id] == nil }.map(\.id)
+        guard !fresh.isEmpty else { return }
+        let found = await engine.store.read { $0.newsletterThreads(fresh) }
+        guard !Task.isCancelled else { return }
+        for id in fresh { newsletters[id] = found.contains(id) }
     }
 
     /// Forward the conversation's latest message from the inbox list. Loads the

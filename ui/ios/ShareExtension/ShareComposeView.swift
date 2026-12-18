@@ -233,7 +233,7 @@ struct ShareComposeView: View {
         if id.isDomain, let token = context.token {
             Task {
                 let ok = await sendDomain(orgId: id.key, from: id.email, token: token,
-                                          cc: ccVal, subject: subjVal)
+                                          cc: ccVal, bcc: bccVal, subject: subjVal)
                 await MainActor.run {
                     if ok {
                         ShareBridge.discard(id: sendId)
@@ -254,16 +254,16 @@ struct ShareComposeView: View {
 
     /// Domain send via the reused CloudClient (create draft → upload → send → cleanup).
     private func sendDomain(orgId: String, from: String, token: String,
-                            cc: String?, subject: String?) async -> Bool {
+                            cc: String?, bcc: String?, subject: String?) async -> Bool {
         let client = CloudClient()
         await client.setToken(token)
         let items = ShareBridge.loadAttachments(id: sendId, attachments)
         do {
             if items.isEmpty {
                 _ = try await client.send(orgId: orgId, conversationId: nil, from: from, to: to,
-                                          cc: cc, subject: subject, bodyPlain: messageBody, bodyHtml: nil)
+                                          cc: cc, bcc: bcc, subject: subject, bodyPlain: messageBody, bodyHtml: nil)
             } else {
-                let draft = try await client.createDraft(orgId: orgId, from: from, to: to, cc: cc,
+                let draft = try await client.createDraft(orgId: orgId, from: from, to: to, cc: cc, bcc: bcc,
                                                           subject: subject, bodyPlain: messageBody, conversationId: nil)
                 var keys: [String] = []
                 for it in items {
@@ -273,7 +273,7 @@ struct ShareComposeView: View {
                                                                    data: it.data))
                 }
                 _ = try await client.send(orgId: orgId, conversationId: nil, from: from, to: to,
-                                          cc: cc, subject: subject, bodyPlain: messageBody, bodyHtml: nil,
+                                          cc: cc, bcc: bcc, subject: subject, bodyPlain: messageBody, bodyHtml: nil,
                                           attachmentKeys: keys)
                 await client.deleteDraft(orgId: orgId, draftId: draft.id)
             }

@@ -16,6 +16,13 @@ import SwiftUI
     /// Which list instance bound the handlers, so a list leaving after its successor
     /// mounted (rotation) doesn't clear the new list's handlers.
     var owner: UUID?
+    #if os(visionOS)
+    /// Counts the threads the list asked to see: the preview window opens if it is closed.
+    @Published var previews = 0
+    /// A double-tapped thread, on its way to a window of its own.
+    @Published var popOut: ThreadRef?
+    var pendingTap: (id: String, task: Task<Void, Never>)?
+    #endif
 }
 
 /// iPad (regular width) layout, modelled on desktop: a sidebar of sections and
@@ -29,7 +36,11 @@ struct IPadShell: View {
     @Binding var selectedFolder: MailFolder
     @Binding var activeProvider: String?
     var onCompose: () -> Void
+    #if os(visionOS)
+    @ObservedObject private var split = SplitReader.shared
+    #else
     @StateObject private var split = SplitReader()
+    #endif
     @ObservedObject private var addressFolders = AddressFolderStore.shared
     // A tapped new-mail notification needs the list mounted (portrait: pushed).
     @ObservedObject private var notifications = NotificationManager.shared
@@ -45,6 +56,10 @@ struct IPadShell: View {
     private func landingPath(_ tab: Int) -> [String] { tab == 0 ? inboxPath : [] }
     /// Sidebar row / ⌘1–4: switch section (Settings is a sheet, not a section).
     private func go(_ tab: Int) {
+        #if os(visionOS)
+        // Lore and Calendar have windows of their own.
+        if tab == 1 || tab == 2 { openWindow(id: tab == 1 ? "lore" : "calendar"); return }
+        #endif
         if tab == 3 { showSettings = true }
         else if selection == tab { sidebarPath = landingPath(tab) }
         else { selection = tab }
@@ -60,6 +75,7 @@ struct IPadShell: View {
     private var showLore: Bool { roomy ? loreRoomy : loreTight }
     #if os(visionOS)
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.scenePhase) private var scenePhase
     #endif
     /// Apple Vision Pro: Lore is a window of its own; asking for it brings it forward.
     private func toggleLore() {
@@ -73,7 +89,21 @@ struct IPadShell: View {
         Binding(get: { showLore }, set: { if roomy { loreRoomy = $0 } else { loreTight = $0 } })
     }
 
+    #if os(visionOS)
+    /// All this view draws here is the folder panel, on glass: light ink in every theme.
+    private var p: ThemePalette { theme.palette.isDark ? theme.palette : ThemePalette.dark.glass }
+    #else
     private var p: ThemePalette { theme.palette }
+    #endif
+
+    /// A folder was picked: show its list (iPad portrait), or put the panel away (Vision Pro).
+    private func picked() {
+        #if os(visionOS)
+        withAnimation(.spring(duration: 0.35)) { chrome.visionFoldersOpen = false }
+        #else
+        if !wide { sidebarPath = inboxPath }
+        #endif
+    }
 
     private let sections = [
         (icon: "envelope", label: "Mail"),
@@ -92,7 +122,25 @@ struct IPadShell: View {
 
     var body: some View {
         #if os(visionOS)
-        let framed = shell.modifier(VisionShellOrnaments(mail: selection == 0))
+        let framed = shell
+            .modifier(VisionShellOrnaments(mail: true))
+            .modifier(VisionNavigator(open: $chrome.visionFoldersOpen) { navigator })
+            .onChange(of: split.previews) { _, _ in VisionWindows.openIfClosed("preview", openWindow) }
+            .onChange(of: split.popOut) { _, ref in
+                guard let ref else { return }
+                split.popOut = nil
+                openWindow(id: "thread", value: ref)
+            }
+            // Closed with the folders open: Incoming must not stay faded.
+            .onDisappear { chrome.visionFoldersOpen = false }
+            .onChange(of: scenePhase) { _, now in if now == .background { chrome.visionFoldersOpen = false } }
+            // This window is the mail list, always. A jump to another section from elsewhere
+            // (an invite banner, a notification) opens that section's window.
+            .onChange(of: selection, initial: true) { _, tab in
+                guard tab != 0 else { return }
+                selection = 0
+                if tab == 2 { VisionWindows.openIfClosed("calendar", openWindow) } else { go(tab) }
+            }
         #else
         let framed = shell
             // The Touch Strip (TouchStrip/): clocks, weather, markets, news, IP.
@@ -161,6 +209,32 @@ struct IPadShell: View {
             }
     }
 
+    #if os(visionOS)
+    /// The window holds the conversation list and nothing else: the folders open from a
+    /// button above it (VisionNavigator), the thread in the preview window at its right.
+    private var shell: some View {
+        inboxList(onBack: nil)
+            .onChange(of: selectedFolder) { _, _ in split.convo = nil }
+            .onChange(of: addressFolders.selected) { _, _ in split.convo = nil }
+    }
+
+    /// The folder panel: the folders, and under them the sections with their own windows.
+    private var navigator: some View {
+        VStack(spacing: 0) {
+            panel.padding(.top, Space.s3)
+            HStack(spacing: Space.s4) {
+                ForEach(1..<sections.count, id: \.self) { i in
+                    Button { go(i); picked() } label: { Image(systemName: sections[i].icon) }
+                        .buttonBorderShape(.circle)
+                        .help(sections[i].label)
+                        .accessibilityLabel(sections[i].label)
+                }
+            }
+            .padding(.vertical, Space.s4)
+        }
+        .environment(\.theme, Theme(palette: p))
+    }
+    #else
     @ViewBuilder private var shell: some View {
         // One split view per section, whatever the width: iPadOS re-lays the window out
         // in another orientation for its App Switcher snapshot, and swapping or nesting
@@ -189,6 +263,8 @@ struct IPadShell: View {
             .navigationSplitViewStyle(.balanced)
         }
     }
+
+    #endif
 
     private func inboxList(onBack: (() -> Void)?, onShowFolders: (() -> Void)? = nil,
                            underStatusBar: Bool = false) -> some View {
@@ -393,6 +469,12 @@ struct IPadShell: View {
             go(0)
             toggleLore()
         })
+        #if os(visionOS)
+        out.append(PaletteCommand(id: "folders", group: .actions, title: chrome.visionFoldersOpen ? "Hide folders" : "Show folders",
+                                  icon: "sidebar.left", keywords: "sidebar") {
+            withAnimation(.spring(duration: 0.35)) { chrome.visionFoldersOpen.toggle() }
+        })
+        #else
         if wide {
             out.append(PaletteCommand(id: "folders", group: .actions, title: foldersHidden ? "Show folders" : "Hide folders",
                                       icon: "sidebar.left", keywords: "sidebar") {
@@ -400,6 +482,7 @@ struct IPadShell: View {
                 withAnimation { foldersHidden.toggle() }
             })
         }
+        #endif
         out.append(PaletteCommand(id: "strip", group: .actions,
                                   title: TouchStripModel.shared.mode == .hidden ? "Show the touch strip" : "Hide the touch strip",
                                   icon: "rectangle.bottomthird.inset.filled", keywords: "clocks weather stocks news bar") {
@@ -431,7 +514,7 @@ struct IPadShell: View {
     @ViewBuilder private var panel: some View {
         if selection == 2 {
             sidebarPage("Calendar") {
-                sidebarAction("New event", icon: "calendar.badge.plus") { chrome.calendarCreateTick += 1 }
+                sidebarAction("New event", icon: "calendar.badge.plus") { chrome.calendarCreateTick += 1; picked() }
                     .disabled(!chrome.calendarCanCreate)
                     .opacity(chrome.calendarCanCreate ? 1 : 0.4)
                 navGroup("Month", icon: "calendar") { SidebarMiniMonth() }
@@ -447,7 +530,7 @@ struct IPadShell: View {
                         ForEach(MailFolder.mailboxes) { folder in
                             // An MX domain chip: its Inbox row becomes the address-folder tree.
                             if folder == .inbox && !addressFolders.folders.isEmpty {
-                                AddressFolderTree(selection: $selectedFolder, dense: true) { if !wide { sidebarPath = inboxPath } }
+                                AddressFolderTree(selection: $selectedFolder, dense: true) { picked() }
                             } else if folder == .inbox && !unifiedDomains.isEmpty {
                                 unifiedInboxTree
                             } else {
@@ -494,7 +577,7 @@ struct IPadShell: View {
                 active: selectedFolder == .inbox, unread: 0, open: $inboxTreeOpen) {
             selectedFolder = .inbox
             addressFolders.selected = nil
-            if !wide { sidebarPath = inboxPath }
+            picked()
         }
         if inboxTreeOpen {
             ForEach(unifiedDomains, id: \.id) { d in
@@ -524,14 +607,14 @@ struct IPadShell: View {
             chrome.pendingChannel = domain
             chrome.focusChannel = domain
             selectedFolder = .inbox
-            if !wide { sidebarPath = inboxPath }
+            picked()
         }
     }
 
     /// A sidebar row with indent and an optional disclosure chevron (its own tap target).
     private func treeRow(_ title: String, icon: String, depth: Int, active: Bool, unread: Int,
                          open: Binding<Bool>?, action: @escaping () -> Void) -> some View {
-        let ink = active ? p.keycapLabel(.selected, or: p.textPrimary) : p.textSecondary
+        let ink = active ? p.keycapLabel(.selected, or: p.textPrimary) : Self.outside ? p.textPrimary : p.textSecondary
         return HStack(spacing: 0) {
             Group {
                 if let open {
@@ -550,7 +633,7 @@ struct IPadShell: View {
             Button(action: action) {
                 HStack(spacing: Space.s2) {
                     Image(systemName: icon).font(AppFont.glyph(depth == 0 ? 15 : 13, .semibold))
-                        .foregroundStyle(ink).opacity(active ? 1 : 0.45).frame(width: 18)
+                        .foregroundStyle(ink).opacity(active || Self.outside ? 1 : 0.45).frame(width: 18)
                     Text(title).font(AppFont.sm(active ? .bold : .medium)).foregroundStyle(ink).lineLimit(1)
                     Spacer(minLength: 0)
                     if unread > 0 {
@@ -591,7 +674,7 @@ struct IPadShell: View {
                 Text(title).font(AppFont.lg(.semibold)).foregroundStyle(p.textPrimary)
                     .padding(.leading, Space.s2)
                 Spacer()
-                hideFoldersButton
+                if !Self.outside { hideFoldersButton }
             }
             .frame(height: 44)
             .padding(.horizontal, Space.s3)
@@ -600,12 +683,14 @@ struct IPadShell: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        #if !os(visionOS)
         .background(p.bgPanel.ignoresSafeArea())
         // Desktop's sidebar edge: a dark groove with a faint highlight inside it.
         .overlay(alignment: .trailing) {
             HStack(spacing: 0) { Color.bevel(0.03).frame(width: 1); edgeLine.frame(width: 1) }
                 .ignoresSafeArea()
         }
+        #endif
     }
 
     /// Desktop `NavGroup`: an uppercase metallic header bar over its rows.
@@ -616,15 +701,17 @@ struct IPadShell: View {
                 Text(title.uppercased()).font(AppFont.glyph(11, .bold)).tracking(1.3).lineLimit(1)
                 Spacer()
             }
-            .foregroundStyle(p.textTertiary)
+            .foregroundStyle(Self.outside ? p.textSecondary : p.textTertiary)
             .padding(.vertical, Space.s2).padding(.leading, Space.s4).padding(.trailing, Space.s3)
+            #if !os(visionOS)
             .background(LinearGradient(colors: [.bevel(0.06), .bevel(0.02), .scrim(0.04), .scrim(0.08)],
                                        startPoint: .top, endPoint: .bottom))
             .overlay(alignment: .top) { Color.bevel(0.04).frame(height: 1) }
             .overlay(alignment: .bottom) { edgeLine.frame(height: 1) }
+            #endif
             VStack(spacing: 0) { rows() }.padding(.vertical, Space.s2)
         }
-        .overlay(alignment: .bottom) { edgeLine.frame(height: 1) }
+        .overlay(alignment: .bottom) { if !Self.outside { edgeLine.frame(height: 1) } }
     }
 
     private func folderItem(_ folder: MailFolder) -> some View {
@@ -632,7 +719,7 @@ struct IPadShell: View {
                 tint: folder.tintHex.map { Color(hex: $0) }) {
             selectedFolder = folder
             addressFolders.selected = nil
-            if !wide { sidebarPath = inboxPath }
+            picked()
         }
     }
 
@@ -643,13 +730,13 @@ struct IPadShell: View {
     /// selection pill with light ink; triage tints stay on their icons.
     private func navItem(_ title: String, icon: String, active: Bool, tint: Color? = nil,
                          chevron: Bool = false, action: @escaping () -> Void) -> some View {
-        let ink = active ? p.keycapLabel(.selected, or: p.textPrimary) : p.textSecondary
+        let ink = active ? p.keycapLabel(.selected, or: p.textPrimary) : Self.outside ? p.textPrimary : p.textSecondary
         return Button(action: action) {
             HStack(spacing: Space.s2 + 2) {
                 Image(systemName: icon)
                     .font(AppFont.glyph(15, .semibold))
                     .foregroundStyle(tint ?? ink)
-                    .opacity(tint != nil ? (active ? 1 : 0.7) : (active ? 1 : 0.4))
+                    .opacity(active || Self.outside ? 1 : tint != nil ? 0.7 : 0.4)
                     .frame(width: 20)
                 Text(title)
                     .font(AppFont.sm(active ? .bold : .medium))
@@ -666,6 +753,7 @@ struct IPadShell: View {
                 if active, let key = p.selectKeycap { Color.clear.keycap(key, radius: 10) }
                 else if active { selectionPill(radius: 10) }
             }
+            .visionHover(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .padding(.horizontal, Space.s2).padding(.vertical, 1)
             .contentShape(Rectangle())
         }

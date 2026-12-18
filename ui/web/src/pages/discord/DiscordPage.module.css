@@ -1,0 +1,203 @@
+/* Discord tab: the WhatsApp tab's layout (WhatsAppPage.module.css) in Discord's
+   Blurple. The accent tokens are re-pointed here, so everything inside follows. */
+.page {
+  --accent-primary: var(--brand-discord);
+  --glow-blue: var(--accent-primary);
+}
+
+.list {
+  width: clamp(180px, 22%, 260px);
+  padding-top: var(--space-2);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-primary) 12%, transparent) 0%, transparent 45%);
+}
+
+/* Every column carries the Blurple glow (the lanes cycle four colours otherwise),
+   and its header is Blurple-tinted. Tripled class: the lane recipes are :nth-child rules. */
+.page .tint.tint {
+  background:
+    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--accent-primary) 22%, transparent) 0%, transparent 60%),
+    var(--bg-base);
+}
+
+.page .header.header {
+  background: color-mix(in srgb, var(--accent-primary) 22%, var(--bg-base));
+  border-bottom-color: color-mix(in srgb, var(--accent-primary) 35%, var(--border-groove));
+}
+
+.header .hash,
+.channel[aria-pressed="true"] .hash {
+  color: var(--accent-primary);
+}
+
+.channel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1h);
+  width: calc(100% - 2 * var(--space-1h));
+  margin: 1px var(--space-1h);
+  padding: var(--space-1h) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.channel:hover {
+  background: var(--overlay-3);
+  color: var(--text-primary);
+}
+
+.channel:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
+/* A channel open as a column: the WhatsApp list's selected band, in Blurple. */
+.channel[aria-pressed="true"],
+.channel[aria-pressed="true"]:hover {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-primary) 30%, transparent);
+}
+
+/* Light theme: white columns as everywhere else, with a light Blurple header. */
+:global([data-theme="light"]) .page .tint.tint {
+  background: var(--bg-base);
+}
+
+:global([data-theme="light"]) .page .header.header {
+  background: color-mix(in srgb, var(--accent-primary) 10%, var(--bg-base));
+}
+
+:global([data-theme="light"]) .list {
+  background: none;
+}
+
+/* Message text rendered from Discord's markdown (lib/discordMarkdown.js). The
+   bubble's own text is pre-wrap; rendered blocks carry their own breaks. */
+.page :global(.discord-md) {
+  white-space: normal;
+}
+
+.page :global(.discord-md) p {
+  margin: 0 0 var(--space-1);
+}
+
+.page :global(.discord-md) > :last-child {
+  margin-bottom: 0;
+}
+
+.page :global(.discord-md) code {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--overlay-4);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.page :global(.discord-md) pre {
+  margin: var(--space-1) 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border-groove);
+  border-radius: var(--radius-md);
+  background: var(--overlay-3);
+  overflow-x: auto;
+}
+
+.page :global(.discord-md) pre code {
+  padding: 0;
+  background: none;
+  white-space: pre;
+}
+
+.page :global(.discord-md) blockquote {
+  margin: var(--space-1) 0;
+  padding-left: var(--space-2);
+  border-left: 3px solid var(--overlay-4);
+  color: var(--text-secondary);
+}
+
+.page :global(.discord-md) ul,
+.page :global(.discord-md) ol {
+  margin: var(--space-1) 0;
+  padding-left: var(--space-5);
+}
+
+/* Custom emoji sit in the line. */
+.page :global(.discord-md) img {
+  height: 1.375em;
+  vertical-align: text-bottom;
+}
+
+/* The wrapper that catches a click on a mention: it must not change the column's layout. */
+.threadWrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* A thread's column names its channel. */
+.parent {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs);
+}
+
+/* Where a reply box would be: read only, with the way to reply. */
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border-groove);
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs);
+  flex-shrink: 0;
+}
+
+/* A thread sits under its channel, indented. */
+.thread {
+  padding-left: var(--space-5);
+}
+
+/* A clicked picture, alone, as large as the window allows. */
+.viewer {
+  max-width: 92vw;
+  padding: var(--space-2);
+}
+
+.viewerImg {
+  display: block;
+  max-width: 100%;
+  max-height: 84vh;
+  border-radius: var(--radius-md);
+}
+
+.hash {
+  color: var(--text-tertiary);
+  font-weight: var(--weight-semibold);
+}
+
+.channelName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channelTime {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs);
+}
+
+/* A code block that ends a message leaves room for the time under it. */
+.page :global(.discord-md) > pre:last-child {
+  margin-bottom: var(--space-4);
+}

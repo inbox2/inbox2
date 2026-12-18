@@ -145,6 +145,15 @@ export function replyFromAddress(msg, identities, fallback) {
 }
 
 /**
+ * Who a plain reply goes to: the sender, or the people you wrote to when the
+ * message is your own.
+ */
+export function replyToAddress(msg, from) {
+  const own = emailOnly(msg?.from_address || '').toLowerCase() === emailOnly(from || '').toLowerCase();
+  return (own ? msg?.to_address : msg?.from_address) || '';
+}
+
+/**
  * The replier's addresses on `msg`: `self`, plus — when `self` appears nowhere
  * on the message and exactly one To/Cc address is on its domain — that address,
  * since the mail reached this mailbox through it (an alias like info@). Two or

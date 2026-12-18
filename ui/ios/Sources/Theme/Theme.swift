@@ -40,43 +40,43 @@ extension Color {
 struct ThemePalette {
     // Surfaces
     let bgBase: Color
-    let bgPanel: Color
-    let bgSurface: Color
-    let bgRaised: Color
-    let bgElevated: Color
-    let bgInput: Color
+    var bgPanel: Color
+    var bgSurface: Color
+    var bgRaised: Color
+    var bgElevated: Color
+    var bgInput: Color
     /// Steel-navy glow at the very top of a screen backdrop, fading into `bgBase`
     /// (the inbox list page background, per the design reference).
     let bgPageGlow: Color
     // Text
-    let textPrimary: Color
-    let textSecondary: Color
-    let textTertiary: Color
-    let textMuted: Color
-    let textLink: Color
-    let textSender: Color
-    let textWarm: Color
+    var textPrimary: Color
+    var textSecondary: Color
+    var textTertiary: Color
+    var textMuted: Color
+    var textLink: Color
+    var textSender: Color
+    var textWarm: Color
     // Accents
     let accentPrimary: Color
     let accentWarm: Color
     let accentWarmBright: Color
-    let accentSuccess: Color
+    var accentSuccess: Color
     let accentWarning: Color
-    let accentDanger: Color
-    let accentPurple: Color
-    let accentAmber: Color
-    let accentTeal: Color
+    var accentDanger: Color
+    var accentPurple: Color
+    var accentAmber: Color
+    var accentTeal: Color
     // Borders
-    let borderDefault: Color
-    let borderSubtle: Color
-    let borderStrong: Color
+    var borderDefault: Color
+    var borderSubtle: Color
+    var borderStrong: Color
     // Status
-    let statusOpen: Color
-    let statusPending: Color
-    let statusArchived: Color
-    let statusSnoozed: Color
-    let statusUrgent: Color
-    let statusAI: Color
+    var statusOpen: Color
+    var statusPending: Color
+    var statusArchived: Color
+    var statusSnoozed: Color
+    var statusUrgent: Color
+    var statusAI: Color
     // Log-level text colors (web --status-*-text) — bright/saturated for the
     // Settings log viewer, darkened in light mode for legibility.
     let statusDangerText: Color
@@ -93,7 +93,7 @@ struct ThemePalette {
     let webStatusText: String
     // Mobile look (per the design reference): a violet primary + a pink→violet→
     // orange ring gradient for channel/avatar circles.
-    let accentViolet: Color
+    var accentViolet: Color
     let ringColors: [Color]
     let isDark: Bool
     /// Label colour on a solid `accentViolet` fill. White except on Soirée's gold.
@@ -633,6 +633,56 @@ enum Radius {
     #else
     static let listRow: CGFloat = 14
     #endif
+}
+
+extension ThemePalette {
+    /// The tint of every window. None on Apple Vision Pro: plain buttons and menus there
+    /// stand on a platter filled with the tint, which hides an accent-coloured icon, and a
+    /// menu paints its own icons with it.
+    var windowTint: Color? {
+        #if os(visionOS)
+        nil
+        #else
+        accentViolet
+        #endif
+    }
+
+    /// Apple Vision Pro, dark themes: the window's own glass is the ground, so a screen
+    /// paints none. Light themes keep theirs: dark ink does not read on glass.
+    var onGlass: Bool {
+        #if os(visionOS)
+        isDark
+        #else
+        false
+        #endif
+    }
+    /// The ground of a whole screen or window: on glass a light smoke, so small text
+    /// reads in a bright room.
+    var ground: Color { onGlass ? .black.opacity(0.32) : bgBase }
+
+    /// A dark theme's colours for glass: the greys were made for black and vanish on it,
+    /// so ink is white at falling strength, cards are see-through and accents lighter.
+    var glass: ThemePalette {
+        var g = self
+        g.bgPanel = .white.opacity(0.06)
+        g.bgSurface = .white.opacity(0.08)
+        g.bgRaised = .white.opacity(0.12)
+        g.bgInput = .black.opacity(0.25)
+        g.textPrimary = .white
+        g.textSender = .white
+        g.textSecondary = .white.opacity(0.82)
+        g.textTertiary = .white.opacity(0.66)
+        g.textMuted = .white.opacity(0.52)
+        g.borderSubtle = .white.opacity(0.10)
+        g.borderDefault = .white.opacity(0.14)
+        g.borderStrong = .white.opacity(0.22)
+        for path in [\ThemePalette.textLink, \.textWarm, \.accentSuccess, \.accentDanger, \.accentPurple, \.accentAmber,
+                     \.accentTeal, \.accentViolet, \.statusOpen, \.statusPending, \.statusArchived, \.statusSnoozed,
+                     \.statusUrgent, \.statusAI] as [WritableKeyPath<ThemePalette, Color>] {
+            g[keyPath: path] = g[keyPath: path].mix(with: .white, by: 0.35)
+        }
+        return g
+    }
 }
 
 /// The active theme, injected via the environment.

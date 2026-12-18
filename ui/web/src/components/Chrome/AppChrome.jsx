@@ -34,6 +34,7 @@ function deriveActiveTab(pathname) {
   if (/\/(spaces|team)(\/|$)/.test(pathname)) return 'spaces';
   if (/^\/lore(\/|$)/.test(pathname)) return 'lore';
   if (/\/whatsapp(\/|$)/.test(pathname)) return 'whatsapp';
+  if (/\/discord(\/|$)/.test(pathname)) return 'discord';
   if (/\/explorer(\/|$)/.test(pathname)) return 'explorer';
   // Search is part of the mail experience (keeps the unified tab lit + Compose).
   if (/\/(mail|search)(\/|$)/.test(pathname)) return 'mail';

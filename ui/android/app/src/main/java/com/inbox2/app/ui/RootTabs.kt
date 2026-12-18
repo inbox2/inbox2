@@ -192,7 +192,7 @@ fun RootTabs(engine: EngineModel, cloud: com.inbox2.app.cloud.CloudSession, them
                 when (tab) {
                     0 -> InboxScreen(engine, cloud, folder, addressFolder = openAddressFolder, onOpenFolders = { showFolders = true }, onOpenConversation = { reader = it }, onEditingChange = { inboxEditing = it }, onOpenActivity = { activity = true },
                         onCompose = { key -> compose = ComposePrefill(accountKey = key, fromEmailOverride = composeFrom) },
-                        onOpenDraft = { d -> compose = ComposePrefill(accountKey = d.accountKey, to = d.to, cc = d.cc, bcc = d.bcc, subject = d.subject, body = d.body, savedDraftId = d.id) },
+                        onOpenDraft = { d -> compose = ComposePrefill(accountKey = d.accountKey, to = d.to, cc = d.cc, bcc = d.bcc, subject = d.subject, body = d.body, savedDraftId = d.id, conversationId = d.conversationId, conversationKey = d.conversationKey, replyToMessageKey = d.replyToMessageKey, fromEmailOverride = d.fromEmail) },
                         searchRequest = inboxSearch, onSearchConsumed = { inboxSearch = null },
                         onChannelChange = { key ->
                             if (key != activeChannel) addressFolder = null
@@ -205,7 +205,7 @@ fun RootTabs(engine: EngineModel, cloud: com.inbox2.app.cloud.CloudSession, them
                             else if (folder.isMeta) folder = MailFolder.INBOX
                         },
                         pendingUndo = readerUndo, onUndoConsumed = { readerUndo = null },
-                        onForward = { compose = it }, onSearchingChange = { inboxSearching = it })
+                        onForward = { compose = it }, onOpenUrl = { browserUrl = it }, onSearchingChange = { inboxSearching = it })
                     1 -> com.inbox2.app.ui.screens.LoreScreen(engine, cloud, onOpenConversation = { reader = it }, onOpenBridge = { bridge = true })
                     2 -> CalendarScreen(engine, seedEvent = pendingEvent, onSeedConsumed = { pendingEvent = null }, inboxAccountKey = activeChannel, cloud = cloud,
                         openEventKey = pendingEventKey, onOpenEventConsumed = { pendingEventKey = null })

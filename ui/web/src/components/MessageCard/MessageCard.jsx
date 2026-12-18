@@ -37,6 +37,8 @@ import { CONV_ACTION, messageActionMenuItems } from '../../lib/conversationActio
 import { CONV_STATUS } from '../../lib/conversationStatus'
 import useNavigationStore from '../../stores/navigationStore'
 import { openLink } from '../../lib/openLink'
+import { looksLikeNewsletter, subscriptionId } from '../../lib/unsubscribe'
+import useUnsubscribeStore from '../../stores/unsubscribeStore'
 import AddressContextMenu from '../DropdownMenu/AddressContextMenu'
 import styles from './MessageCard.module.css'
 
@@ -255,6 +257,14 @@ export default function MessageCard({ sender, email, time, body, isHtml, attachm
     detailsOpen: showDetails,
     onCreateRule: () => setCreateRuleOpen(true),
     manualTriage,
+    // Mail in a connected mailbox on the desktop, from someone else, with a footer.
+    onUnsubscribe: isTauri() && isLocalConv && messageKey && !message?.is_draft && message?.is_inbound !== 0 && looksLikeNewsletter(body)
+      ? async () => {
+          const accountKey = await resolveAccountKey(message)
+          if (!accountKey) return
+          useUnsubscribeStore.getState().startOne({ id: subscriptionId(accountKey, emailOnly(email)), address: emailOnly(email), name: sender, message_key: messageKey, account_key: accountKey }, { onDelete: () => onConversationAction?.(CONV_ACTION.TRASH) })
+        }
+      : undefined,
   })
 
   const toggleCollapsed = () => {

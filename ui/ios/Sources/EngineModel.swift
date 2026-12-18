@@ -615,6 +615,20 @@ final class EngineModel: ObservableObject {
         }
     }
 
+    /// Unsubscribe from the sender of one message (live). `done` when the sender's
+    /// one-click link took it; `manual` hands back the page to finish on.
+    /// `steps` is what the engine did, in order, for the person to see.
+    func unsubscribe(accountKey: String, messageKey: String) async -> (status: String, detail: String, link: String?, steps: [String]) {
+        let failed = (status: "failed", detail: "Unsubscribing didn’t work.", link: String?.none, steps: [String]())
+        guard let engine else { return failed }
+        return await Task.detached {
+            guard let json = try? engine.unsubscribeMessageJson(accountKey: accountKey, messageKey: messageKey),
+                  let obj = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+                  let status = obj["status"] as? String else { return failed }
+            return (status, obj["detail"] as? String ?? "", obj["link"] as? String, obj["steps"] as? [String] ?? [])
+        }.value
+    }
+
     /// Fetch a message's full body + attachment metadata from the provider (live).
     /// Used to list a message's attachments in the reader.
     func fetchMessage(accountKey: String, messageKey: String) async -> (bodyHtml: String?, bodyPlain: String?, attachments: [AttachmentInfo]) {

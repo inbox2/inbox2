@@ -265,7 +265,8 @@ fun ComposeScreen(engine: EngineModel, cloud: com.inbox2.app.cloud.CloudSession,
     fun close() = onClose()
     fun saveDraftAndClose() {
         val id = prefill.savedDraftId ?: "draft_${System.nanoTime()}"
-        drafts.save(SavedDraft(id, fromKey, to, cc, subject, body, bcc))
+        drafts.save(SavedDraft(id, fromKey, to, cc, subject, body, bcc, prefill.conversationId, prefill.conversationKey,
+            prefill.replyToMessageKey, fromEmail.takeIf { com.inbox2.app.model.AccountKey.isDomain(fromKey ?: "") && it.isNotBlank() }))
         engine.bumpDataVersion()
         close()
     }
@@ -288,7 +289,7 @@ fun ComposeScreen(engine: EngineModel, cloud: com.inbox2.app.cloud.CloudSession,
         scope.launch {
             if (com.inbox2.app.model.AccountKey.isDomain(key)) {
                 val atts = attachments.mapNotNull { att -> att.bytes?.let { com.inbox2.app.cloud.OutgoingAttachment(att.name, att.mime, it) } }
-                val res = runCatching { cloud.send(key, prefill.conversationId, fromEmail, to, cc.ifBlank { null }, subject, body, atts, signature.takeUnless { signatureOff }) }
+                val res = runCatching { cloud.send(key, prefill.conversationId, fromEmail, to, cc.ifBlank { null }, subject, body, atts, signature.takeUnless { signatureOff }, bcc.ifBlank { null }) }
                 sending = false
                 if (res.isSuccess) { prefill.savedDraftId?.let(drafts::delete); markThreadRead(key); onDomainSent(); close() }
                 else statusMsg = "Couldn't send: ${res.exceptionOrNull()?.message}"
@@ -313,7 +314,7 @@ fun ComposeScreen(engine: EngineModel, cloud: com.inbox2.app.cloud.CloudSession,
             val iso = java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(
                 java.time.Instant.ofEpochMilli(sendAtMs).atZone(java.time.ZoneId.systemDefault()))
             val atts = attachments.mapNotNull { att -> att.bytes?.let { com.inbox2.app.cloud.OutgoingAttachment(att.name, att.mime, it) } }
-            val ok = cloud.scheduleNewSend(key, prefill.conversationId, fromEmail, to, cc.ifBlank { null }, subject, body, iso, atts, signature.takeUnless { signatureOff })
+            val ok = cloud.scheduleNewSend(key, prefill.conversationId, fromEmail, to, cc.ifBlank { null }, subject, body, iso, atts, signature.takeUnless { signatureOff }, bcc.ifBlank { null })
             sending = false
             if (ok) { prefill.savedDraftId?.let(drafts::delete); markThreadRead(key); close() } else statusMsg = "Couldn't schedule"
         }

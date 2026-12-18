@@ -686,7 +686,8 @@ final class InboxStore: @unchecked Sendable {
         queue.sync {
             if let c = contactsCache { return c }
             guard db != nil else { return [] }
-            let sql = "SELECT from_address, to_address, updated_at FROM conversations WHERE \(statusNotIn(ConvStatusValue.discarded))"
+            let kept = statusNotIn(ConvStatusValue.discarded)
+            let sql = "SELECT from_address, to_address, updated_at FROM conversations WHERE \(kept) UNION ALL SELECT from_address, to_address, updated_at FROM mx_conversations WHERE \(kept)"
             let rows = run(sql, binds: []) { stmt in
                 (from: self.text(stmt, 0), to: self.text(stmt, 1), updatedAt: self.text(stmt, 2))
             }
@@ -809,6 +810,25 @@ final class InboxStore: @unchecked Sendable {
 
     /// Messages of a conversation, oldest first — the reader thread. Mirrors
     /// `loadConversationFromDb` (lib/conversationDetail.js).
+    /// Which of these threads hold mail from someone else with an unsubscribe
+    /// footer (the engine scan's words): the rows whose menu offers Unsubscribe.
+    func newsletterThreads(_ keys: [String]) -> Set<String> {
+        guard !keys.isEmpty else { return [] }
+        return queue.sync {
+            let marks = keys.indices.map { "?\($0 + 1)" }.joined(separator: ", ")
+            let sql = """
+            SELECT DISTINCT conversation_key FROM messages
+            WHERE conversation_key IN (\(marks)) AND is_inbound = 1 AND is_draft = 0
+              AND (body_html LIKE '%unsubscribe%' OR body_plain LIKE '%unsubscribe%'
+                OR body_html LIKE '%uitschrijven%' OR body_plain LIKE '%uitschrijven%'
+                OR body_html LIKE '%afmelden%' OR body_plain LIKE '%afmelden%'
+                OR body_html LIKE '%opt out%' OR body_html LIKE '%opt-out%'
+                OR body_html LIKE '%abmelden%' OR body_html LIKE '%sabonner%')
+            """
+            return Set(run(sql, binds: keys) { text($0, 0) })
+        }
+    }
+
     func messages(conversationKey: String) -> [Message] {
         queue.sync {
             guard db != nil else { return [] }

@@ -7,7 +7,6 @@ import SwiftUI
 struct PanelZoneCard: View {
     @Environment(\.theme) private var theme
     @Environment(\.openWindow) private var openWindow
-    @EnvironmentObject private var chrome: ChromeModel
     @ObservedObject private var store = ZoneStore.shared
 
     var body: some View {
@@ -77,8 +76,7 @@ struct PanelZoneCard: View {
                     Label("Done", systemImage: "checkmark")
                 }
                 Button {
-                    chrome.showCalendar = true
-                    openWindow(id: "main")
+                    openWindow(id: "calendar")
                 } label: {
                     Label("Open calendar", systemImage: "calendar")
                 }

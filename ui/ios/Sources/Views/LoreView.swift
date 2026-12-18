@@ -71,7 +71,7 @@ struct LoreView: View {
         NavigationStack(path: $navPath) {
             content
                 // Plain, not the Groovebox grid: a to-do list needs a quiet page.
-                .background(p.bgBase.ignoresSafeArea())
+                .background(p.ground.ignoresSafeArea())
                 // A tick archives real mail and a stray tap is easy: offer to take it back.
                 .overlay(alignment: .top) {
                     if let banner = undoController.banner {
@@ -117,7 +117,7 @@ struct LoreView: View {
                 .onAppear { voicePresence.bridges = 1 }
                 .onDisappear { voicePresence.bridges = 0 }
                 // Voice drafts open over the Bridge (never sent/saved until the user taps).
-                .sheet(item: $bridgeRouter.pendingCompose) { ComposeView(draft: $0) }
+                .composer(item: $bridgeRouter.pendingCompose)
                 .sheet(item: $bridgeRouter.pendingEvent) { NewEventSheet(seed: $0) }
         }
         .sheet(item: $sendTo) { c in

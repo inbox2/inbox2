@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import Modal from '../Modal/Modal'
 import { ErrorMessage } from '../FormField/FormField'
+import DiscordConnect from './DiscordConnect'
 import Button from '../Button/Button'
 import useOAuthFlow from '../../hooks/useOAuthFlow'
 import useAuth from '../../hooks/useAuth'
@@ -321,6 +322,7 @@ export default function AddAccountModal({ open, onClose, onSubmit, onMetaSubmit,
                         )}
                       </ErrorMessage>
                     )}
+                    {isTauri() && <DiscordConnect />}
                   </div>
                 </>
               )}

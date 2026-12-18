@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import useDrafts from './useDrafts';
 import { buildQuotedHtml, buildForwardHtml, buildForwardChainHtml } from '../lib/draftBuilders';
 import { forwardAttachmentPlaceholders } from '../lib/draftAttachments';
-import { replyAllRecipients, replyFromAddress, emailOnly } from '../lib/emailAddress';
+import { replyAllRecipients, replyFromAddress, replyToAddress } from '../lib/emailAddress';
 import useFromIdentities from './useFromIdentities';
 
 /**
@@ -33,11 +33,10 @@ export default function useDraftActions({ conversation, defaultFrom }) {
     const target = msg || lastMsg;
     if (!target?.from_address || !conversation) return; // sealed + locked: no sender yet
     const from = replyFromAddress(target, identities, defaultFrom);
-    const fromSelf = emailOnly(target.from_address || '').toLowerCase() === emailOnly(from || '').toLowerCase();
     createDraft({
       conversationId: conversation.id,
       fromAddress: from,
-      toAddress: fromSelf ? target.to_address : target.from_address,
+      toAddress: replyToAddress(target, from),
       subject: conversation.subject?.startsWith('Re: ') ? conversation.subject : `Re: ${conversation.subject || ''}`,
       quotedHtml: buildQuotedHtml(target),
       replyToMessageKey: target.key,

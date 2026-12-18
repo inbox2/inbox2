@@ -23,10 +23,10 @@ struct VisionShellOrnaments: ViewModifier {
             .ornament(attachmentAnchor: .scene(.bottom), contentAlignment: .top) {
                 // Hidden: only its small tab shows, so no glass bar is left behind.
                 if strip.mode == .hidden {
-                    TouchStripView().frame(width: max(size.width - 160, 480))
+                    TouchStripView().frame(width: max(size.width - 160, 600))
                 } else {
                     TouchStripView()
-                        .frame(width: max(size.width - 160, 480))
+                        .frame(width: max(size.width - 160, 600))
                         .clipShape(Capsule())
                         .glassBackgroundEffect(in: Capsule())
                         .padding(.top, Space.s4)
@@ -48,7 +48,8 @@ struct VisionShellOrnaments: ViewModifier {
                     }
             }
         }
-        .frame(maxWidth: max(size.width, 480))
+        // The folder and Incoming buttons have the corners.
+        .frame(maxWidth: max(size.width - 160, 320))
     }
 
     private func circles(_ unified: Bool) -> some View {

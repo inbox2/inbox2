@@ -24,6 +24,7 @@ import { resolveWorkspace } from '../../lib/workspace';
 import useRainbowTabs, { RAINBOW_TAB_COUNT } from '../../lib/rainbowTabsPref';
 import syncManager from '../../lib/sync-manager';
 import { WA_PATH, useLocalWhatsAppEnabled, useWaStatus } from '../../lib/localWhatsApp';
+import { DISCORD_PATH, useDiscordStatus } from '../../lib/localDiscord';
 import styles from '../../styles/layout.module.css';
 import useUpdateStore from '../../stores/updateStore';
 
@@ -135,6 +136,10 @@ export default function ChromeBar({ activeTab, activeAccountKey, accounts = [], 
   // Local WhatsApp (desktop): one tab after the channels once it's turned on in Add account.
   const showWhatsApp = useLocalWhatsAppEnabled();
   const waUnread = useWaStatus().unread;
+  // Discord on this computer (desktop): one tab per server once it's connected in Add account.
+  const discord = useDiscordStatus();
+  const discordServers = useMemo(() => (discord.connected ? discord.servers : []), [discord]);
+  const activeDiscordKey = activeTab === 'discord' ? `discord:${location.pathname.match(/\/discord\/(\d+)/)?.[1]}` : null;
   // Flat tab list — matches visual order: unified → spaces → channels → tail tabs
   const allTabs = useMemo(() => {
     const resolveTabPath = (tab) =>
@@ -160,22 +165,31 @@ export default function ChromeBar({ activeTab, activeAccountKey, accounts = [], 
         },
       })),
       ...(showWhatsApp ? [{ key: 'whatsapp', navigate: () => navigate(orgPrimarySlug ? `/${orgPrimarySlug}/${WA_PATH}` : `/${WA_PATH}`) }] : []),
+      ...discordServers.map(s => ({ key: `discord:${s.id}`, navigate: () => navigate(orgPrimarySlug ? `/${orgPrimarySlug}/${DISCORD_PATH}/${s.id}` : `/${DISCORD_PATH}/${s.id}`) })),
       ...TAIL_TABS.filter(t => t.path != null && (t.key !== 'disk' || (orgPrimarySlug && !isTauri()))).map(tab => ({
         key: tab.key,
         navigate: () => navigate(resolveTabPath(tab)),
       })),
     ];
-  }, [accounts, navigate, orgSlug, orgPrimarySlug, showWhatsApp]);
+  }, [accounts, navigate, orgSlug, orgPrimarySlug, showWhatsApp, discordServers]);
 
   // Lore + tail tabs (calendar/explorer) match their key directly; mail
   // with a selected account is a channel tab, otherwise the unified inbox.
   const currentTabKey = (activeTab === 'lore' && 'lore')
     || (activeTab === 'whatsapp' && 'whatsapp')
+    || activeDiscordKey
     || TAIL_TABS.find(t => t.key === activeTab)?.key
     || (activeMailAcctKey ? `channel:${activeMailAcctKey}` : 'unified');
   const currentTabIndex = allTabs.findIndex(t => t.key === currentTabKey);
 
   // Stable refs so the keyboard handler doesn't re-attach on every tab change
+  // Keep the selected tab in view: with more tabs than fit, the strip scrolls,
+  // and a tab picked at its far end must not be left off screen.
+  const stripRef = useRef(null);
+  useEffect(() => {
+    stripRef.current?.querySelector(`.${styles.chromeTabActive}`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }, [currentTabKey, allTabs.length]);
+
   const tabsRef = useRef(allTabs);
   const indexRef = useRef(currentTabIndex);
   useEffect(() => { tabsRef.current = allTabs; }, [allTabs]);
@@ -289,7 +303,7 @@ export default function ChromeBar({ activeTab, activeAccountKey, accounts = [], 
 
   return (
     <div className={styles.chrome} role="presentation" onMouseDown={startDrag} onDoubleClick={toggleMaximizeOnDoubleClick}>
-      <div className={styles.chromeTabs} data-testid="chrome-tabs">
+      <div ref={stripRef} className={styles.chromeTabs} data-testid="chrome-tabs">
         <Tooltip content={`Unified Inbox${tabShortcut('unified')}`}>
           <button
             aria-label="Unified Inbox"
@@ -365,6 +379,23 @@ export default function ChromeBar({ activeTab, activeAccountKey, accounts = [], 
           </Tooltip>
         )}
 
+        {discordServers.map((s, j) => {
+          const key = `discord:${s.id}`;
+          return (
+            <Tooltip key={key} content={`${s.name} on Discord${tabShortcut(key)}`}>
+              {/* One server: the tab is just "Discord". More: each carries its server's name and icon. */}
+              <button
+                aria-label={`${s.name} on Discord`}
+                className={`${styles.chromeTab} ${styles.chromeTabChannel}${activeDiscordKey === key ? ` ${styles.chromeTabActive}` : ''}${rbClass(2 + accounts.length + (showWhatsApp ? 1 : 0) + j)}`}
+                onClick={activeDiscordKey === key ? undefined : () => navigateTab(key)}
+              >
+                <ProviderIcon type={PROVIDER.DISCORD} iconUrl={discordServers.length > 1 ? s.icon : null} name={s.name} size={16} />
+                <span className={styles.chromeTabChannelLabel}>{discordServers.length > 1 ? s.name : 'Discord'}</span>
+              </button>
+            </Tooltip>
+          );
+        })}
+
         {TAIL_TABS.filter(t => t.key !== 'disk' || (orgPrimarySlug && !isTauri())).map((tab, j) => {
           const isTailActive = tab.key === activeTab;
           const label = tab.label || tab.key.charAt(0).toUpperCase() + tab.key.slice(1);
@@ -372,7 +403,7 @@ export default function ChromeBar({ activeTab, activeAccountKey, accounts = [], 
             <Tooltip key={tab.key} content={`${label}${tabShortcut(tab.key)}`}>
               <button
                 aria-label={label}
-                className={`${styles.chromeTab}${isTailActive ? ` ${styles.chromeTabActive}` : ''}${tab.path == null ? ` ${styles.chromeTabDisabled}` : ''}${rbClass(2 + accounts.length + (showWhatsApp ? 1 : 0) + j)}`}
+                className={`${styles.chromeTab}${isTailActive ? ` ${styles.chromeTabActive}` : ''}${tab.path == null ? ` ${styles.chromeTabDisabled}` : ''}${rbClass(2 + accounts.length + (showWhatsApp ? 1 : 0) + discordServers.length + j)}`}
                 disabled={tab.path == null}
                 onClick={tab.path != null && !isTailActive ? () => navigateTab(tab.key) : undefined}
               >

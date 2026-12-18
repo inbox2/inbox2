@@ -43,8 +43,8 @@ enum ShareSync {
                     OutgoingAttachment(filename: $0.filename, mimeType: $0.mimeType ?? "application/octet-stream", data: $0.data)
                 }
                 ok = await cloud.send(conversationId: job.conversationId, from: job.fromEmail, to: job.to,
-                                      cc: job.cc, subject: job.subject, bodyPlain: job.bodyPlain ?? "",
-                                      attachments: atts)
+                                      cc: job.cc, bcc: job.bcc, subject: job.subject, bodyPlain: job.bodyPlain ?? "",
+                                      attachments: atts, orgId: job.accountKey)
             } else {
                 let ffi = items.map { FfiAttachment(filename: $0.filename, mimeType: $0.mimeType, data: $0.data) }
                 let (sent, _) = await engine.send(accountKey: job.accountKey, from: job.fromEmail, to: job.to,

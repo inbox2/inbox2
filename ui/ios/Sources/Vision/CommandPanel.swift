@@ -10,6 +10,7 @@ struct CommandPanel: View {
     @Environment(\.openWindow) private var openWindow
     @EnvironmentObject private var engine: EngineModel
     @EnvironmentObject private var cloud: CloudSession
+    @EnvironmentObject private var chrome: ChromeModel
     @ObservedObject private var queue = CommandQueue.shared
     @ObservedObject private var meetings = MeetingReminders.shared
     @State private var showHandled = false
@@ -44,6 +45,12 @@ struct CommandPanel: View {
         }
         .padding(.top, Space.s4)
         .frame(minWidth: 400, idealWidth: 480, maxWidth: 600)
+        .opacity(chrome.visionFoldersOpen ? 0 : 1)
+        .allowsHitTesting(!chrome.visionFoldersOpen)
+        .accessibilityHidden(chrome.visionFoldersOpen)
+        .animation(.easeInOut(duration: 0.25), value: chrome.visionFoldersOpen)
+        .persistentSystemOverlays(chrome.visionFoldersOpen ? .hidden : .automatic)
+        .modifier(TracksWindow(id: "panel"))
         // Handled elsewhere (main window, a thread window, another device): drop it.
         .onChange(of: engine.dataVersion) { _, _ in Task { await queue.reconcile() } }
         .onChange(of: cloud.revision) { _, _ in Task { await queue.reconcile() } }

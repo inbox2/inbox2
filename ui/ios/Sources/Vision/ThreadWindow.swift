@@ -31,7 +31,7 @@ struct ThreadWindow: View {
         NavigationStack {
             Group {
                 if let convo {
-                    MessageView(convo: convo, onClose: { dismissWindow(id: "thread", value: ref) }, startReply: reply)
+                    MessageView(convo: convo, embedded: true, onClose: { dismissWindow(id: "thread", value: ref) }, startReply: reply)
                 } else if missing {
                     EmptyState(systemImage: "tray", title: "This thread is gone",
                                message: "It was deleted or moved somewhere this device does not hold.")
@@ -40,7 +40,7 @@ struct ThreadWindow: View {
                 }
             }
         }
-        .background(theme.palette.bgBase)
+        .background(theme.palette.ground)
         .task(id: ref) {
             reply = ThreadWindows.replyNext.remove(ref.key) != nil
             convo = await resolve()
@@ -67,19 +67,23 @@ struct OpensCommandPanel: ViewModifier {
     @Environment(\.supportsMultipleWindows) private var multiple
     @ObservedObject private var meetings = MeetingReminders.shared
 
+    private func openPanel() {
+        if multiple { VisionWindows.openIfClosed("panel", openWindow) }
+    }
+
     func body(content: Content) -> some View {
         content
-            .task { if multiple { openWindow(id: "panel") } }
+            .task { openPanel() }
             // Meeting reminders for both calendars, while the app runs; a new card
             // brings the panel back.
             .task { await MeetingReminders.shared.run(engine: EngineModel.shared) }
-            .onChange(of: meetings.raised) { _, _ in if multiple { openWindow(id: "panel") } }
+            .onChange(of: meetings.raised) { _, _ in openPanel() }
             // A zone starting brings the panel back: its focus card is the reminder.
             .task {
                 var shown: String?
                 while !Task.isCancelled {
                     let id = ZoneStore.shared.cardZone(at: .now)?.id
-                    if let id, id != shown, multiple { openWindow(id: "panel") }
+                    if let id, id != shown { openPanel() }
                     shown = id
                     try? await Task.sleep(for: .seconds(15))
                 }
@@ -110,7 +114,7 @@ struct VisionThemed<Content: View>: View {
         let theme = themeManager.theme(systemScheme: systemScheme)
         content()
             .environment(\.theme, theme)
-            .tint(theme.palette.accentViolet)
+            .tint(theme.palette.windowTint)
             .preferredColorScheme(themeManager.preferredColorScheme)
     }
 }

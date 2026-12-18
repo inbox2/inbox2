@@ -94,8 +94,10 @@ fun InboxScreen(
     /** Undo raised elsewhere (a reader action) — the inbox owns the toast. */
     pendingUndo: UndoState? = null,
     onUndoConsumed: () -> Unit = {},
-    /** Row-menu Forward: a ready "Fwd:" draft for the shell to open (iOS forwardRow). */
+    /** Row-menu Reply / Reply all / Forward: a ready draft for the shell to open (iOS forwardRow). */
     onForward: (ComposePrefill) -> Unit = {},
+    /** Row-menu Unsubscribe: the sender's page, when the engine could not finish it. */
+    onOpenUrl: (String) -> Unit = {},
     /** The search field is open — the shell hides the floating nav (iOS ChromeModel.searching). */
     onSearchingChange: (Boolean) -> Unit = {},
 ) {
@@ -140,6 +142,9 @@ fun InboxScreen(
 
     var menuFor by remember { mutableStateOf<String?>(null) }
     var menuAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    // A row-menu unsubscribe: running, then how it ended for which thread, until closed.
+    var unsubscribing by remember { mutableStateOf(false) }
+    var unsubscribed by remember { mutableStateOf<Pair<Conversation, EngineModel.Unsubscribed>?>(null) }
     val editing = state.editing
     val isDomainChannel = state.isDomainChannel
 
@@ -432,8 +437,33 @@ fun InboxScreen(
                                 onLongPress = { pos -> menuFor = convo.id; menuAt = pos },
                                 onAvatarLongPress = { state.selected = setOf(convo.id) },
                             )
+                            // The row's latest message (cloud thread for domain, else the store).
+                            suspend fun lastMessage() = if (convo.isDomain) cloud.messages(convo.accountKey, convo.id).lastOrNull()
+                                else withContext(Dispatchers.IO) { engine.store.messages(convo.id).lastOrNull() }
+                            fun reply(all: Boolean) {
+                                scope.launch {
+                                    val accountEmail = engine.accounts.value.firstOrNull { it.id == convo.accountKey }?.email
+                                    onForward(replyPrefill(convo, lastMessage(), all, domainEmails(convo, cloud), accountEmail))
+                                }
+                            }
+                            // Looked up when the menu opens: the newsletter in this thread (connected mailboxes).
+                            val newsletter by androidx.compose.runtime.produceState<com.inbox2.app.model.Message?>(null, menuFor == convo.id) {
+                                value = if (menuFor != convo.id || convo.isDomain) null
+                                    else withContext(Dispatchers.IO) { com.inbox2.app.ui.components.newsletterIn(engine.store.messages(convo.id)) }
+                            }
                             ConvActionMenu(
                                 expanded = menuFor == convo.id,
+                                onReply = { reply(all = false) },
+                                onReplyAll = { reply(all = true) },
+                                // Off the menu while one runs: a second tap would send the request twice.
+                                onUnsubscribe = newsletter?.takeIf { !unsubscribing }?.let { m -> {
+                                    unsubscribing = true
+                                    scope.launch {
+                                        val out = engine.unsubscribe(convo.accountKey, m.id)
+                                        unsubscribing = false
+                                        if (!com.inbox2.app.ui.components.openUnsubscribeLink(out, ctx, onOpenUrl)) unsubscribed = convo to out
+                                    }
+                                } },
                                 onDismiss = { menuFor = null },
                                 convo = convo,
                                 offset = with(LocalDensity.current) { DpOffset(menuAt.x.toDp(), menuAt.y.toDp()) },
@@ -442,11 +472,7 @@ fun InboxScreen(
                                 onForward = {
                                     // The latest message (cloud thread for domain, else the store)
                                     // → a Fwd: draft; attachments download in the composer.
-                                    scope.launch {
-                                        val last = if (convo.isDomain) cloud.messages(convo.accountKey, convo.id).lastOrNull()
-                                            else withContext(Dispatchers.IO) { engine.store.messages(convo.id).lastOrNull() }
-                                        onForward(forwardPrefill(engine, convo, last, domainEmails(convo, cloud)))
-                                    }
+                                    scope.launch { onForward(forwardPrefill(engine, convo, lastMessage(), domainEmails(convo, cloud))) }
                                 },
                                 onReadAloud = {
                                     readAloud.stop()
@@ -532,6 +558,13 @@ fun InboxScreen(
                     }
                 UndoToast(u, channel = undoChannel) { state.undoRestore(u) }
             }
+        unsubscribed?.let { (convo, out) ->
+            com.inbox2.app.ui.components.UnsubscribedDialog(
+                out,
+                onDelete = { state.applyAction(convo, ConversationAction.Trash) },
+                onDismiss = { unsubscribed = null },
+            )
+        }
         }
     }
 }

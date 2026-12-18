@@ -18,6 +18,9 @@ import AppMenuBridge from './components/AppMenuBridge/AppMenuBridge';
 import CommandPalette from './components/CommandPalette/CommandPalette';
 import TimeZonePlanner from './components/Calendar/TimeZonePlanner';
 import usePaletteStore from './stores/paletteStore';
+import useUnsubscribeStore from './stores/unsubscribeStore';
+import UnsubscribeDialog from './components/UnsubscribeDialog/UnsubscribeDialog';
+import { openUnsubscribeLink } from './lib/unsubscribe';
 import usePlannerStore from './stores/plannerStore';
 import usePaletteShortcut from './hooks/usePaletteShortcut';
 import { toggleDemoMode } from './lib/demoData';
@@ -150,6 +153,7 @@ const TriageLabPage = lazy(() => import('./pages/lab/TriageLabPage'));
 const SearchResultsView = lazy(() => import('./pages/search/SearchResultsView'));
 const CalendarPage = lazy(() => import('./pages/calendar/CalendarPage'));
 const WhatsAppPage = lazy(() => import('./pages/whatsapp/WhatsAppPage'));
+const DiscordPage = lazy(() => import('./pages/discord/DiscordPage'));
 const DiskLayout = lazy(() => import('./pages/disk/DiskLayout'));
 const DiskBrowser = lazy(() => import('./pages/disk/DiskBrowser'));
 const PublicLinkPage = lazy(() => import('./pages/disk/PublicLinkPage'));
@@ -389,6 +393,31 @@ function GlobalTimeZonePlanner() {
   return open ? <TimeZonePlanner open onClose={close} /> : null;
 }
 
+/** The unsubscribe dialog, mounted once: the command palette opens it to scan,
+ *  a message's menu opens it on one sender. */
+function GlobalUnsubscribe() {
+  const s = useUnsubscribeStore();
+  if (!s.open) return null;
+  return (
+    <UnsubscribeDialog
+      open
+      phase={s.phase}
+      senders={s.senders}
+      unticked={s.unticked}
+      progress={s.progress}
+      hasAgent={s.hasAgent}
+      error={s.error}
+      onToggle={s.toggle}
+      onSetAll={s.setAll}
+      onStart={s.startPicked}
+      onStop={s.stop}
+      onOpenLink={openUnsubscribeLink}
+      onClose={s.close}
+      onDelete={s.onDelete ? () => { s.onDelete(); s.close(); } : undefined}
+    />
+  );
+}
+
 /** Global new-message notification listener + popup.
  *  Skipped on the /notification route (Tauri popup window) to avoid
  *  a second listener on the shared syncManager singleton. */
@@ -454,6 +483,7 @@ export default function AppRoutes() {
     {!DISK_HOST && !CONSOLE_HOST && <>
     <GlobalCommandPalette />
     <GlobalTimeZonePlanner />
+    <GlobalUnsubscribe />
     <NewMessageNotifier />
     {/* Background work (triage) follows you across tabs — bottom-right float. */}
     <ActivityNotifier />
@@ -536,6 +566,9 @@ export default function AppRoutes() {
         {/* Local WhatsApp (desktop): WhatsApp Desktop's database on this Mac, read-only (lib/localWhatsApp.js). */}
         {isTauri() && <Route path="/whatsapp" element={<WhatsAppPage />} />}
         {isTauri() && <Route path="/:orgSlug/whatsapp" element={<WhatsAppPage />} />}
+        {/* Discord on this computer (desktop): a tab per server, read only (lib/localDiscord.js). */}
+        {isTauri() && <Route path="/discord/:serverId" element={<DiscordPage />} />}
+        {isTauri() && <Route path="/:orgSlug/discord/:serverId" element={<DiscordPage />} />}
         <Route path="/:orgSlug/spaces" element={<SpaceDashboard />} />
         <Route path="/:orgSlug/team/:memberId" element={<MemberActivityPage />} />
         <Route path="/:orgSlug/calendar" element={<PhoneSwitch phone={<MobileCalendar />}><CalendarPage /></PhoneSwitch>} />

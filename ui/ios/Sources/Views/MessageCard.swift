@@ -196,7 +196,7 @@ struct MessageCard: View {
         .fileExporter(isPresented: $download.showExport, document: download.exportDoc, contentType: download.exportType, defaultFilename: download.exportName) { _ in }
         .sheet(isPresented: $showSource) { MessageSourceView(message: message) }
         .sheet(isPresented: $showOpens) { MessageOpensView(opens: opens) }
-        .sheet(item: $composeDraft) { draft in ComposeView(draft: draft) }
+        .composer(item: $composeDraft)
     }
 
     /// Always-visible headers: people as tappable tokens (mirrors the desktop
@@ -472,6 +472,12 @@ private struct AddressToken: View {
                 .padding(.horizontal, Space.s2 + 2).padding(.vertical, 3)
                 .background(Capsule().fill(p.bgRaised))
                 .overlay(Capsule().stroke(p.borderSubtle, lineWidth: 1))
+                .visionHover(Capsule())
         }
+        // Apple Vision Pro puts its own glass button around a menu's label: a wide
+        // ring around the pill. Plain leaves the pill as the iPad draws it.
+        #if os(visionOS)
+        .buttonStyle(.plain)
+        #endif
     }
 }

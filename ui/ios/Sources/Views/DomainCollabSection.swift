@@ -85,8 +85,11 @@ struct DomainCollabSection: View {
                     Label("New label just for you…", systemImage: "plus")
                 }
             } label: {
-                Image(systemName: "plus.circle").font(AppFont.md(.regular)).foregroundStyle(p.accentViolet)
+                Image(systemName: "plus.circle").font(AppFont.md(.regular)).foregroundStyle(p.accentViolet).visionRowIcon()
             }
+            #if os(visionOS)
+            .buttonStyle(.plain)
+            #endif
         }
         .padding(.horizontal, Space.s4)
         .alert("New label", isPresented: $askLabelName) {
@@ -130,8 +133,11 @@ struct DomainCollabSection: View {
                     }
                 }
             } label: {
-                Image(systemName: "person.crop.circle.badge.plus").font(AppFont.base).foregroundStyle(p.accentViolet)
+                Image(systemName: "person.crop.circle.badge.plus").font(AppFont.base).foregroundStyle(p.accentViolet).visionRowIcon()
             }
+            #if os(visionOS)
+            .buttonStyle(.plain)
+            #endif
         }
         .padding(.horizontal, Space.s4)
     }
@@ -155,7 +161,7 @@ struct DomainCollabSection: View {
                 Text("Internal notes").font(AppFont.xs(.semibold)).foregroundStyle(p.textSecondary)
                 Spacer()
                 Button { withAnimation { showNoteField.toggle() } } label: {
-                    Image(systemName: "plus.circle").font(AppFont.base).foregroundStyle(p.accentViolet)
+                    Image(systemName: "plus.circle").font(AppFont.base).foregroundStyle(p.accentViolet).visionRowIcon()
                 }.buttonStyle(.plain)
             }
             if showNoteField {

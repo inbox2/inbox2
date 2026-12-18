@@ -287,6 +287,19 @@ class EngineModel(context: Context) {
         }
     }
 
+    /** What an unsubscribe ended with: `done`, or `manual` with the page to finish on. */
+    data class Unsubscribed(val status: String, val detail: String, val link: String?, val steps: List<String> = emptyList())
+
+    /** Unsubscribe from the sender of one message (live): one click where the sender
+     *  takes it, else the link comes back for the person. */
+    suspend fun unsubscribe(accountKey: String, messageKey: String): Unsubscribed {
+        return io { e ->
+            val obj = JSONObject(e.unsubscribeMessageJson(accountKey, messageKey))
+            val steps = obj.optJSONArray("steps")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } } ?: emptyList()
+            Unsubscribed(obj.optString("status"), obj.optString("detail"), obj.optString("link").takeIf { it.isNotEmpty() && it != "null" }, steps)
+        } ?: Unsubscribed("failed", "Unsubscribing didn’t work.", null)
+    }
+
     suspend fun fetchMessage(accountKey: String, messageKey: String): FetchedMessage {
         return io { e ->
             val obj = JSONObject(e.fetchMessage(accountKey, messageKey))

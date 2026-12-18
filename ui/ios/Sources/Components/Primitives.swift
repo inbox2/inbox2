@@ -236,4 +236,14 @@ extension View {
         self
         #endif
     }
+
+    /// An icon that opens something, inside a row. Apple Vision Pro: no platter, and a
+    /// target the eyes can hit.
+    @ViewBuilder func visionRowIcon() -> some View {
+        #if os(visionOS)
+        frame(width: 44, height: 44).visionHover(Circle())
+        #else
+        self
+        #endif
+    }
 }

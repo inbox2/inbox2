@@ -527,7 +527,7 @@ final class CloudSession: ObservableObject {
         catch { await handleAuthError(error) }
     }
 
-    func send(conversationId: String?, from: String, to: String, cc: String?, subject: String?,
+    func send(conversationId: String?, from: String, to: String, cc: String?, bcc: String? = nil, subject: String?,
               bodyPlain typed: String, attachments: [OutgoingAttachment] = [], orgId: String? = nil,
               signature: MailSignature? = nil) async -> Bool {
         // A fresh compose can pick any org's identity from the From menu, so the send
@@ -538,11 +538,11 @@ final class CloudSession: ObservableObject {
             let messageId: String
             if attachments.isEmpty {
                 messageId = try await client.send(orgId: orgId, conversationId: conversationId, from: from, to: to,
-                                                  cc: cc, subject: subject, bodyPlain: bodyPlain, bodyHtml: bodyHtml)
+                                                  cc: cc, bcc: bcc, subject: subject, bodyPlain: bodyPlain, bodyHtml: bodyHtml)
             } else {
                 // Attachments need a message to upload against: create a draft, upload
                 // to it, send threaded to the draft's conversation, then drop the draft.
-                let draft = try await client.createDraft(orgId: orgId, from: from, to: to, cc: cc,
+                let draft = try await client.createDraft(orgId: orgId, from: from, to: to, cc: cc, bcc: bcc,
                                                          subject: subject, bodyPlain: bodyPlain, bodyHtml: bodyHtml,
                                                          conversationId: conversationId)
                 var keys: [String] = []
@@ -551,7 +551,7 @@ final class CloudSession: ObservableObject {
                                                                   filename: a.filename, mimeType: a.mimeType, data: a.data))
                 }
                 messageId = try await client.send(orgId: orgId, conversationId: conversationId ?? draft.conversationId,
-                                                  from: from, to: to, cc: cc, subject: subject, bodyPlain: bodyPlain,
+                                                  from: from, to: to, cc: cc, bcc: bcc, subject: subject, bodyPlain: bodyPlain,
                                                   bodyHtml: bodyHtml, attachmentKeys: keys)
                 await client.deleteDraft(orgId: orgId, draftId: draft.id)
             }
@@ -562,13 +562,13 @@ final class CloudSession: ObservableObject {
 
     /// Schedule a domain message for later: create a draft (with any attachments),
     /// then schedule it for `date`. Returns success.
-    func scheduleSend(conversationId: String?, from: String, to: String, cc: String?, subject: String?,
+    func scheduleSend(conversationId: String?, from: String, to: String, cc: String?, bcc: String? = nil, subject: String?,
                       bodyPlain typed: String, attachments: [OutgoingAttachment] = [], at date: Date,
                       orgId: String? = nil, signature: MailSignature? = nil) async -> Bool {
         guard let orgId = orgId ?? currentOrgId else { return false }
         let (bodyPlain, bodyHtml) = MailSignature.body(plain: typed, signature: signature)
         do {
-            let draft = try await client.createDraft(orgId: orgId, from: from, to: to, cc: cc,
+            let draft = try await client.createDraft(orgId: orgId, from: from, to: to, cc: cc, bcc: bcc,
                                                      subject: subject, bodyPlain: bodyPlain, bodyHtml: bodyHtml,
                                                      conversationId: conversationId)
             for a in attachments {

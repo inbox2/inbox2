@@ -257,7 +257,7 @@ function coreActions(conv, { onMarkReadUnread, onArchive, onSpam, onTrash, execu
 }
 
 // ── Single conversation context menu (right-click on list item) ──
-export function conversationContextMenuItems(conv, { onReply, onReplyAll, onForward, onMarkReadUnread, onArchive, onSpam, onTrash, executePriority, onMoveToInbox, manualTriage, folderRole }) {
+export function conversationContextMenuItems(conv, { onReply, onReplyAll, onForward, onMarkReadUnread, onArchive, onSpam, onTrash, executePriority, onMoveToInbox, manualTriage, folderRole, onUnsubscribe }) {
   return [
     // Reply section only where a composer is reachable (no onReply → surface
     // without a reading pane, e.g. the Spaces dashboard strips).
@@ -267,12 +267,19 @@ export function conversationContextMenuItems(conv, { onReply, onReplyAll, onForw
       { value: 'forward', icon: 'arrowshape.turn.up.right', label: 'Forward', shortcut: shortcutHint('forward'), onSelect: onForward },
       { separator: true },
     ] : []),
+    ...unsubscribeItem(onUnsubscribe),
     ...coreActions(conv, { onMarkReadUnread, onArchive, onSpam, onTrash, executePriority, onMoveToInbox, manualTriage, folderRole }),
   ];
 }
 
+// Only on mail with an unsubscribe footer, where a handler is wired (desktop,
+// connected mailboxes). Same place in the right-click and the ellipsis menu.
+const unsubscribeItem = (onUnsubscribe) => (onUnsubscribe
+  ? [{ value: 'unsubscribe', icon: 'nosign', label: 'Unsubscribe', onSelect: onUnsubscribe }, { separator: true }]
+  : []);
+
 // ── Per-message action menu (ellipsis button on a message card) ──
-export function messageActionMenuItems(conv, { onReply, onReplyAll, onForward, onDetails, onSource, onExportEml, onMarkReadUnread, onArchive, onSpam, onTrash, executePriority, detailsOpen, onCreateRule, onMoveToInbox, manualTriage, folderRole }) {
+export function messageActionMenuItems(conv, { onReply, onReplyAll, onForward, onDetails, onSource, onExportEml, onMarkReadUnread, onArchive, onSpam, onTrash, executePriority, detailsOpen, onCreateRule, onMoveToInbox, manualTriage, folderRole, onUnsubscribe }) {
   return [
     { value: 'reply', icon: 'arrowshape.turn.up.left', label: 'Reply', shortcut: shortcutHint('reply'), onSelect: onReply },
     { value: 'reply-all', icon: 'arrowshape.turn.up.left.2', label: 'Reply all', shortcut: shortcutHint('reply-all'), onSelect: onReplyAll },
@@ -284,6 +291,7 @@ export function messageActionMenuItems(conv, { onReply, onReplyAll, onForward, o
     { separator: true },
     // "Create rule" only appears where a handler is wired (desktop reading pane).
     ...(onCreateRule ? [{ value: 'create_rule', icon: 'arrow.triangle.branch', label: 'Create rule…', onSelect: onCreateRule }, { separator: true }] : []),
+    ...unsubscribeItem(onUnsubscribe),
     ...coreActions(conv, { onMarkReadUnread, onArchive, onSpam, onTrash, executePriority, onMoveToInbox, manualTriage, folderRole }),
   ];
 }

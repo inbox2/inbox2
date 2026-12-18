@@ -507,6 +507,7 @@ export default function ComposePopup({ draft, index = 0 }) {
         fromAddress={draft.fromAddress}
         bccAddress={draft.bccAddress}
         subject={draft.subject}
+        orgSlug={draft.orgId}
         fromIdentities={fromIdentities}
         onToChange={v => handleFieldChange('toAddress', v)}
         onCcChange={v => handleFieldChange('ccAddress', v)}

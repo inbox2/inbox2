@@ -31,6 +31,7 @@ import { normalize } from '../../hooks/useUnifiedInbox';
 import { suggestLocalQuery } from '../../lib/searchSuggest';
 import { CONV_ACTION, REMOVAL_ACTIONS, REVERSE_VERB, STATUS_FORWARD_ACTION, REMOVAL_PAST_TENSE, ACTION_ICON, conversationContextMenuItems, bulkActionMenuItems, commitAction, unreadDelta } from '../../lib/conversationActions';
 import useManualTriage, { manualTriageTarget } from '../../hooks/useManualTriage';
+import useThreadUnsubscribe from '../../hooks/useThreadUnsubscribe';
 import useUnreadStore from '../../stores/unreadStore';
 import { CONV_STATUS, DISCARDED_STATUSES, statusNotIn } from '../../lib/conversationStatus';
 // Trash and Spam stay out of results unless in:anywhere says otherwise (Gmail's
@@ -656,6 +657,7 @@ export default function SearchResultsView() {
   // Right-click inside a multi-selection → the batch menu; otherwise the
   // single-conversation menu for the row under the cursor.
   const contextIsBulk = ctxConv && selectedIds.size > 1 && selectedIds.has(ctxConv.id);
+  const ctxUnsubscribe = useThreadUnsubscribe(contextIsBulk ? null : ctxConv, (c) => performResultAction(c, CONV_ACTION.TRASH));
   const ctxManualTriage = useManualTriage(contextIsBulk ? null : manualTriageTarget(ctxConv, orgId));
   const contextMenuItems = !ctxConv ? [] : contextIsBulk ? bulkActionMenuItems(selectedIds, {
     hasUnread: hasUnreadInSelection,
@@ -678,6 +680,7 @@ export default function SearchResultsView() {
     onTrash: () => performResultAction(ctxConv, CONV_ACTION.TRASH),
     onMoveToInbox: () => performResultAction(ctxConv, CONV_ACTION.MOVE_TO_INBOX),
     manualTriage: ctxManualTriage,
+    onUnsubscribe: ctxUnsubscribe,
     // triageSubmenu passes (convIds, quadrantKey); clearing = both flags off.
     executePriority: (_ids, key) => applyResultPriority(
       ctxConv,

@@ -135,6 +135,16 @@ final class MxMirror {
         }
     }
 
+    /// Read, archived, deleted or spam: the thread needs no card on the Vision Pro panel.
+    func conversationHandled(orgId: String, id: String) async -> Bool {
+        guard let userKey else { return false }
+        let store = self.store
+        return await store.read { store in
+            // `complete: false`: one known thread, so history still being read is no reason to pass.
+            store.mxOrg(orgId, userKey: userKey, complete: false).flatMap { store.mxConversationHandled(org: $0, id: id) }
+        } ?? false
+    }
+
     func tags(orgId: String) async -> [CloudTag]? {
         await directory(orgId, "tags") { (r: CloudTagsResponse) in r.tags }
     }

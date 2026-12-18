@@ -7,7 +7,7 @@ import ConfirmDialog from '../ConfirmDialog'
 import DropdownMenu from '../DropdownMenu/DropdownMenu'
 import AIComposePopup from '../AIComposePopup/AIComposePopup'
 import { triageSubmenu } from '../../lib/conversationActions'
-import { displayName, replyFromAddress } from '../../lib/emailAddress'
+import { displayName, replyFromAddress, replyToAddress } from '../../lib/emailAddress'
 import useFromIdentities from '../../hooks/useFromIdentities'
 import useDrafts from '../../hooks/useDrafts'
 import api from '../../lib/localFirstApi'
@@ -25,7 +25,7 @@ function buildQuotedHtml(messages) {
 export default function Composer({
   placeholder = 'Reply... (/ for commands)',
   conversationId,
-  replyTo,
+  replyTo: threadSender,
   replySubject,
   defaultFrom = '',
   messages,
@@ -37,7 +37,11 @@ export default function Composer({
   const { createDraft, sendInline } = useDrafts()
   // Reply from the address the thread was sent to, not the page default.
   const fromIdentities = useFromIdentities()
-  const fromAddress = replyFromAddress(messages?.[messages.length - 1], fromIdentities, defaultFrom)
+  const lastMessage = messages?.[messages.length - 1]
+  const fromAddress = replyFromAddress(lastMessage, fromIdentities, defaultFrom)
+  // The newest message decides, as in the popup: on a thread you wrote last, its
+  // own sender is you. A sealed, locked message names nobody yet.
+  const replyTo = replyToAddress(lastMessage, fromAddress) || threadSender
   // The From address's signature goes under the reply (spec 8.1.7). Read when
   // sending, so a quick first reply still waits for it.
   const fromOrgId = fromIdentities.find((i) => i.email.toLowerCase() === (fromAddress || '').toLowerCase())?.orgId
@@ -81,6 +85,20 @@ export default function Composer({
     document.addEventListener('inline-compose-reply', onReply)
     return () => document.removeEventListener('inline-compose-reply', onReply)
   }, [])
+
+  // A smart reply goes into the field, under what is already there, to edit and send.
+  useEffect(() => {
+    const onPick = (e) => {
+      const ta = textareaRef.current
+      const { reply, conversationId: target } = e.detail || {}
+      if (!ta || !reply || target !== conversationId) return
+      ta.value = ta.value.trim() ? `${ta.value.trimEnd()}\n${reply}` : reply
+      setHasText(true)
+      ta.focus()
+    }
+    document.addEventListener('smart-reply-selected', onPick)
+    return () => document.removeEventListener('smart-reply-selected', onPick)
+  }, [conversationId])
 
   // The reply threads under the newest message in the conversation — its key
   // rides along so the engine can hydrate In-Reply-To/References at send time.

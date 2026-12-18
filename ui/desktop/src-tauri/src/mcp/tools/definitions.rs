@@ -375,5 +375,41 @@ pub fn tool_definitions() -> Vec<ToolDefinition> {
                 "required": ["chat_id", "message_id"]
             }),
         },
+        // ── Discord (read only: what the Discord client on this computer has shown Inbox2) ──
+        ToolDefinition {
+            name: "discord_channels".into(),
+            description: "List the person's Discord text channels by server, with the number of stored messages and the time of the newest; `query` filters by server or channel name. DMs and group DMs are channels of the server \"Direct messages\", named after the other person or the group; one is listed after its first new message since Discord was connected. Messages are stored from the day Discord was connected, so older ones can be missing. Times are local.".into(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Part of a server or channel name" }
+                }
+            }),
+        },
+        ToolDefinition {
+            name: "discord_messages".into(),
+            description: "The newest stored messages of one Discord channel, oldest first. Pass the first message's id as `before` for the page before it. Attachments are links, which Discord expires.".into(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "channel_id": { "type": "string", "description": "From discord_channels or discord_search" },
+                    "limit": { "type": "integer", "default": 50 },
+                    "before": { "type": "string", "description": "A message id: return the messages before it" }
+                },
+                "required": ["channel_id"]
+            }),
+        },
+        ToolDefinition {
+            name: "discord_search".into(),
+            description: "Search stored Discord messages (author, text, link previews) across all channels; every word must appear. Newest first.".into(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string" },
+                    "limit": { "type": "integer", "default": 50 }
+                },
+                "required": ["query"]
+            }),
+        },
     ]
 }

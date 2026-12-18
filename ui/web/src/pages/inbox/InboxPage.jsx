@@ -51,6 +51,7 @@ import { accountIconSrc } from '../../lib/providerTypes';
 import { initializeInference, initializeGenerative } from '../../lib/ai';
 import useInboxConversations from '../../hooks/useInboxConversations';
 import useManualTriage, { manualTriageTarget } from '../../hooks/useManualTriage';
+import useThreadUnsubscribe from '../../hooks/useThreadUnsubscribe';
 import useFolderViews from '../../hooks/useFolderViews';
 import usePanelResize from '../../hooks/usePanelResize';
 import useViewsAndTags from '../../hooks/useViewsAndTags';
@@ -468,6 +469,7 @@ export default function InboxPage() {
   // Right-clicking inside a multi-selection shows the batch menu (acts on every
   // selected row); otherwise the single-conversation menu for the clicked row.
   const contextIsBulk = contextMenu.conv && selectedIds.size > 1 && selectedIds.has(contextMenu.conv.id);
+  const contextUnsubscribe = useThreadUnsubscribe(contextIsBulk ? null : contextMenu.conv, (c) => executeAction([c.id], CONV_ACTION.TRASH));
   const contextManualTriage = useManualTriage(contextIsBulk ? null : manualTriageTarget(contextMenu.conv, orgId));
   // "Move to Inbox" is offered when the FOLDER in view is spam/trash/archived —
   // not a per-row status (a Gmail thread can sit in the inbox with an 'archived'
@@ -499,6 +501,7 @@ export default function InboxPage() {
           folderRole,
           executePriority,
           manualTriage: contextManualTriage,
+          onUnsubscribe: contextUnsubscribe,
         });
 
   return (

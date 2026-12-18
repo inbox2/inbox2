@@ -3,54 +3,6 @@ import ImageIO
 import PhotosUI
 import UniformTypeIdentifiers
 
-/// A reply/forward/new-message prefill. Reply and Forward seed this from the open
-/// conversation; a blank one is a fresh compose.
-struct ComposeDraft: Identifiable {
-    let id = UUID()
-    /// Set when resuming a locally-saved draft, so save/send can update/remove it.
-    var savedDraftId: UUID? = nil
-    var fromAccountKey: String? = nil
-    /// Set for a reply: the thread being answered — marked read once the reply is
-    /// accepted. For an inbox2-domain reply it's also the thread the cloud send
-    /// attaches to (routing itself keys off the from identity, not this).
-    var conversationId: String? = nil
-    var fromEmailOverride: String? = nil
-    var to = ""
-    var cc = ""
-    var bcc = ""
-    var subject = ""
-    var body = ""
-    /// Set for a reply: the local key of the message being replied to. The engine
-    /// hydrates In-Reply-To/References (+ Gmail threadId) from it at send time so
-    /// the reply threads for us and for every recipient.
-    var replyToMessageKey: String? = nil
-    /// Attachments to seed the composer with. Forward seeds *pending* ones (a
-    /// `download` ref, no bytes) so the sheet opens instantly and ComposeView
-    /// downloads them in-screen, showing a spinner and blocking Send until done.
-    var attachments: [Attachment] = []
-
-    /// A seeded file: either resolved bytes, or a `download` ref to fetch
-    /// in-screen. `forward(...)` builds the pending variant.
-    struct Attachment: Identifiable {
-        let id = UUID()
-        let filename: String
-        let mimeType: String?
-        var data: Data? = nil
-        var download: Download? = nil
-
-        struct Download {
-            let accountKey: String
-            let messageKey: String
-            let attachmentId: String
-        }
-
-        /// A pending forward whose bytes haven't been downloaded yet.
-        static func pending(filename: String, mimeType: String?, download: Download) -> Attachment {
-            Attachment(filename: filename, mimeType: mimeType, data: nil, download: download)
-        }
-    }
-}
-
 /// Compose sheet — From (account picker) / To / Cc / Bcc / Subject / body +
 /// attachments. Ported from the desktop ComposePopup; Send goes through the
 /// engine's outbox (durable). cc/bcc/attachments are real, for end-to-end testing.
@@ -94,11 +46,16 @@ struct ComposeView: View {
     /// Set by every explicit exit (save/discard/send) so the onDisappear autosave
     /// only fires for the implicit ones — swipe-down, parent tearing the sheet down.
     @State private var resolved = false
+    /// What compose opened with: an untouched reply is not a draft.
+    @State private var opened: [String]
+    private let onClose: (() -> Void)?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showSchedule = false
     @State private var scheduleDate = Date().addingTimeInterval(3600)
     @EnvironmentObject private var draftStore: DraftStore
 
-    init(draft: ComposeDraft = ComposeDraft()) {
+    init(draft: ComposeDraft = ComposeDraft(), onClose: (() -> Void)? = nil) {
+        self.onClose = onClose
         // A new message from an address folder you can reply as starts From that address.
         let folderFrom = draft.fromAccountKey == nil && draft.fromEmailOverride == nil ? AddressFolderStore.shared.replyAs : nil
         _fromAccountKey = State(initialValue: draft.fromAccountKey ?? folderFrom?.orgId)
@@ -111,23 +68,44 @@ struct ComposeView: View {
         _subject = State(initialValue: draft.subject)
         _messageBody = State(initialValue: draft.body)
         _showCcBcc = State(initialValue: !draft.cc.isEmpty || !draft.bcc.isEmpty)
-        _draftId = State(initialValue: draft.savedDraftId ?? UUID())
+        _draftId = State(initialValue: draft.storeId)
         // Forward seeds files up-front (bytes downloaded before the sheet opened).
-        _attachments = State(initialValue: draft.attachments.map {
-            PickedAttachment(filename: $0.filename, mimeType: $0.mimeType, data: $0.data, download: $0.download)
-        })
+        let files = draft.attachments.map {
+            PickedAttachment(id: $0.id, filename: $0.filename, mimeType: $0.mimeType, data: $0.data, download: $0.download)
+        }
+        _attachments = State(initialValue: files)
+        _opened = State(initialValue: draft.unsaved ? [] : Self.fingerprint(
+            to: draft.to, cc: draft.cc, bcc: draft.bcc, subject: draft.subject, body: draft.body, files: files,
+            from: [draft.fromAccountKey ?? folderFrom?.orgId, draft.fromEmailOverride ?? folderFrom?.address]))
     }
 
     private var hasContent: Bool {
-        !(to + cc + bcc + subject + messageBody).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !attachments.isEmpty || !(to + cc + bcc + subject + messageBody).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+
+    /// Recipients are compared as lists: the field writes back its own spacing.
+    private static func fingerprint(to: String, cc: String, bcc: String, subject: String, body: String,
+                                    files: [PickedAttachment], from: [String?]) -> [String] {
+        let people = [to, cc, bcc].map { list in
+            RecipientTokenField.splitList(list).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ",")
+        }
+        return people + [subject, body] + from.map { $0 ?? "" } + files.map(\.id.uuidString)
+    }
+    private var current: [String] {
+        Self.fingerprint(to: to, cc: cc, bcc: bcc, subject: subject, body: messageBody, files: attachments,
+                         from: [fromAccountKey, fromEmailOverride])
+    }
+    /// Something here would be lost on close.
+    private var changed: Bool { hasContent && current != opened }
+    /// A saved draft with everything taken out: nothing is left to keep.
+    private var emptied: Bool { !hasContent && draftStore.drafts.contains { $0.id == draftId } }
 
     private var p: ThemePalette { theme.palette }
 
     /// A file on the draft: user-picked ones carry `data` immediately; forwarded
     /// ones start pending (a `download` ref) and ComposeView fills `data` in-screen.
     private struct PickedAttachment: Identifiable {
-        let id = UUID()
+        var id = UUID()
         let filename: String
         let mimeType: String?
         var data: Data? = nil
@@ -243,13 +221,13 @@ struct ComposeView: View {
                 }
             }
             // Light mode: one flat white sheet — the body editor melts into it.
-            .background((p.isDark ? p.bgBase : p.bgElevated).ignoresSafeArea())
-            .navigationTitle("New message")
+            .background((p.isDark ? p.ground : p.bgElevated).ignoresSafeArea())
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Cancel") {
-                        if hasContent { showSaveDialog = true } else { discardDraft() }
+                        if changed { showSaveDialog = true } else { if emptied { draftStore.delete(id: draftId) }; close() }
                     }.foregroundStyle(p.textSecondary)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -323,23 +301,48 @@ struct ComposeView: View {
             }
             // Swipe-down with content behaves like Cancel: the gesture is refused and
             // the same dialog asks what to do.
-            .interactiveDismissDisabled(hasContent)
+            .interactiveDismissDisabled(changed)
             .background(DismissAttemptHook { showSaveDialog = true })
             // The presenter tearing the sheet down (nav from a notification, …) has
             // no gesture to refuse — keep the text instead of losing it.
-            .onDisappear { if !resolved && hasContent { persistDraft() } }
+            .onDisappear { keepDraft() }
+            // And while you write: an app the system stops never disappears politely.
+            .task(id: current) {
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled { keepDraft() }
+            }
+            .onChange(of: scenePhase) { _, now in if now == .background { keepDraft() } }
         }
+    }
+
+    /// Several windows can be open on Apple Vision Pro: the subject tells them apart.
+    private var title: String {
+        #if os(visionOS)
+        if !subject.isEmpty { return subject }
+        #endif
+        if conversationId != nil { return "Reply" }
+        return subject.lowercased().hasPrefix("fwd:") ? "Forward" : "New message"
+    }
+
+    private func keepDraft() {
+        if resolved || sending { return }
+        if changed { persistDraft() } else if emptied { draftStore.delete(id: draftId) }
     }
 
     private func persistDraft() {
         draftStore.save(SavedDraft(id: draftId, fromAccountKey: resolvedFromKey,
-                                   to: to, cc: cc, bcc: bcc, subject: subject, body: messageBody))
+                                   to: to, cc: cc, bcc: bcc, subject: subject, body: messageBody,
+                                   conversationId: conversationId, fromEmailOverride: fromEmailOverride,
+                                   replyToMessageKey: replyToMessageKey),
+                        files: attachments.filter { !$0.failed }.map {
+                            ComposeDraft.Attachment(id: $0.id, filename: $0.filename, mimeType: $0.mimeType, data: $0.data, download: $0.download)
+                        })
     }
 
     /// Every explicit exit goes through here so the autosave stays quiet.
     private func close() {
         resolved = true
-        dismiss()
+        if let onClose { onClose() } else { dismiss() }
     }
 
     private func saveDraft() {
@@ -421,7 +424,11 @@ struct ComposeView: View {
                     Image(systemName: "chevron.up.chevron.down").font(AppFont.xs3(.regular)).foregroundStyle(p.textTertiary)
                     Spacer()
                 }
+                .visionHover(RoundedRectangle(cornerRadius: Radius.md))
             }
+            #if os(visionOS)
+            .buttonStyle(.plain)
+            #endif
         }
         .padding(.vertical, Space.s2)
         .composeRow(p)
@@ -474,6 +481,13 @@ struct ComposeView: View {
             .keycapSurface(.secondary, radius: 9)
     }
 
+    /// A window has the room a sheet above a keyboard has not.
+    #if os(visionOS)
+    private static let bodyHeight: CGFloat = 420
+    #else
+    private static let bodyHeight: CGFloat = 200
+    #endif
+
     private var bodyEditor: some View {
         ZStack(alignment: .topLeading) {
             if messageBody.isEmpty {
@@ -484,7 +498,7 @@ struct ComposeView: View {
             TextEditor(text: $messageBody)
                 .font(AppFont.base).foregroundStyle(p.textPrimary)
                 .scrollContentBackground(.hidden)
-                .frame(minHeight: 200)
+                .frame(minHeight: Self.bodyHeight)
         }
         .padding(Space.s2)
         .background(p.isDark ? p.bgInput : .clear)
@@ -554,12 +568,15 @@ struct ComposeView: View {
                     }
                     #endif
                 } label: {
-                    secondaryButton(Label("Attach", systemImage: "paperclip"))
+                    secondaryButton(Label("Attach", systemImage: "paperclip")).visionHover(Capsule())
                 }
+                #if os(visionOS)
+                .buttonStyle(.plain)
+                #endif
                 Spacer()
                 if !showCcBcc {
                     Button { withAnimation { showCcBcc = true } } label: {
-                        secondaryButton(Text("Add Cc/Bcc"))
+                        secondaryButton(Text("Add Cc/Bcc")).visionHover(Capsule())
                     }.buttonStyle(.plain)
                 }
             }
@@ -651,7 +668,7 @@ struct ComposeView: View {
             }
             Task {
                 let ok = await cloud.send(conversationId: conversationId, from: fromEmail, to: to,
-                                          cc: cc.isEmpty ? nil : cc,
+                                          cc: cc.isEmpty ? nil : cc, bcc: bcc.isEmpty ? nil : bcc,
                                           subject: subject.isEmpty ? nil : subject, bodyPlain: messageBody,
                                           attachments: domainAtts, orgId: key,
                                           signature: signatureOff ? nil : signature)
@@ -712,7 +729,7 @@ struct ComposeView: View {
         }
         Task {
             let ok = await cloud.scheduleSend(conversationId: conversationId, from: fromEmail, to: to,
-                                              cc: cc.isEmpty ? nil : cc,
+                                              cc: cc.isEmpty ? nil : cc, bcc: bcc.isEmpty ? nil : bcc,
                                               subject: subject.isEmpty ? nil : subject, bodyPlain: messageBody,
                                               attachments: atts, at: scheduleDate, orgId: resolvedFromKey,
                                               signature: signatureOff ? nil : signature)

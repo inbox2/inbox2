@@ -1,32 +1,53 @@
 # Apple Vision Pro
 
 inbox2 on Apple Vision Pro is the iOS app (`ui/ios/`), built for visionOS from the same
-target. It adds three things the iPhone does not have: a **command panel** for incoming
-mail, a **window per thread**, and the full iOS UI as the **main window**. Decided on
+target. It adds what the iPhone does not have: a **command panel** for incoming mail, the
+conversation list as the **main window**, a **preview window** for the selected thread, a
+**window per thread**, and windows for the calendar and Lore. Decided on
 2026-12-03: one target, `#if os(visionOS)` for what differs, one window per item.
 
 ## Windows
 
 | Scene | id | What it is |
 |---|---|---|
-| `Window` | `main` | One only, so Inbox brings it forward; reopened, it goes back to the right of the panel. The iOS app (tabs, inbox, calendar, settings) with its ornaments around it: see **Around the main window**. |
+| `Window` | `main` | The conversation list and nothing else (600 pt wide). One only, so Inbox brings it forward; reopened, it goes back to the right of the panel. The folders, channels and Touch Strip float around it: see **Around the main window**. |
+| `Window` | `preview` | The thread selected in the list, at the list's right. A tap on a row opens it, another tap changes its thread, and it closes when nothing is selected. Never there at launch. |
 | `Window` | `panel` | The command panel. Plain style (each card is its own glass), placed to the left of the main window (Lore opens at its right), and only as tall as its cards (`.windowResizability(.contentSize)`), so the grab bar sits right under the last card; one only. Opens with the app. |
 | `Window` | `lore` | Lore, the panel that sits beside the reader on an iPad, as a window of its own: you move and resize it apart from the inbox. The reader's toolbar button (or ⇧⌘L, or the palette) opens it at the right of the main window; one only. |
 | `voice` | The Bridge's live voice orb (docs/iOS-App.md "Bridge live voice"): a plain window with the orb, the captions, Mute and End. Lore's mic opens it; closing it ends the session; never there at launch. |
-| `WindowGroup(for: ThreadRef)` | `thread` | One thread. Opening the same thread again brings its window forward. |
+| `Window` | `calendar` | The calendar. Its round button opens the month, the time zone and what is coming up at its left (`CalendarWindow`). |
+| `WindowGroup(for: ThreadRef)` | `thread` | One thread, until you close it. A double tap on a row, the preview's window button, or a card opens it. Opening the same thread again brings its window forward. |
+| `WindowGroup(for: UUID)` | `compose` | One message being written. New message, Reply and Forward all open it (`composer(item:)` in `Views/ComposeOpener.swift`, a sheet on iPhone and iPad). It stands at the list's right, or at the left of the open mail, so you read it while you answer. The value is the draft's id: opening a saved draft that is already open brings its window forward. Not brought back at launch; an unsent message is in Drafts. |
 
-Code: `Sources/Vision/` (`CommandQueue.swift`, `CommandPanel.swift`, `ThreadWindow.swift`)
+**Tap or double tap.** `SplitReader.tapped` waits 280 ms before it shows the preview, so a
+double tap never flashes it open first.
+
+**An open window is not opened again.** `openWindow` on a window that is up moves it in
+front of the person, on top of the list, whatever its placement says. Code that opens a
+window by itself goes through `VisionWindows.openIfClosed`; each one-only window reports
+itself with `TracksWindow`. Only a button that asks for the window calls `openWindow`.
+
+**Glass.** Dark themes have no ground of their own here: `ThemePalette.glass` derives white
+ink, see-through cards and lighter accents, and `ground` is a light smoke on the window's
+glass. Light themes keep their solid ground, because dark ink does not read on glass.
+
+**No window tint.** `windowTint` is nil here. A plain button or menu stands on a platter
+filled with the tint, so the accent hid accent-coloured icons, and a menu paints its own
+icons with the tint: `.tint(.clear)` on a `Menu` removes them.
+
+Code: `Sources/Vision/` (`VisionShell.swift`, `CommandQueue.swift`, `CommandPanel.swift`, `ThreadWindow.swift`)
 and the `#if os(visionOS)` scenes in `Inbox2App.swift`.
 
 ## Around the main window
 
-On Apple Vision Pro the iPad shell keeps less inside its window. Three ornaments sit
-around it and move with it (`Sources/Vision/ShellOrnaments.swift`, applied in
-`IPadShell.body`; the Incoming button is in `OpensCommandPanel`):
+Nothing but the list is inside the window. Its ornaments sit around it and move with it
+(`VisionShell.swift` and `ShellOrnaments.swift`, applied in `IPadShell.body`; the Incoming
+button is in `OpensCommandPanel`):
 
 | Where | What |
 |---|---|
 | Above, centre | The channels, one glass circle each. A tap switches the inbox (`ChromeModel.pendingChannel`); `InboxListView` publishes the list and the selection (`visionChannels`, `visionChannel`) and leaves its own channel row out. Mail section only. |
+| Above, left corner | The folder button. It opens a glass panel at the window's left with the folders, and Lore, Calendar and Settings under them; a pick closes it (`VisionNavigator`). Incoming stands at that side and an ornament cannot go in front of another window, so Incoming fades while the panel is open. |
 | Above, right corner | The Incoming button: brings the command panel back. |
 | Below | The Touch Strip, as a capsule. The window's grab bar sits under it. |
 

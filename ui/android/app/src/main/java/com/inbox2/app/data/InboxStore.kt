@@ -467,7 +467,8 @@ class InboxStore(private val dbPath: String) {
     fun contacts(): List<Contact> = synchronized(lock) {
         contactsCache?.let { return it }
         val d = db ?: return emptyList()
-        val sql = "SELECT from_address, to_address, updated_at FROM conversations WHERE ${statusNotIn(ConvStatusValue.discarded)}"
+        val sql = "SELECT from_address, to_address, updated_at FROM conversations WHERE ${statusNotIn(ConvStatusValue.discarded)}" +
+            " UNION ALL SELECT from_address, to_address, updated_at FROM mx_conversations WHERE ${statusNotIn(ConvStatusValue.discarded)}"
         val rows = mapAll(d, sql, emptyList()) { Triple(it.s(0), it.s(1), it.s(2)) }
         val buckets = recencyBuckets()
         val map = HashMap<String, Ranked>() // email → (name, total, score)
