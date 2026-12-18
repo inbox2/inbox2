@@ -26,7 +26,8 @@ enum ReplyComposer {
     static func attributedQuote(_ m: Message?, fallbackSnippet: String) -> String {
         guard let m else { return "" }
         // Many mails carry only HTML: its text, not the first line the list shows.
-        let text = [m.bodyPlain, m.bodyHTML].compactMap { $0 }.first { !$0.isEmpty }.map(MessageView.plainText) ?? ""
+        let plain = m.bodyPlain ?? ""
+        let text = plain.isEmpty ? (m.bodyHTML).map { MessageView.plainText(from: $0) } ?? "" : plain
         let body = text.isEmpty ? fallbackSnippet : text
         return "On \(m.time), \(m.sender) <\(m.email)> wrote:\n\(quoteLines(body))"
     }

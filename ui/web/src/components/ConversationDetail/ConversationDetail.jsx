@@ -195,7 +195,6 @@ export default function ConversationDetail({ conversation: rawConversation, defa
         messages={conversation.messages}
         orgId={orgId}
         executePriority={executePriority}
-        placeholder={conversation.from_address ? `Reply to ${senderName(conversation.from_address)}…  (/ for commands)` : undefined}
       />
       )}
     </>

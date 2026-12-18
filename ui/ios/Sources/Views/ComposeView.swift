@@ -42,6 +42,8 @@ struct ComposeView: View {
     @State private var sendErrorExpanded = false
     @State private var allContacts: [Contact] = []
     @State private var draftId: UUID
+    @State private var autosaved = false
+    @State private var rewrote = false
     @State private var showSaveDialog = false
     /// Set by every explicit exit (save/discard/send) so the onDisappear autosave
     /// only fires for the implicit ones — swipe-down, parent tearing the sheet down.
@@ -98,7 +100,15 @@ struct ComposeView: View {
     /// Something here would be lost on close.
     private var changed: Bool { hasContent && current != opened }
     /// A saved draft with everything taken out: nothing is left to keep.
-    private var emptied: Bool { !hasContent && draftStore.drafts.contains { $0.id == draftId } }
+    private var inStore: Bool { draftStore.drafts.contains { $0.id == draftId } }
+    /// The text is back as it opened: remove a copy this screen made by itself (or one with
+    /// everything taken out), and put a draft that was open before back as it was.
+    private func settleSaved() {
+        guard !changed, inStore else { return }
+        if !hasContent || autosaved { draftStore.delete(id: draftId) } else if rewrote { persistDraft() }
+        autosaved = false
+        rewrote = false
+    }
 
     private var p: ThemePalette { theme.palette }
 
@@ -227,7 +237,7 @@ struct ComposeView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Cancel") {
-                        if changed { showSaveDialog = true } else { if emptied { draftStore.delete(id: draftId) }; close() }
+                        if changed { showSaveDialog = true } else { settleSaved(); close() }
                     }.foregroundStyle(p.textSecondary)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -305,13 +315,13 @@ struct ComposeView: View {
             .background(DismissAttemptHook { showSaveDialog = true })
             // The presenter tearing the sheet down (nav from a notification, …) has
             // no gesture to refuse — keep the text instead of losing it.
-            .onDisappear { keepDraft() }
+            .onDisappear { keepDraft(closing: true) }
             // And while you write: an app the system stops never disappears politely.
             .task(id: current) {
                 try? await Task.sleep(for: .seconds(2))
                 if !Task.isCancelled { keepDraft() }
             }
-            .onChange(of: scenePhase) { _, now in if now == .background { keepDraft() } }
+            .onChange(of: scenePhase) { _, now in if now == .background { keepDraft(closing: true) } }
         }
     }
 
@@ -324,9 +334,16 @@ struct ComposeView: View {
         return subject.lowercased().hasPrefix("fwd:") ? "Forward" : "New message"
     }
 
-    private func keepDraft() {
-        if resolved || sending { return }
-        if changed { persistDraft() } else if emptied { draftStore.delete(id: draftId) }
+    /// Only a close (or the app going to the background) removes or restores a saved copy:
+    /// a pause while you rewrite is not one.
+    private func keepDraft(closing: Bool = false) {
+        if resolved { return } // a send that fails must leave the text saved; one that works deletes the draft after
+        if changed {
+            if inStore { rewrote = true } else { autosaved = true }
+            persistDraft()
+        } else if closing {
+            settleSaved()
+        }
     }
 
     private func persistDraft() {
@@ -334,7 +351,7 @@ struct ComposeView: View {
                                    to: to, cc: cc, bcc: bcc, subject: subject, body: messageBody,
                                    conversationId: conversationId, fromEmailOverride: fromEmailOverride,
                                    replyToMessageKey: replyToMessageKey),
-                        files: attachments.filter { !$0.failed }.map {
+                        files: attachments.filter { !$0.failed || $0.download != nil }.map { // a failed download is tried again on reopen
                             ComposeDraft.Attachment(id: $0.id, filename: $0.filename, mimeType: $0.mimeType, data: $0.data, download: $0.download)
                         })
     }

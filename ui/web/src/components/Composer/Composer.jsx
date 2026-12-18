@@ -23,7 +23,7 @@ function buildQuotedHtml(messages) {
 }
 
 export default function Composer({
-  placeholder = 'Reply... (/ for commands)',
+  placeholder: givenPlaceholder,
   conversationId,
   replyTo: threadSender,
   replySubject,
@@ -42,6 +42,8 @@ export default function Composer({
   // The newest message decides, as in the popup: on a thread you wrote last, its
   // own sender is you. A sealed, locked message names nobody yet.
   const replyTo = replyToAddress(lastMessage, fromAddress) || threadSender
+  // The field names the person Send goes to.
+  const placeholder = givenPlaceholder || (replyTo ? `Reply to ${displayName(replyTo)}…  (/ for commands)` : 'Reply... (/ for commands)')
   // The From address's signature goes under the reply (spec 8.1.7). Read when
   // sending, so a quick first reply still waits for it.
   const fromOrgId = fromIdentities.find((i) => i.email.toLowerCase() === (fromAddress || '').toLowerCase())?.orgId
