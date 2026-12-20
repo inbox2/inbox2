@@ -672,7 +672,9 @@ INSERT OR IGNORE INTO vector_settings (key, value) VALUES
   ('embedding_window', '1_year'),
   ('embedding_batch_size', '50'),
   ('embedding_model', 'all-MiniLM-L6-v2'),
-  ('mcp_server_enabled', 'true'),
+  -- Off for a new database. This file is run again on every open, and INSERT OR
+  -- IGNORE keeps the value an existing install already has.
+  ('mcp_server_enabled', 'false'),
   ('mcp_permission_default', 'read'),
   ('agent_auto_approve', 'false'),
   ('agentic_filters_enabled', 'false');

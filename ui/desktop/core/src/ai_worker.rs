@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use crate::bridge::agent::{self, BridgeConfig, GenSource};
+use crate::bridge::agent::{self, BridgeConfig};
 use crate::bridge::{prompts, LocalGenerator};
 use crate::sync::engine::{event, SyncEngine};
 use crate::sync::ics::DetectedMeeting;
@@ -105,7 +105,7 @@ impl TriageWorker {
         let generator = self.engine.generator_handle();
         // The summary lane is optional: when it can't run, summaries fall back to
         // the deterministic subject/snippet pair instead of blocking triage.
-        let summary_cfg = summary_lane_ready(&cfg, generator.as_ref()).await.then_some(&cfg);
+        let summary_cfg = agent::lane_ready(&cfg, generator.as_ref()).await.then_some(&cfg);
         // Deferred jobs (a transient Jev failure) come back after their backoff.
         match self.engine.store().reactivate_deferred_triage() {
             Ok(n) if n > 0 => log::info!("[triage] reactivated {n} deferred job(s)"),
@@ -504,16 +504,6 @@ enum JevStep {
     Pause,
 }
 
-/// Whether the summary lane can generate right now. On-device falls back to
-/// OpenAI when a key is present (see `agent::on_device_or_openai`), so either counts.
-async fn summary_lane_ready(cfg: &BridgeConfig, generator: Option<&Arc<dyn LocalGenerator>>) -> bool {
-    let has_key = cfg.openai_key.as_deref().is_some_and(|k| !k.is_empty());
-    match cfg.generation {
-        GenSource::OpenAi => has_key,
-        GenSource::OnDevice => has_key || matches!(generator, Some(g) if g.is_available().await),
-    }
-}
-
 /// Ask Jev about one thread: label (when `ask_label`), priority, and space (when
 /// `spaces` is non-empty), read per the contract. Shared by the worker, the
 /// forced re-run and the eval harness.
@@ -903,7 +893,7 @@ pub async fn rerun_jev(
         }
     }
     let cfg = match engine.ai_config_snapshot() {
-        Some(cfg) if summary_lane_ready(&cfg, local).await => Some(cfg),
+        Some(cfg) if agent::lane_ready(&cfg, local).await => Some(cfg),
         _ => None,
     };
     if cfg.is_none() {
@@ -1079,6 +1069,7 @@ fn truncate(s: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bridge::agent::GenSource;
     use crate::sync::events::{EventSink, NullSink};
     use crate::sync::store::{EvalSeedMessage, SyncStore};
     use crate::triage::ProcessingWindow;

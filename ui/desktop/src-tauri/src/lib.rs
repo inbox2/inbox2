@@ -135,26 +135,17 @@ pub fn run() {
                     if webview.label() != "main" {
                         return true;
                     }
-                    let s = url.as_str();
-                    log::info!("[link-router] nav main: {}", s);
-                    // Allow the app's own origins + internal schemes (initial load,
-                    // Vite HMR reloads, iframe srcdoc, proxied blob:/data: images).
-                    let internal = s.starts_with("tauri://")
-                        || s.starts_with("http://localhost")
-                        || s.starts_with("http://127.0.0.1")
-                        || s.starts_with("http://tauri.localhost")
-                        || s.starts_with("https://tauri.localhost")
-                        || s.starts_with("about:")
-                        || s.starts_with("data:")
-                        || s.starts_with("blob:");
-                    if internal {
-                        return true;
+                    match route_navigation(url) {
+                        NavRoute::Internal => true,
+                        NavRoute::External => {
+                            let _ = webview.emit("open-external-link", url.as_str().to_string());
+                            false // cancel the in-frame navigation
+                        }
+                        NavRoute::Refused => {
+                            log::warn!("[link-router] refused a {}: navigation", url.scheme());
+                            false
+                        }
                     }
-                    if s.starts_with("http://") || s.starts_with("https://") {
-                        let _ = webview.emit("open-external-link", s.to_string());
-                        return false; // cancel the in-frame navigation
-                    }
-                    true
                 })
                 .build(),
         )
@@ -297,7 +288,6 @@ pub fn run() {
             sync::commands::get_account_diagnostics,
             sync::commands::queue_writeback_action,
             sync::commands::list_external_folders,
-            sync::commands::get_account_credentials,
             sync::commands::update_external_account_status,
             sync::commands::set_api_context,
             sync::commands::mx_sync,
@@ -532,4 +522,71 @@ fn quit_guard() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             }
         })
         .build()
+}
+
+/// Port of the Vite dev server (`devUrl` in tauri.conf.json).
+const DEV_PORT: u16 = 4173;
+
+#[derive(Debug, PartialEq)]
+enum NavRoute {
+    /// The app's own pages: the navigation goes ahead.
+    Internal,
+    /// A link for the system browser or mail handler: cancelled and handed to the frontend.
+    External,
+    /// A scheme the app does not use (`javascript:`, `file:`, ...): cancelled.
+    Refused,
+}
+
+/// Where a navigation in the main webview goes. The host is compared whole, so
+/// `http://localhost.evil.example` is not the app.
+fn route_navigation(url: &tauri::Url) -> NavRoute {
+    let host = url.host_str().unwrap_or("");
+    match url.scheme() {
+        // Iframe srcdoc, and blob:/data: pictures from the image proxy.
+        "about" | "data" | "blob" => NavRoute::Internal,
+        "tauri" if host == "localhost" => NavRoute::Internal,
+        // Windows and Android serve the bundle from tauri.localhost.
+        "http" | "https" if host == "tauri.localhost" && url.port().is_none() => NavRoute::Internal,
+        "http" if matches!(host, "localhost" | "127.0.0.1") && url.port() == Some(DEV_PORT) => NavRoute::Internal,
+        "http" | "https" | "mailto" | "tel" => NavRoute::External,
+        _ => NavRoute::Refused,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn route(s: &str) -> NavRoute {
+        route_navigation(&tauri::Url::parse(s).unwrap())
+    }
+
+    #[test]
+    fn link_router_compares_scheme_and_whole_host() {
+        for internal in [
+            "tauri://localhost/orchard/mail/inbox",
+            "http://localhost:4173/",
+            "http://127.0.0.1:4173/tray",
+            "http://tauri.localhost/",
+            "https://tauri.localhost/index.html",
+            "about:srcdoc",
+            "about:blank",
+        ] {
+            assert_eq!(route(internal), NavRoute::Internal, "{internal}");
+        }
+        for external in [
+            "http://localhost.evil.example/",
+            "http://localhost@evil.example/",
+            "https://tauri.localhost.evil.example/",
+            "http://127.0.0.1.evil.example/",
+            "http://localhost:8080/",
+            "https://shipyard.example/page",
+            "mailto:crew@shipyard.example",
+        ] {
+            assert_eq!(route(external), NavRoute::External, "{external}");
+        }
+        for refused in ["javascript:alert(1)", "file:///etc/passwd", "tauri://evil.example/", "inbox2://oauth-callback"] {
+            assert_eq!(route(refused), NavRoute::Refused, "{refused}");
+        }
+    }
 }

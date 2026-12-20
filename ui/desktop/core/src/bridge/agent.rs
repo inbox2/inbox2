@@ -505,50 +505,45 @@ async fn classify_intent(
             let key = config.key().ok_or("no OpenAI key configured")?;
             OpenAiClient::new(key.to_string()).generate(system, user, &config.model).await
         }
-        GenSource::OnDevice => on_device_or_openai(local, config, system, user, true).await.map(|(t, _)| t),
+        GenSource::OnDevice => on_device_only(local, config, system, user, true).await,
     }
 }
 
-/// Generate via the on-device model, falling back to OpenAI when the on-device model is
-/// unavailable or errors AND the host supplied a key. The key is passed in the config
-/// regardless of the selected lane for exactly this reason — so the Bridge and the triage
-/// worker keep working when Apple Intelligence is disabled or no local model is installed,
-/// instead of silently degrading to deterministic snippets. `intent` selects the
-/// guided-intent entry point over plain generation.
-async fn on_device_or_openai(
+/// Generate via the on-device model, and only there. The person chose the
+/// on-device lane, so when the model is missing, fails or returns nothing this is
+/// an error: mail never goes to OpenAI from this lane, with or without a stored key
+/// (owner decision D8, 2026-12-20). `intent` selects the guided-intent entry point
+/// over plain generation.
+async fn on_device_only(
     local: Option<&Arc<dyn LocalGenerator>>,
     config: &BridgeConfig,
     system: &str,
     user: &str,
     intent: bool,
-) -> Result<(String, RanOn), String> {
-    let available = match local {
-        Some(g) => g.is_available().await,
-        None => false,
+) -> Result<String, String> {
+    let g = match local {
+        Some(g) if g.is_available().await => g,
+        _ => return Err("On-device AI is not available on this device.".into()),
     };
-    if available {
-        let g = local.expect("available implies Some");
-        let model = config.on_device_model.clone();
-        let r = if intent {
-            g.generate_intent(system.to_string(), user.to_string(), model).await
-        } else {
-            g.generate(system.to_string(), user.to_string(), model).await
-        };
-        match r {
-            Ok(t) if !t.trim().is_empty() => return Ok((t, RanOn::OnDevice)),
-            // Empty or errored on-device — fall back to OpenAI if we can, else surface.
-            Ok(_) if config.key().is_none() => return Err("on-device generator returned nothing".into()),
-            Err(e) if config.key().is_none() => return Err(e),
-            _ => log::warn!("[bridge] on-device generation failed; falling back to OpenAI"),
-        }
-    } else if config.key().is_none() {
-        return Err("on-device generator unavailable (enable Apple Intelligence, install a local model, or add an OpenAI key)".into());
+    let model = config.on_device_model.clone();
+    let text = if intent {
+        g.generate_intent(system.to_string(), user.to_string(), model).await?
     } else {
-        log::info!("[bridge] on-device model unavailable; using OpenAI key fallback");
+        g.generate(system.to_string(), user.to_string(), model).await?
+    };
+    if text.trim().is_empty() {
+        return Err("on-device generator returned nothing".into());
     }
-    let key = config.key().ok_or("no OpenAI key configured")?;
-    let text = OpenAiClient::new(key.to_string()).generate(system, user, &config.model).await?;
-    Ok((text, RanOn::OpenAi))
+    Ok(text)
+}
+
+/// Whether the chosen text lane can generate right now: OpenAI needs the key, the
+/// on-device lane needs its model. A stored key does not make the on-device lane ready.
+pub async fn lane_ready(config: &BridgeConfig, local: Option<&Arc<dyn LocalGenerator>>) -> bool {
+    match config.generation {
+        GenSource::OpenAi => config.key().is_some(),
+        GenSource::OnDevice => matches!(local, Some(g) if g.is_available().await),
+    }
 }
 
 /// Run the fast-path inbox verbs (read/mark/archive/trash), focusing the conversation
@@ -829,15 +824,6 @@ pub async fn transcribe(key: &str, audio: Vec<u8>) -> Result<String, String> {
     OpenAiClient::new(key.to_string()).transcribe(audio, "gpt-4o-transcribe").await
 }
 
-/// Which engine actually produced a generation — the on-device lane falls back to
-/// OpenAI (unavailable / errored / empty), so the configured lane alone would lie
-/// in the provenance trail.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum RanOn {
-    OpenAi,
-    OnDevice,
-}
-
 /// Provenance tag for a generation that ran on OpenAI (the exact chat model).
 pub fn openai_source(config: &BridgeConfig) -> String {
     format!("model:openai:{}", config.model)
@@ -867,8 +853,8 @@ pub async fn generate_text(
 }
 
 /// [`generate_text`] plus the provenance tag of the engine that actually produced
-/// the text (`model:openai:…` / `model:on_device:…`) — honest about the on-device
-/// lane's OpenAI fallback. The triage paths record this alongside the summaries.
+/// the text (`model:openai:…` / `model:on_device:…`). The triage paths record this
+/// alongside the summaries.
 pub async fn generate_text_traced(
     local: Option<&Arc<dyn LocalGenerator>>,
     config: &BridgeConfig,
@@ -884,12 +870,8 @@ pub async fn generate_text_traced(
             Ok((text, openai_source(config)))
         }
         GenSource::OnDevice => {
-            let (text, ran) = on_device_or_openai(local, config, system, user, false).await?;
-            let source = match ran {
-                RanOn::OnDevice => on_device_source(config),
-                RanOn::OpenAi => openai_source(config),
-            };
-            Ok((text, source))
+            let text = on_device_only(local, config, system, user, false).await?;
+            Ok((text, on_device_source(config)))
         }
     }
 }
@@ -969,6 +951,47 @@ async fn generate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An on-device model that is present or absent, and fails when asked.
+    struct BrokenGenerator(bool);
+    #[async_trait::async_trait]
+    impl LocalGenerator for BrokenGenerator {
+        async fn is_available(&self) -> bool {
+            self.0
+        }
+        async fn generate(&self, _system: String, _user: String, _model: Option<String>) -> Result<String, String> {
+            Err("local model failed".into())
+        }
+    }
+
+    // D8: with the on-device lane chosen, a stored OpenAI key is never used. A
+    // missing or failing model is an error, and the lane does not count as ready.
+    #[tokio::test]
+    async fn on_device_lane_never_falls_back_to_openai() {
+        let config = BridgeConfig {
+            generation: GenSource::OnDevice,
+            openai_key: Some("sk-stored".into()),
+            model: "gpt-test".into(),
+            on_device_model: None,
+            concise: false,
+            weather: None,
+        };
+        let absent: Arc<dyn LocalGenerator> = Arc::new(BrokenGenerator(false));
+        let failing: Arc<dyn LocalGenerator> = Arc::new(BrokenGenerator(true));
+
+        for local in [None, Some(&absent)] {
+            let err = generate_text_traced(local, &config, "s", "u").await.unwrap_err();
+            assert_eq!(err, "On-device AI is not available on this device.");
+            assert!(!lane_ready(&config, local).await);
+        }
+        // The model's own error comes back, not an answer or an error from OpenAI.
+        assert_eq!(generate_text_traced(Some(&failing), &config, "s", "u").await.unwrap_err(), "local model failed");
+        assert_eq!(classify_intent(Some(&failing), &config, "s", "u").await.unwrap_err(), "local model failed");
+
+        // The OpenAI lane is ready with its key alone.
+        let cloud = BridgeConfig { generation: GenSource::OpenAi, ..config.clone() };
+        assert!(lane_ready(&cloud, None).await);
+    }
 
     #[test]
     fn brief_cache_key_separates_verbosity() {

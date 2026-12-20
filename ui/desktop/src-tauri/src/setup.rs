@@ -691,6 +691,24 @@ fn start_mcp(app_data_dir: &Path, engine: &Arc<SyncEngine>) -> (u16, String) {
     (port, token)
 }
 
+/// A deep-link payload (a JSON array of URLs) for the log: scheme, host and path
+/// only. The query and fragment of an OAuth callback hold `code` and `state`.
+fn deep_link_for_log(payload: &str) -> String {
+    let urls: Vec<String> = serde_json::from_str(payload).unwrap_or_default();
+    let safe: Vec<String> = urls
+        .iter()
+        .map(|u| match url::Url::parse(u) {
+            Ok(mut p) => {
+                p.set_query(None);
+                p.set_fragment(None);
+                p.to_string()
+            }
+            Err(_) => "(not a URL)".to_string(),
+        })
+        .collect();
+    safe.join(", ")
+}
+
 /// Listen for deep-link URLs (OAuth callbacks). When the OS delivers
 /// `inbox2://oauth-callback?code=X&state=Y`, parse out code+state and forward it
 /// as a Tauri event to the frontend (matching the loopback listener's payload).
@@ -699,7 +717,7 @@ pub fn register_oauth_deeplink_listener(app: &tauri::App) {
     app.listen("deep-link://new-url", move |event| {
         // Logged so a platform where the URL never arrives (a Linux .desktop
         // entry without `%u`, seen 2026-11-07) is visible in the log.
-        log::info!("[deep-link] {}", event.payload());
+        log::info!("[deep-link] {}", deep_link_for_log(event.payload()));
         if let Some(urls) = event.payload().strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
             // Payload is a JSON array of URL strings
             for url_str in urls.split(',') {
@@ -854,4 +872,17 @@ pub fn init_ai_subsystems(app: &tauri::App, engine: Arc<SyncEngine>, app_data_di
     // Discord (discord.rs): idles until the person connects it, then stores what the Discord client shows.
     let discord_engine = engine.clone();
     std::thread::spawn(move || crate::discord::run(discord_engine));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::deep_link_for_log;
+
+    #[test]
+    fn deep_link_log_drops_query_and_fragment() {
+        let line = deep_link_for_log(r#"["inbox2://oauth-callback/done?code=SECRETCODE&state=SECRETSTATE#frag"]"#);
+        assert_eq!(line, "inbox2://oauth-callback/done");
+        assert_eq!(deep_link_for_log("code=SECRETCODE"), "");
+        assert_eq!(deep_link_for_log(r#"["code=SECRETCODE"]"#), "(not a URL)");
+    }
 }

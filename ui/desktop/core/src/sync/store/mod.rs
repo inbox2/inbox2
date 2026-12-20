@@ -486,6 +486,22 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
+    // D6: the local MCP server is off for a new database. The schema batch runs on
+    // every open, so it must also leave an existing install's value alone.
+    #[test]
+    fn mcp_server_is_off_for_a_new_store_and_kept_for_an_existing_one() {
+        let store = SyncStore::new_in_memory().unwrap();
+        let conn = store.conn.lock();
+        let read = || -> String {
+            conn.query_row("SELECT value FROM vector_settings WHERE key = 'mcp_server_enabled'", [], |r| r.get(0)).unwrap()
+        };
+        assert_eq!(read(), "false");
+
+        conn.execute("UPDATE vector_settings SET value = 'true' WHERE key = 'mcp_server_enabled'", []).unwrap();
+        conn.execute_batch(include_str!("../../../migrations/001_create_schema.sql")).unwrap();
+        assert_eq!(read(), "true");
+    }
+
     #[test]
     fn scrub_rebuilds_dirty_snippets_only() {
         let store = SyncStore::new_in_memory().unwrap();

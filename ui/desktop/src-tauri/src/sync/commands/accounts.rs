@@ -71,14 +71,6 @@ pub struct AccountResponse {
     pub meta_app_id: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
-pub struct CredentialsResponse {
-    pub auth_method: String,
-    pub username: Option<String>,
-    pub access_token: Option<String>,
-    pub refresh_token: Option<String>,
-}
-
 #[tauri::command]
 pub async fn add_external_account(
     state: State<'_, SyncState>,
@@ -543,39 +535,4 @@ pub async fn update_external_account_status(
     engine
         .store()
         .update_account_status(&account_key, &account_status, error_message.as_deref())
-}
-
-#[tauri::command]
-pub async fn get_account_credentials(
-    state: State<'_, SyncState>,
-    account_key: String,
-) -> Result<Option<CredentialsResponse>, SyncError> {
-    let engine = &state.engine;
-    let creds = engine.store().get_credentials(&account_key)?;
-    Ok(creds.map(|c| match c {
-        ProviderCredentials::OAuth2 { username, access_token, refresh_token } => {
-            CredentialsResponse {
-                auth_method: AuthMethod::OAuth2.as_str().to_string(),
-                username: Some(username),
-                access_token: Some(access_token),
-                refresh_token,
-            }
-        }
-        ProviderCredentials::Password { username, .. } => {
-            CredentialsResponse {
-                auth_method: "plain".to_string(),
-                username: Some(username),
-                access_token: None,
-                refresh_token: None,
-            }
-        }
-        // Meta BYOK credentials are never surfaced back to the UI (app secret +
-        // System User token must stay on-device).
-        ProviderCredentials::Meta(_) => CredentialsResponse {
-            auth_method: "meta".to_string(),
-            username: None,
-            access_token: None,
-            refresh_token: None,
-        },
-    }))
 }

@@ -773,12 +773,10 @@ impl ProviderAdapter for GmailAdapter {
                 format!("{base}/users/me/messages/{id}/modify"),
                 Some(serde_json::json!({ "addLabelIds": [target_folder], "removeLabelIds": [label::INBOX] })),
             ),
-            ActionType::Trash => (format!("{base}/users/me/messages/{id}/trash"), None),
-            ActionType::Delete => {
-                let url = format!("{base}/users/me/messages/{id}");
-                let resp = self.token.request(reqwest::Method::DELETE, &url, None).await?;
-                return check_writeback(resp).await;
-            }
+            // Delete also trashes: `messages.delete` needs the full
+            // `https://mail.google.com/` scope, which the product does not request.
+            // Gmail empties its Trash after 30 days.
+            ActionType::Trash | ActionType::Delete => (format!("{base}/users/me/messages/{id}/trash"), None),
             // Spam/quadrant verbs are applied via the InteractiveProvider path
             // (see engine.process_writeback), never routed here.
             ActionType::Interactive { .. } => return Ok(()),
@@ -1929,16 +1927,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn apply_action_trash_and_delete() {
+    async fn apply_action_delete_trashes_and_never_calls_delete() {
         let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/gmail/v1/users/me/messages/g1/trash"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
-            .mount(&server)
-            .await;
+        for id in ["g1", "g2"] {
+            Mock::given(method("POST"))
+                .and(path(format!("/gmail/v1/users/me/messages/{id}/trash")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        // The granted scope does not cover messages.delete: no DELETE at all.
         Mock::given(method("DELETE"))
-            .and(path("/gmail/v1/users/me/messages/g2"))
-            .respond_with(ResponseTemplate::new(204))
+            .respond_with(ResponseTemplate::new(403))
+            .expect(0)
             .mount(&server)
             .await;
 

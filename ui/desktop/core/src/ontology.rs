@@ -26,7 +26,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::bridge::agent::{self, GenSource};
+use crate::bridge::agent;
 use crate::sync::engine::SyncEngine;
 use crate::sync::store::SyncStore;
 
@@ -668,11 +668,7 @@ fn llm_candidates(conn: &Connection, limit: usize) -> rusqlite::Result<Vec<(i64,
 async fn lane_ready(engine: &SyncEngine) -> Option<(agent::BridgeConfig, Option<Arc<dyn crate::bridge::LocalGenerator>>)> {
     let cfg = engine.ai_config_snapshot()?;
     let generator = engine.generator_handle();
-    let has_key = cfg.openai_key.as_deref().is_some_and(|k| !k.is_empty());
-    let ready = match cfg.generation {
-        GenSource::OpenAi => has_key,
-        GenSource::OnDevice => has_key || matches!(&generator, Some(g) if g.is_available().await),
-    };
+    let ready = agent::lane_ready(&cfg, generator.as_ref()).await;
     ready.then_some((cfg, generator))
 }
 
