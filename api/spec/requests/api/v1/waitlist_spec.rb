@@ -14,11 +14,18 @@ RSpec.describe "Api::V1::Waitlist", type: :request do
     }
   end
 
+  # The operator's address comes from the environment, never from the code.
+  before do
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with("WAITLIST_NOTIFY_EMAIL").and_return("ops@orchard.test")
+  end
+
   describe "POST /api/v1/waitlist" do
     it "creates a signup, persists the structured fields, and enqueues a notification" do
       expect {
         post "/api/v1/waitlist", params: valid_params
-      }.to change(WaitlistSignup, :count).by(1).and have_enqueued_job(MessyTriggerJob)
+      }.to change(WaitlistSignup, :count).by(1)
+        .and have_enqueued_job(MessyTriggerJob).with("send_message", hash_including(to: "ops@orchard.test"))
 
       expect(response).to have_http_status(:accepted)
       s = WaitlistSignup.last
@@ -45,6 +52,14 @@ RSpec.describe "Api::V1::Waitlist", type: :request do
 
       html = WaitlistMailerService.send(:render, "admin_notification", signup: s)
       expect(html).to include("macOS · iPhone")
+    end
+
+    it "keeps the signup and notifies nobody when no operator address is set" do
+      allow(ENV).to receive(:[]).with("WAITLIST_NOTIFY_EMAIL").and_return(nil)
+
+      expect { post "/api/v1/waitlist", params: valid_params }.to change(WaitlistSignup, :count).by(1)
+      expect(response).to have_http_status(:accepted)
+      expect(MessyTriggerJob).not_to have_been_enqueued
     end
 
     it "does not leak existence: duplicate email returns the same 202 and creates nothing new" do

@@ -52,7 +52,7 @@ jobs:
       run:
         working-directory: ui/desktop/src-tauri
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Free disk space
         run: |
@@ -72,8 +72,8 @@ jobs:
             libappindicator3-dev librsvg2-dev patchelf \
             build-essential libssl-dev
 
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: ui/desktop/src-tauri
 
@@ -105,7 +105,7 @@ jobs:
       # download ~180MB of quantized models from HuggingFace, so they're
       # #[ignore]d in the fast pass and run here against a cached model dir.
       - name: Cache AI models
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/ai-models
           key: ai-models-v1-distilbert-sst2-nli-deberta-xsmall-minilm-l6-v2
@@ -126,8 +126,8 @@ jobs:
       run:
         working-directory: ui/web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
       - run: corepack enable
@@ -167,8 +167,8 @@ jobs:
       RAILS_ENV: test
       DATABASE_URL: postgres://postgres:postgres@localhost:5432
     steps:
-      - uses: actions/checkout@v4
-      - uses: ruby/setup-ruby@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
         with:
           working-directory: api
           bundler-cache: true
@@ -189,7 +189,7 @@ jobs:
     permissions: { contents: read, id-token: write }   # pl trades the ID token for a one-hour Pushleft token
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: ci/install-pl.sh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       # api/REVISION: the release of every error report (deploy/pushleft/run).
       - run: |
@@ -209,7 +209,7 @@ jobs:
     permissions: { contents: read, id-token: write }   # pl trades the ID token for a one-hour Pushleft token
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: ci/install-pl.sh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: pl release --production --commit "$GITHUB_SHA"
         env: { PUSHLEFT_ORG: inbox2 }

@@ -16,11 +16,10 @@ RSpec.describe "Api::V1::Members MX invites", type: :request do
   let(:headers) { auth_headers(owner) }
 
   # The invite token exactly as the invitee's click delivers it: lifted from the
-  # accept link in the queued email, since the API response deliberately carries
-  # only the membership key (which is not an invite credential).
+  # accept link in the mail the job sends, since the API response deliberately
+  # carries only the membership key (which is not an invite credential).
   def invite_token_from_email
-    job = enqueued_jobs.reverse.find { |j| j["job_class"] == "MessyTriggerJob" }
-    body = ActiveJob::Arguments.deserialize(job["arguments"]).last[:body]
+    body = mailed_invite[:body]
     Rack::Utils.parse_query(URI(body[%r{https?://[^"'\s]+/accept-invite\?invite=[\w-]+}]).query)["invite"]
   end
 
@@ -40,7 +39,7 @@ RSpec.describe "Api::V1::Members MX invites", type: :request do
         post "/api/v1/members/invite-mx",
           params: { email: "newhire@external.com", local_part: "hire", domain_ids: [org1.default_domain.key, org2.default_domain.key] },
           headers: headers, as: :json
-      }.to have_enqueued_job(MessyTriggerJob)
+      }.to have_enqueued_job(MemberInviteJob)
       expect(response).to have_http_status(:created)
       addresses = response.parsed_body["invites"].flat_map { |i| i["email_addresses"] }
       expect(addresses).to contain_exactly("hire@domain1.com", "hire@domain2.com")
@@ -85,7 +84,7 @@ RSpec.describe "Api::V1::Members MX invites", type: :request do
         post "/api/v1/members/invite-mx",
           params: { email: "newhire@external.com", local_part: "hire", domain_ids: [org1.default_domain.key] },
           headers: headers, as: :json
-      }.not_to have_enqueued_job(MessyTriggerJob)
+      }.not_to have_enqueued_job(MemberInviteJob)
       expect(response).to have_http_status(:unprocessable_content)
     end
 

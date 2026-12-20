@@ -1,5 +1,5 @@
-# Verifies inbound Gmail Pub/Sub push requests (TODO 45.6). Two independent
-# layers, each enforced when configured:
+# Verifies inbound Gmail Pub/Sub push requests (TODO 45.6). Two layers, both
+# required in production; outside it each is checked only when configured:
 #
 #   1. Shared verification token appended to the push subscription URL
 #      (?token=...) — GMAIL_PUBSUB_VERIFICATION_TOKEN. Cheap first gate.

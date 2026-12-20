@@ -84,6 +84,17 @@ RSpec.describe "Disk imports", type: :request do
       get foreign_path("/sources"), headers: member_h
       expect(response).to have_http_status(:not_found)
     end
+
+    # C14: what an owner or admin sees here is an admin screen, reads included.
+    it "refuses an owner without a second factor the sources and the import list, not a member" do
+      [ "/sources", "" ].each do |path|
+        get imports_path(path), headers: auth_headers(owner_user, second_factor: false)
+        expect(response).to have_http_status(:forbidden)
+        expect(response.parsed_body).to include("code" => "second_factor_required")
+        get imports_path(path), headers: auth_headers(member_user, second_factor: false)
+        expect(response).to have_http_status(:ok)
+      end
+    end
   end
 
   describe "POST /imports/:provider/connect" do

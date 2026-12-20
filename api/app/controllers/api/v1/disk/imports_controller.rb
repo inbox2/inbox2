@@ -170,6 +170,16 @@ module Api
           nonce.present? && Rails.cache.write("disk_import:state:#{nonce}", true, expires_in: STATE_TTL, unless_exist: true)
         end
 
+        # Owners and admins see every import and the organization's connection.
+        # Like any admin screen, reads included, that is closed until the second
+        # factor is shown (BaseController#require_role!).
+        def admin?
+          return false unless super
+
+          require_role!(*Membership::ADMIN_ROLES)
+          true
+        end
+
         def offered?(provider) = ::Disk::ImportSource.offered?(provider, current_organization) &&
                                  ::Disk::ImportSource.adapter(provider)
 

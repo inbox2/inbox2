@@ -33,8 +33,7 @@ RSpec.describe "Visibility end-to-end", type: :request do
         headers: headers, as: :json
       expect(response).to have_http_status(:created)
 
-      job = enqueued_jobs.reverse.find { |j| j["job_class"] == "MessyTriggerJob" }
-      body = ActiveJob::Arguments.deserialize(job["arguments"]).last[:body]
+      body = mailed_invite[:body]
       invite_id = Rack::Utils.parse_query(URI(body[%r{https?://[^"'\s]+/accept-invite\?invite=[\w-]+}]).query)["invite"]
       post "/api/v1/members/accept-invite",
         params: { invite_id: invite_id, username: "solomember", password: "a-long-password-3" }, as: :json

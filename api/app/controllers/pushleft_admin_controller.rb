@@ -500,7 +500,7 @@ class PushleftAdminController < ActionController::API
         gone = true
         "#{NAME.call(user)} was removed from #{organization.name}"
       when "invite"
-        WaitlistMailerService.send_invite(record, record.generate_invite_token!(invited_by: @claims["sub"]))
+        WaitlistMailerService.send_invite(record, invited_by: @claims["sub"])
         audit!(SaasAuditLog::ACTION_WAITLIST_INVITE, target: record, metadata: { email: record.email })
         # Mailed only, like the reset link: a returned link would let the operator
         # sign up as the invited person.

@@ -1,6 +1,7 @@
-# Append-only record of a single platform SaaS action. Targets are stored
-# by public key + type string (not an association) so the audit row survives a
-# hard wipe of the org/user it refers to. See docs/SaaS.md.
+# Append-only record of one operator action from the Admin page of the Pushleft
+# console (PushleftAdminController#audit!). Targets are stored by public key +
+# type string (not an association) so the audit row survives a hard wipe of the
+# org/user it refers to. See docs/SaaS.md.
 class SaasAuditLog < ApplicationRecord
   key_prefix "sal"
 

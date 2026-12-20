@@ -26,7 +26,7 @@ module Api
       end
 
       # POST /api/v1/push-devices/unread — the client reports its offline-channel
-      # unread count (local SQLite; the server never sees channel mail) so a push
+      # unread count (local SQLite; the server stores no channel mail) so a push
       # sent while the app is closed can carry an accurate app-icon badge =
       # domain/MX unread + this. User-scoped lookup by token; idempotent.
       def unread
@@ -55,10 +55,11 @@ module Api
 
       # POST /api/v1/push-devices/live-activity/start — the app asks for a
       # push-to-start of its own card. iOS lets an app UPDATE a Live Activity from
-      # the background but never START one, and Rails never sees channel mail, so
+      # the background but never START one, and Rails stores no channel mail, so
       # after a wake-sync finds new unread mail with no card up, the app hands the
-      # content here and APNs starts the card. Content is an allow-list (E4) and
-      # goes only to this device.
+      # content here and APNs starts the card. Sender, subject and snippet pass
+      # through the push queue row to APNs and are kept nowhere else. Content is
+      # an allow-list (E4) and goes only to this device.
       LIVE_ACTIVITY_STATE_KEYS = %w[conversationKey accountKey orgId sender subject snippet].freeze
 
       def live_activity_start

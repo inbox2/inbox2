@@ -932,7 +932,7 @@ RSpec.describe "Pushleft admin", type: :request do
       signup = create(:waitlist_signup, email: "pat@bakery.test")
 
       body = nil
-      expect { body = call("POST", "/waitlist/#{signup.key}/actions/invite") }.to have_enqueued_job(MessyTriggerJob)
+      expect { body = call("POST", "/waitlist/#{signup.key}/actions/invite") }.to have_enqueued_job(WaitlistInviteJob).with(signup.id)
       expect(response).to have_http_status(:ok)
       signup.reload
       expect(signup).to have_attributes(status: WaitlistSignup::STATUS_INVITED, invited_by: "ops@example.com")
@@ -944,12 +944,17 @@ RSpec.describe "Pushleft admin", type: :request do
       expect(body["item"]["values"]).to include("status" => "invited", "invited_by" => "ops@example.com")
       expect(last_audit).to have_attributes(action: SaasAuditLog::ACTION_WAITLIST_INVITE, target_key: signup.key)
       expect(last_audit.metadata).to include("email" => "pat@bakery.test", "operator" => "ops@example.com")
+      # The job makes the link: it is in the mail and in no queue row.
+      mail = mailed_invite(WaitlistInviteJob)
+      expect(mail[:to]).to eq("pat@bakery.test")
+      expect(WaitlistSignup.find_redeemable_by_token(mail[:body][/signup\?invite=([\w-]+)/, 1])).to eq(signup)
+      expect(signup.reload.invited_by).to eq("ops@example.com")
     end
 
     it "invite refuses a signup that already has an account, and an input" do
       registered = create(:waitlist_signup, status: WaitlistSignup::STATUS_REGISTERED)
 
-      expect { call("POST", "/waitlist/#{registered.key}/actions/invite") }.not_to have_enqueued_job(MessyTriggerJob)
+      expect { call("POST", "/waitlist/#{registered.key}/actions/invite") }.not_to have_enqueued_job(WaitlistInviteJob)
       expect(response).to have_http_status(:conflict)
       expect(registered.reload.invite_token).to be_nil
 

@@ -130,11 +130,9 @@ module Api
         raise ActiveRecord::RecordNotFound unless granted || me.home_domain_ids.include?(@domain.id)
       end
 
+      # The shared admin check, second factor included (BaseController#require_role!).
       def require_admin!
-        unless current_membership&.admin?
-          render json: ErrorSerializer.serialize("Forbidden", status: 403), status: :forbidden
-          return false
-        end
+        require_role!(*Membership::ADMIN_ROLES)
         true
       end
 

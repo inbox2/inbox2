@@ -19,38 +19,36 @@ module Api
         %r{\Ahttp://127\.0\.0\.1:\d+/oauth-callback\z}
       ].freeze
 
-      # GET .../authorize — Params: redirect_uri (required), state (optional),
-      # login_hint (optional: the account being re-authenticated — both Google
-      # and Microsoft preselect/prefill that account in the consent screen, so
-      # a reconnect can't silently re-auth the wrong mailbox), code_challenge +
-      # code_challenge_method (optional: PKCE, RFC 7636 — forwarded to the provider
-      # so a native client's intercepted code can't be redeemed without the
-      # verifier; left off for clients that don't use PKCE).
+      # GET .../authorize — Params: redirect_uri, state and code_challenge are
+      # required (400 without one); code_challenge_method defaults to S256;
+      # login_hint is optional (the account being re-authenticated: Google and
+      # Microsoft preselect it, so a reconnect can't re-auth the wrong mailbox).
+      # PKCE (RFC 7636) goes to the provider, so an intercepted code can't be
+      # redeemed without the verifier. Every client sends its own state and checks
+      # it on the callback; nothing is stored here.
       # Returns: { auth_url, state }
       def authorize
         redirect_uri = params.require(:redirect_uri)
         return unless validate_redirect_uri!(redirect_uri)
 
-        state = params[:state].presence || SecureRandom.hex(32)
+        state = params.require(:state)
         query = authorize_query(redirect_uri, state)
         query[:login_hint] = params[:login_hint] if params[:login_hint].present?
-        if params[:code_challenge].present?
-          query[:code_challenge] = params[:code_challenge]
-          query[:code_challenge_method] = params[:code_challenge_method].presence || "S256"
-        end
+        query[:code_challenge] = params.require(:code_challenge)
+        query[:code_challenge_method] = params[:code_challenge_method].presence || "S256"
         render json: { auth_url: "#{authorize_url}?#{query.to_query}", state: state }
       end
 
-      # POST .../token — Params: code (required), redirect_uri (required),
-      # code_verifier (optional: the PKCE verifier matching the challenge sent at
-      # authorize — forwarded so the provider can complete the binding).
+      # POST .../token — Params: code, redirect_uri and code_verifier (the PKCE
+      # verifier of the challenge sent at authorize), all required. The provider
+      # checks the verifier against the challenge.
       def exchange
         code = params.require(:code)
         redirect_uri = params.require(:redirect_uri)
         return unless validate_redirect_uri!(redirect_uri)
 
         form = exchange_form(code, redirect_uri)
-        form[:code_verifier] = params[:code_verifier] if params[:code_verifier].present?
+        form[:code_verifier] = params.require(:code_verifier)
         response = token_request(form)
         return if response.is_a?(Net::HTTPSuccess) && reject_partial_grant!(response)
 

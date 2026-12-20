@@ -1,13 +1,7 @@
-# Zero-knowledge cloud backup of an external-mailbox channel's credentials — see
-# docs/E2EE.md (credential vault). The device encrypts the credential bundle
-# (OAuth tokens / IMAP password / Meta secrets + account config) under a vault DEK
-# and stores only the opaque ciphertext here. The server NEVER holds a usable key
-# and never decrypts: `blob`/`blob_nonce` are AES-GCM ciphertext, base64-encoded.
-# `provider` + `external_email` are kept plaintext (accepted metadata leak) so the
-# /console management UI can show channel icons + addresses.
-#
-# Keyed per-user (personal mailboxes), idempotent on (user, provider, external_email)
-# so re-adding the same account upserts the latest token (last-writer-wins).
+# A row of the retired credential vault (owner decision D7, 2026-12-20): a
+# device's encrypted backup of one connected mailbox's credentials. Nothing
+# writes or reads it now: the API answers 410 (StoredCredentialsController) and
+# PurgeCredentialVaultJob emptied the table. The model stays for that job.
 class StoredCredential < ApplicationRecord
   include HasPublicId
   key_prefix "scr"

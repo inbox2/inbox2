@@ -2,28 +2,38 @@
 # bodies are on-brand HTML rendered from in-repo ERB templates (app/views/
 # waitlist_mailer/*) and sent raw via MessyClient#send_message — so the design
 # lives in the repo; only the from-identity stays fixed on the Messy account.
-# Sends are fire-and-forget off the request thread via MessyTriggerJob.
+# Sends run off the request thread, in MessyTriggerJob and WaitlistInviteJob.
 class WaitlistMailerService
-  # Email Waseem (or WAITLIST_NOTIFY_EMAIL) that a new prospect just signed up.
+  # Tell the operator (WAITLIST_NOTIFY_EMAIL) that a new prospect signed up.
+  # No address set: no notification, the signup is still in the Admin page.
   def self.notify_signup(signup)
-    body = render("admin_notification", signup: signup)
+    to = ENV["WAITLIST_NOTIFY_EMAIL"].presence or return
+
     MessyTriggerJob.perform_later(
       "send_message",
-      to: notify_email,
+      to: to,
       subject: "New inbox2 waitlist signup — #{signup.name}",
-      body: body
+      body: render("admin_notification", signup: signup)
     )
   end
 
-  # Email the prospect their single-use account-creation link.
-  # token: the raw one generate_invite_token! returned (the row has its digest only).
-  def self.send_invite(signup, token)
-    body = render("invite", signup: signup, invite_url: invite_url(token))
-    MessyTriggerJob.perform_later(
-      "send_message",
+  # Email the prospect their single-use account-creation link. The request
+  # marks the signup invited; WaitlistInviteJob makes the link, so the raw token
+  # is in the mail and in no queue row.
+  def self.send_invite(signup, invited_by: nil)
+    signup.generate_invite_token!(invited_by: invited_by)
+    WaitlistInviteJob.perform_later(signup.id)
+  end
+
+  # Runs in WaitlistInviteJob. A new token each run: an earlier mail's link stops working.
+  def self.deliver_invite(signup)
+    return unless signup&.status == WaitlistSignup::STATUS_INVITED
+
+    token = signup.generate_invite_token!(invited_by: signup.invited_by)
+    MessyClient.new.send_message(
       to: signup.email,
       subject: "You're in — create your inbox2 account",
-      body: body
+      body: render("invite", signup: signup, invite_url: invite_url(token))
     )
   end
 
@@ -37,14 +47,9 @@ class WaitlistMailerService
   end
   private_class_method :render
 
-  def self.notify_email
-    ENV.fetch("WAITLIST_NOTIFY_EMAIL", "waseem@sadiq.nl")
-  end
-  private_class_method :notify_email
-
-  # Public: the Pushleft Admin page shows the link once after an invite.
   def self.invite_url(token)
     base = ENV.fetch("WEB_APP_URL", "https://app.inbox2.com").chomp("/")
     "#{base}/signup?invite=#{token}"
   end
+  private_class_method :invite_url
 end

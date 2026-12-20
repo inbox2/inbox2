@@ -259,9 +259,13 @@ RSpec.describe "Api::V1::Members", type: :request do
     it "re-sends the invite email for a pending member" do
       expect {
         post "/api/v1/orgs/#{org.key}/members/#{invited.key}/resend-invite", headers: headers, as: :json
-      }.to have_enqueued_job(MessyTriggerJob).with("send_message", hash_including(to: "pending1@external.com"))
+      }.to have_enqueued_job(MemberInviteJob).with("pending1@external.com", owner.id, [invited.id])
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["member"]["status"]).to eq("invited")
+      # The job makes the link: it is in the mail and in no queue row.
+      expect(enqueued_jobs.to_json).not_to include("invite=")
+      token = mailed_invite[:body][/accept-invite\?invite=([\w-]+)/, 1]
+      expect(Membership.find_by_invite_token(token)).to eq(invited)
     end
 
     it "returns 404 for a member who already accepted" do

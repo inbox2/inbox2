@@ -18,13 +18,9 @@ RSpec.describe "Invite flow end-to-end", type: :request do
   let!(:sub2) { create(:subscription, organization: org2, plan: Plan.max) }
   let(:headers) { auth_headers(owner) }
 
-  # The last invite email handed to the Messy job: [method, {to:, subject:, body:}].
+  # The last invite email the job hands to Messy: {to:, subject:, body:}.
   def last_invite_email
-    job = enqueued_jobs.reverse.find { |j| j["job_class"] == "MessyTriggerJob" }
-    expect(job).to be_present, "no invite email was enqueued"
-    args = ActiveJob::Arguments.deserialize(job["arguments"])
-    expect(args.first).to eq("send_message")
-    args.last
+    mailed_invite.tap { |mail| expect(mail).to be_present, "no invite email was sent" }
   end
 
   # The invite key exactly as the invitee's click would deliver it: lifted from

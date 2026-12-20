@@ -59,6 +59,24 @@ RSpec.describe "Second factor", type: :request do
       expect(response).to have_http_status(:ok)
     end
 
+    # Admin checks that do not start as require_role!: the read is refused too.
+    it "is refused another member's activity feed, and reads its own" do
+      theirs = Membership.find_by!(user: member, organization: org)
+      mine = Membership.find_by!(user: admin, organization: org)
+
+      get "/api/v1/orgs/#{org.key}/members/#{theirs.key}/activity", headers: headers
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body).to include("code" => "second_factor_required")
+      get "/api/v1/orgs/#{org.key}/members/#{mine.key}/activity", headers: headers
+      expect(response).to have_http_status(:ok)
+
+      get "/api/v1/orgs/#{org.key}/members/#{theirs.key}/activity", headers: auth_headers(admin)
+      expect(response).to have_http_status(:ok)
+      get "/api/v1/orgs/#{org.key}/members/#{mine.key}/activity", headers: auth_headers(member, second_factor: false)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body).not_to have_key("code")
+    end
+
     it "keeps an existing API key working, but makes no new key with it" do
       key = admin.api_keys.create!(name: "Desk")
       write.call(bearer(key.raw_token))

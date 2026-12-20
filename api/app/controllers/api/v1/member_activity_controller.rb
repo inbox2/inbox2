@@ -54,9 +54,7 @@ module Api
       def show
         membership = current_organization.memberships.find_by!(key: params[:id])
         # The feed carries conversation subjects from any domain: admins or yourself only.
-        unless current_membership&.admin? || membership == current_membership
-          return render json: ErrorSerializer.serialize("Forbidden", status: 403), status: :forbidden
-        end
+        require_role!(*Membership::ADMIN_ROLES) unless membership == current_membership
         events = current_organization.activity_events.where(membership_id: membership.id)
         # A member reading their own feed sees only threads they can still see
         # (access may have been revoked since).

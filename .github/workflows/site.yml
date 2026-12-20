@@ -27,7 +27,7 @@ jobs:
     outputs:
       yes: ${{ steps.changed.outputs.yes }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: Did website/ change in this push?
@@ -56,7 +56,7 @@ jobs:
     steps:
       # Always the newest main, not this push's commit: deploys can finish out
       # of order, and each one then publishes the latest site anyway.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
       - run: ci/install-pl.sh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"

@@ -1,7 +1,7 @@
-# Issues a password-reset token for a user and dispatches the reset email via
-# Messy (the "password.reset" template). Used by both the public reset-request
-# endpoint and the SaaS "initiate reset" action. Returns false (no mail)
-# when the user has no billing_email to send to.
+# Queues the password-reset mail for a user (Messy, the "password.reset"
+# template); PasswordResetJob makes the token and sends it. Used by the public
+# reset-request endpoint and the reset action of the Pushleft Admin page.
+# Returns false (no mail) when the user has no billing_email to send to.
 #
 # NOTE: the "password.reset" template + its variables ({ name, reset_url, token })
 # must exist on the Messy account the API key belongs to.
