@@ -23,7 +23,7 @@
   "//resolutions-security": "adm-zip / sharp are transitive via @huggingface/transformers; their parents pin ^0.5.16 / ^0.34.5 which won't accept the CVE fixes on their own. Forced to patched versions: adm-zip CVE-2026-39244 (zip-slip), sharp GHSA-f88m-g3jw-g9cj. Drop these once transformers bumps its deps.",
   "resolutions": {
     "prosemirror-model": "1.25.11",
-    "prosemirror-view": "1.42.2",
+    "prosemirror-view": "1.42.3",
     "adm-zip": "0.6.0",
     "sharp": "0.35.0"
   },
@@ -67,7 +67,7 @@
     "ag-psd": "31.0.2",
     "date-fns": "^4.4.0",
     "docx-preview": "0.4.1",
-    "dompurify": "^3.4.12",
+    "dompurify": "^3.5.0",
     "libsodium-wrappers-sumo": "^0.8.4",
     "marked": "18.0.14",
     "motion": "^12.42.2",

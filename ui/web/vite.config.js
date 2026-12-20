@@ -102,6 +102,18 @@ const apiProxy = {
     // localhost, and drop Secure so it survives http://localhost in all browsers.
     cookieDomainRewrite: '',
     configure: (proxy) => {
+      // The API accepts a cookie write only from its own web origins. The dev
+      // page is localhost, so the proxied request carries the hosted web origin.
+      // ponytail: fixed prod origin; make it an env var if another API host is proxied.
+      proxy.on('proxyReq', (proxyReq, req) => {
+        // Only the dev page's own requests: another local page keeps its origin and is refused.
+        // x-forwarded-host: the page served through the local Caddy host.
+        const hosts = [req.headers.host, req.headers['x-forwarded-host']].filter(Boolean);
+        const own = hosts.flatMap((h) => [`http://${h}`, `https://${h}`]);
+        if (apiOrigin === 'https://api.inbox2.com' && own.includes(proxyReq.getHeader('origin'))) {
+          proxyReq.setHeader('origin', 'https://mail.inbox2.com');
+        }
+      });
       proxy.on('proxyRes', (proxyRes) => {
         const sc = proxyRes.headers['set-cookie'];
         if (sc) {
