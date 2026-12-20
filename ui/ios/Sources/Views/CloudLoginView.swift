@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Sign in to an inbox2 domain (the API-backed "MX" team pool). Username + password,
-/// with a TOTP step when the account has 2FA. Presented as a sheet from Settings.
+/// then a code (authenticator app or recovery code) when the account has a second
+/// factor. Presented as a sheet from Settings.
 struct CloudLoginView: View {
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -57,12 +58,23 @@ struct CloudLoginView: View {
                         if cloud.pending2FA {
                             SettingsDivider()
                             FormRow {
-                                TextField("2FA code", text: $totp)
-                                    .keyboardType(.numberPad).textContentType(.oneTimeCode)
+                                // Recovery codes have letters, so the full keyboard.
+                                TextField(cloud.pendingRecoveryOnly ? "Recovery code" : "6-digit code or recovery code", text: $totp)
+                                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                    .textContentType(.oneTimeCode)
                             }
                         }
                     }
                     .insetCard()
+
+                    if cloud.pending2FA {
+                        Text(cloud.pendingRecoveryOnly
+                             ? "You sign in with a passkey. Enter a recovery code here, or link this device below."
+                             : "Enter the code from your authenticator app. You can use a recovery code if you do not have the app.")
+                            .font(AppFont.xs).foregroundStyle(p.textTertiary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, Space.s4)
+                    }
 
                     if let err = cloud.lastError {
                         Text(err).font(AppFont.sm).foregroundStyle(p.accentDanger)
@@ -128,6 +140,8 @@ struct CloudLoginView: View {
                 }
             }
             .onChange(of: cloud.state) { _, s in if s == .signedIn { dismiss() } }
+            // Closed at the code step: the half-finished sign-in ends here.
+            .onDisappear { Task { await cloud.cancelPendingLogin() } }
             .authBrowser(item: $safari)
         }
     }
@@ -154,7 +168,7 @@ struct CloudLoginView: View {
                 .insetCard()
             }
             .buttonStyle(PressableStyle())
-            .disabled(linking || working || cloud.pending2FA)
+            .disabled(linking || working)
 
             Text("Approve this device in a browser where you're signed in. You won't need a password.")
                 .font(AppFont.xs).foregroundStyle(p.textTertiary)
@@ -192,10 +206,9 @@ struct CloudLoginView: View {
     private func submit() {
         working = true
         Task {
-            let ok = await cloud.login(
-                username: username.trimmingCharacters(in: .whitespaces),
-                password: password,
-                totp: cloud.pending2FA ? totp.trimmingCharacters(in: .whitespaces) : nil)
+            let ok = cloud.pending2FA
+                ? await cloud.verifySecondFactor(totp)
+                : await cloud.login(username: username.trimmingCharacters(in: .whitespaces), password: password)
             await MainActor.run {
                 working = false
                 if ok { dismiss() }

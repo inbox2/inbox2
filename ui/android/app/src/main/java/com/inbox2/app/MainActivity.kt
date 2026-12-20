@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
@@ -198,6 +199,7 @@ private fun Root() {
             Modifier.fillMaxSize().background(theme.bgBase).windowInsetsPadding(WindowInsets.systemBars)
         ) {
             engine?.let { RootTabs(it, cloud, themeManager) }
+            SecondFactorNotice(cloud)
         }
         // Cold-launch splash: dark cover + brand mark, fades out once.
         androidx.compose.animation.AnimatedVisibility(
@@ -205,4 +207,50 @@ private fun Root() {
             exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(450)),
         ) { com.inbox2.app.ui.screens.LaunchSplash() }
     }
+}
+
+/** The one notice for a `second_factor_required` answer (CloudClient raises it for every
+ *  call): take the code this session owes, or send an owner or admin with no factor to
+ *  the web app. Nobody is signed out. */
+@Composable
+private fun SecondFactorNotice(cloud: com.inbox2.app.cloud.CloudSession) {
+    val need = cloud.secondFactorNeed.collectAsState().value ?: return
+    val confirm = need == com.inbox2.app.cloud.SecondFactor.Need.CONFIRM
+    val ctx = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var code by remember { androidx.compose.runtime.mutableStateOf("") }
+    var error by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var busy by remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { if (!busy) cloud.dismissSecondFactorNotice() },
+        title = { androidx.compose.material3.Text(if (confirm) "Enter your code" else "Set up a second factor") },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                androidx.compose.material3.Text(if (confirm) com.inbox2.app.cloud.SecondFactor.CONFIRM_MESSAGE else com.inbox2.app.cloud.SecondFactor.SET_UP_MESSAGE)
+                if (confirm) androidx.compose.material3.OutlinedTextField(
+                    value = code, onValueChange = { code = it }, singleLine = true, enabled = !busy,
+                    placeholder = { androidx.compose.material3.Text("6-digit code or recovery code") },
+                    modifier = Modifier.padding(top = com.inbox2.app.theme.Space.s3))
+                error?.let {
+                    androidx.compose.material3.Text(it, color = theme.accentDanger, style = com.inbox2.app.theme.AppFont.xs,
+                        modifier = Modifier.padding(top = com.inbox2.app.theme.Space.s2))
+                }
+            }
+        },
+        confirmButton = {
+            com.inbox2.app.ui.components.PillButton(if (confirm) "Verify" else "Open web app", compact = true, busy = busy,
+                enabled = !confirm || code.isNotBlank()) {
+                if (confirm) {
+                    busy = true; error = null
+                    scope.launch { error = cloud.verifySecondFactor(code); busy = false }
+                } else {
+                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(com.inbox2.app.cloud.SecondFactor.SET_UP_URL))) }
+                    cloud.dismissSecondFactorNotice()
+                }
+            }
+        },
+        dismissButton = {
+            com.inbox2.app.ui.components.PillTextButton("Not now", enabled = !busy) { cloud.dismissSecondFactorNotice() }
+        },
+    )
 }

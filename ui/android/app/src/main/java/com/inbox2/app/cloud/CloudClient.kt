@@ -4,6 +4,11 @@ import com.inbox2.app.AppConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -23,11 +28,21 @@ class CloudClient {
 
     private val base get() = AppConfig.apiBase
 
-    suspend fun login(username: String, password: String, totp: String?): CloudLoginResponse {
-        val body = JSONObject().put("username", username).put("password", password)
-        if (totp != null) body.put("totp_code", totp)
-        return decode(request("POST", "/auth/login", body.toString(), authed = false))
+    suspend fun login(username: String, password: String): CloudLoginResponse =
+        decode(request("POST", "/auth/login", JSONObject().put("username", username).put("password", password).toString(), authed = false))
+
+    /** Show the second factor for the session whose token is set: after login that is
+     *  the `second_factor_token`, which then becomes the full session. */
+    suspend fun verifySecondFactor(entry: String) {
+        request("POST", "/auth/second-factor/verify", SecondFactor.verifyBody(entry), authed = true)
     }
+
+    /** Whether the person has a factor: tells "show your code" from "set one up". */
+    suspend fun secondFactorEnrolled(): Boolean =
+        decode<CloudSecondFactorResponse>(request("GET", "/auth/second-factor", authed = true)).secondFactor.enrolled
+
+    /** Called for every `second_factor_required` answer, whichever call got it. */
+    @Volatile var onSecondFactorRequired: () -> Unit = {}
 
     suspend fun account(): CloudAccountResponse = decode(request("GET", "/account", authed = true))
 
@@ -311,15 +326,47 @@ class CloudClient {
             }
             val ok = c.responseCode in 200..299
             val text = (if (ok) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-            if (!ok) throw CloudException(errorMessage(text, c.responseCode))
+            if (!ok) throw cloudError(text, c.responseCode).also { if (it.secondFactorRequired) onSecondFactorRequired() }
             text
         }
-
-    private fun errorMessage(body: String, code: Int): String = runCatching {
-        val o = JSONObject(body)
-        o.optString("error").ifEmpty { o.optString("message") }
-            .ifEmpty { o.optJSONArray("errors")?.optJSONObject(0)?.optString("message").orEmpty() }
-    }.getOrNull()?.ifEmpty { null } ?: "Request failed ($code)"
 }
 
-class CloudException(message: String) : Exception(message)
+/** [status] is the HTTP status; [secondFactorRequired] marks the 403 that asks for a
+ *  second factor. That one never signs the person out: the session is still good. */
+class CloudException(message: String, val status: Int = 0, val secondFactorRequired: Boolean = false) : Exception(message)
+
+/** The error for a non-2xx answer, read from the `ErrorSerializer` shape (`{errors:[{message, code}]}`). */
+internal fun cloudError(body: String, status: Int): CloudException {
+    val o = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+    val first = (o?.get("errors") as? JsonArray)?.firstOrNull() as? JsonObject
+    fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+    val message = o?.text("error").orEmpty().ifEmpty { o?.text("message").orEmpty() }.ifEmpty { first?.text("message").orEmpty() }
+    return CloudException(message.ifEmpty { "Request failed ($status)" }, status,
+        secondFactorRequired = status == 403 && first?.text("code") == SecondFactor.REQUIRED_CODE)
+}
+
+/** The second factor owners and admins must have (server C14). */
+object SecondFactor {
+    /** What the person still owes: their code for this session, or a factor at all. */
+    enum class Need { CONFIRM, SET_UP }
+
+    const val REQUIRED_CODE = "second_factor_required"
+    /** Where a factor is set up: the account section of the web app's settings. */
+    const val SET_UP_URL = "https://mail.inbox2.com/settings?section=account"
+    const val SET_UP_MESSAGE = "You are an owner or admin, so you need a second factor to make changes. Set one up in the web app."
+    const val CONFIRM_MESSAGE = "Your account has a second factor now. Enter the code from your authenticator app, or a recovery code."
+
+    /** Six digits are a code from the app; anything else is a recovery code. */
+    fun verifyBody(entry: String): String {
+        val digits = entry.filterNot { it.isWhitespace() }
+        return if (digits.length == 6 && digits.all { it.isDigit() }) buildJsonObject { put("code", digits) }.toString()
+        else buildJsonObject { put("recovery_code", entry.trim()) }.toString()
+    }
+
+    /** What to tell the person when the check of their code fails. */
+    fun verifyMessage(e: Throwable): String = when ((e as? CloudException)?.status) {
+        422 -> "That code is wrong. Try again."
+        429 -> "You tried too many wrong codes. Wait a few minutes, then try again."
+        else -> e.message ?: "Request failed"
+    }
+}

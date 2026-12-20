@@ -700,6 +700,7 @@ struct RootTabs: View {
             } message: { acct in
                 Text("Your sign-in for \(acct.email) expired. Reconnect to get new mail again.")
             }
+            .secondFactorNotice(cloud)
             .sheet(item: $reconnectTarget) { acct in
                 AddAccountView(reauth: oauthProvider(for: acct),
                                reauthIMAP: oauthProvider(for: acct) == nil,
@@ -724,4 +725,42 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         viewControllers.count > 1
     }
+}
+
+/// The one notice for a `second_factor_required` answer (CloudClient raises it for
+/// every call): take the code this session owes, or send an owner or admin with no
+/// factor to the web app. Nobody is signed out.
+private struct SecondFactorNotice: ViewModifier {
+    @ObservedObject var cloud: CloudSession
+    @Environment(\.openURL) private var openURL
+    @State private var code = ""
+
+    func body(content: Content) -> some View {
+        content.alert(cloud.secondFactorNeed == .confirm ? "Enter your code" : "Set up a second factor",
+                      isPresented: Binding(get: { cloud.secondFactorNeed != nil }, set: { _ in }),
+                      presenting: cloud.secondFactorNeed) { need in
+            if need == .confirm {
+                TextField("6-digit code or recovery code", text: $code)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Verify") {
+                    let entry = code
+                    code = ""
+                    cloud.secondFactorNeed = nil
+                    // A wrong code: the alert comes back with the reason.
+                    Task { if await !cloud.verifySecondFactor(entry) { cloud.secondFactorNeed = .confirm } }
+                }
+            } else {
+                Button("Open web app") { openURL(SecondFactor.setUpURL); cloud.dismissSecondFactorNotice() }
+            }
+            Button("Not now", role: .cancel) { code = ""; cloud.dismissSecondFactorNotice() }
+        } message: { need in
+            Text(need == .confirm
+                 ? (cloud.lastError ?? "Your account has a second factor now. Enter the code from your authenticator app, or a recovery code.")
+                 : SecondFactor.setUpMessage)
+        }
+    }
+}
+
+private extension View {
+    func secondFactorNotice(_ cloud: CloudSession) -> some View { modifier(SecondFactorNotice(cloud: cloud)) }
 }

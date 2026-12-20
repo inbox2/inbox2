@@ -38,6 +38,9 @@ fun CloudLoginScreen(cloud: CloudSession, onClose: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var totp by remember { mutableStateOf("") }
     var need2fa by remember { mutableStateOf(false) }
+    var recoveryOnly by remember { mutableStateOf(false) }
+    // Closed at the code step: the half-finished sign-in ends here.
+    DisposableEffect(Unit) { onDispose { kotlinx.coroutines.MainScope().launch { cloud.cancelPendingLogin() } } }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var linking by remember { mutableStateOf(false) }
@@ -51,18 +54,25 @@ fun CloudLoginScreen(cloud: CloudSession, onClose: () -> Unit) {
                     autoCorrectEnabled = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Email, imeAction = androidx.compose.ui.text.input.ImeAction.Next)) { username = it }
             LoginField("Password", password, isPassword = true, enabled = !need2fa,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, imeAction = androidx.compose.ui.text.input.ImeAction.Done)) { password = it }
-            if (need2fa) LoginField("2FA code", totp,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword, imeAction = androidx.compose.ui.text.input.ImeAction.Done)) { totp = it }
+            // Recovery codes have letters, so the full keyboard.
+            if (need2fa) {
+                LoginField(if (recoveryOnly) "Recovery code" else "6-digit code or recovery code", totp,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                        autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Done)) { totp = it }
+                Text(if (recoveryOnly) "You sign in with a passkey. Enter a recovery code here, or link this device below."
+                    else "Enter the code from your authenticator app. You can use a recovery code if you do not have the app.",
+                    color = p.textTertiary, style = AppFont.xs)
+            }
             error?.let { Text(it, color = p.accentDanger, style = AppFont.xs) }
             val canSubmit = username.isNotBlank() && password.isNotEmpty() && !busy && (!need2fa || totp.isNotBlank())
-            PillButton(if (busy) "Signing in…" else "Sign in", busy = busy, enabled = canSubmit) {
+            PillButton(if (busy) (if (need2fa) "Verifying…" else "Signing in…") else if (need2fa) "Verify" else "Sign in", busy = busy, enabled = canSubmit) {
                 busy = true; error = null
                 scope.launch {
-                    val res = cloud.login(username, password, totp.ifBlank { null })
+                    val res = if (need2fa) cloud.verifySecondFactor(totp) else cloud.login(username, password)
                     busy = false
                     when (res) {
                         null -> onClose()
-                        "2fa" -> need2fa = true
+                        "2fa", "recovery" -> { need2fa = true; recoveryOnly = res == "recovery" }
                         else -> error = res
                     }
                 }

@@ -58,7 +58,15 @@ data class CloudLoginResponse(
     val token: String? = null,
     @SerialName("requires_2fa") val requiresTwoFactor: Boolean? = null,
     @SerialName("user_id") val userId: String? = null,
+    /** A session good only for `auth/second-factor/verify`, sent when a code is owed. */
+    @SerialName("second_factor_token") val secondFactorToken: String? = null,
 )
+
+@Serializable
+data class CloudSecondFactorResponse(@SerialName("second_factor") val secondFactor: State) {
+    @Serializable
+    data class State(val enrolled: Boolean = false)
+}
 
 @Serializable
 data class CloudAccountResponse(

@@ -57,9 +57,17 @@ final class CloudSession: ObservableObject {
     /// The most recent domain send, while it's still cancellable — drives the
     /// inbox's "Undo send" toast. Cleared on undo or when the window lapses.
     @Published var lastSend: SentReceipt?
-    /// Set to the `user_id` when login returns a 2FA challenge — the UI then prompts
-    /// for a TOTP code and retries.
+    /// True after a login that asked for the second factor: the UI then takes a
+    /// code and calls `verifySecondFactor`.
     @Published var pending2FA: Bool = false
+    /// The pending login has no authenticator app (passkey only): a recovery code is the one code it takes.
+    @Published var pendingRecoveryOnly = false
+    /// Set when a call answered `second_factor_required`; the root view shows it once.
+    @Published var secondFactorNeed: SecondFactor.Need?
+    /// The session from login that still owes its factor. Kept out of the Keychain until it passes.
+    private var pendingToken: String?
+    // ponytail: one quiet window after "Not now", so automatic writes (mark read) do not raise it again at once.
+    private var secondFactorQuietUntil = Date.distantPast
     @Published var lastError: String?
     /// Bumped after any domain mutation that changes the conversation list (read
     /// state, snooze, archive/trash/spam). List views fold this into their reload key
@@ -78,7 +86,12 @@ final class CloudSession: ObservableObject {
     /// See EngineModel.shared — same one-per-process rule.
     static let shared = CloudSession()
 
-    init() { Task { await restore() } }
+    init() {
+        NotificationCenter.default.addObserver(forName: SecondFactor.requiredNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in await self?.secondFactorWasRequired() }
+        }
+        Task { await restore() }
+    }
 
     /// Validate the stored token; sign in if valid, else signed out.
     func restore() async {
@@ -89,6 +102,11 @@ final class CloudSession: ObservableObject {
             state = .signedIn
             await refreshUnreadCount()
             Log.cloud.info("restored session for \(self.user?.username ?? "?")")
+        } catch CloudError.secondFactorRequired {
+            // The session is good and owes its code (a factor was added elsewhere):
+            // keep the token, the root view asks for the code.
+            pendingToken = token
+            state = .signedOut
         } catch {
             Log.cloud.info("stored token invalid; signing out")
             Keychain.delete(Self.tokenKey)
@@ -97,30 +115,71 @@ final class CloudSession: ObservableObject {
     }
 
     /// Attempt a login. Returns true on success; sets `pending2FA` (and returns false)
-    /// when the server asks for a TOTP code — call again with `totp` filled in.
-    func login(username: String, password: String, totp: String? = nil) async -> Bool {
+    /// when the server asks for the second factor: then call `verifySecondFactor`.
+    func login(username: String, password: String) async -> Bool {
         lastError = nil
         do {
-            let resp = try await client.login(username: username, password: password, totp: totp)
-            if resp.requiresTwoFactor == true {
-                pending2FA = true
-                Log.cloud.info("login needs 2FA for \(username)")
-                return false
-            }
-            guard let token = resp.token else { lastError = "No token returned."; return false }
-            Keychain.set(token, for: Self.tokenKey)
-            await client.setToken(token)
-            apply(try await client.account())
-            pending2FA = false
-            state = .signedIn
-            await refreshUnreadCount()
-            Log.cloud.info("signed in \(username)")
-            return true
+            let resp = try await client.login(username: username, password: password)
+            if let token = resp.token { try await finishSignIn(token); return true }
+            guard let pending = resp.secondFactorToken else { lastError = "Sign-in did not finish. Try again."; return false }
+            pendingToken = pending
+            await client.setToken(pending)
+            pendingRecoveryOnly = resp.requiresTwoFactor != true
+            pending2FA = true
+            return false
         } catch {
-            lastError = (error as? CloudError)?.errorDescription ?? error.localizedDescription
+            // A 401 here is a wrong name or password, with the server's own words.
+            if case CloudError.http(401, let msg) = error, !msg.isEmpty { lastError = msg }
+            else { lastError = (error as? CloudError)?.errorDescription ?? error.localizedDescription }
             Log.cloud.error("login failed: \(self.lastError ?? "", privacy: .public)")
             return false
         }
+    }
+
+    /// Check a 6-digit code or a recovery code for the session that owes it: the
+    /// pending login, or a signed-in session the server now asks for its code.
+    func verifySecondFactor(_ entry: String) async -> Bool {
+        lastError = nil
+        do {
+            try await client.verifySecondFactor(entry)
+            secondFactorNeed = nil
+            if let token = pendingToken { try await finishSignIn(token) } else { await refreshAccount() }
+            return true
+        } catch {
+            lastError = SecondFactor.verifyMessage(for: error)
+            return false
+        }
+    }
+
+    /// Leave the second step of a login without finishing it.
+    func cancelPendingLogin() async {
+        guard pending2FA else { return }
+        await client.logout()          // ends the pending session on the server
+        await client.setToken(nil)
+        pendingToken = nil; pending2FA = false; pendingRecoveryOnly = false; lastError = nil
+    }
+
+    private func finishSignIn(_ token: String) async throws {
+        Keychain.set(token, for: Self.tokenKey)
+        await client.setToken(token)
+        apply(try await client.account())
+        pendingToken = nil; pending2FA = false; pendingRecoveryOnly = false
+        state = .signedIn
+        await refreshUnreadCount()
+        Log.cloud.info("signed in \(self.user?.username ?? "?")")
+    }
+
+    /// A call answered `second_factor_required`. Nobody is signed out; the root
+    /// view says what the person owes.
+    private func secondFactorWasRequired() async {
+        guard secondFactorNeed == nil, !pending2FA, Date() > secondFactorQuietUntil else { return }
+        guard let enrolled = try? await client.secondFactorEnrolled() else { return }
+        secondFactorNeed = enrolled ? .confirm : .setUp
+    }
+
+    func dismissSecondFactorNotice() {
+        secondFactorNeed = nil; lastError = nil
+        secondFactorQuietUntil = Date().addingTimeInterval(600)
     }
 
     /// Adopt a freshly-minted device-link token (an `ink_` account bearer) exactly as
@@ -155,7 +214,7 @@ final class CloudSession: ObservableObject {
             Log.cloud.error("device-link adoption failed: \(self.lastError ?? "", privacy: .public)")
             throw error
         }
-        pending2FA = false
+        pendingToken = nil; pending2FA = false; pendingRecoveryOnly = false; secondFactorNeed = nil
         state = .signedIn
         await refreshUnreadCount()
         // Complete any push registration that was deferred while signed out (no-op if
@@ -170,6 +229,7 @@ final class CloudSession: ObservableObject {
         Keychain.delete(Self.tokenKey)
         await client.setToken(nil)
         user = nil; orgs = []; currentOrgId = nil; pending2FA = false; lastError = nil
+        pendingToken = nil; pendingRecoveryOnly = false; secondFactorNeed = nil
         state = .signedOut
         AppBadge.clearDomain()
         AddressFolderStore.shared.reset()

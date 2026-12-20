@@ -5,8 +5,76 @@ import Foundation
 // CloudClient) can compile in the Share Extension target, which must NOT link the Rust
 // core / engine. Nothing here references EngineModel, Conversation, Message, or any
 // app-only view model — keep it that way. The engine-coupled `Conversation`/`Message`
-// bridging extensions stay in CloudModels.swift (app target only). (`CloudError` lives in
-// CloudClient.swift, which is also compiled into the extension target.)
+// bridging extensions stay in CloudModels.swift (app target only).
+
+/// Errors from the inbox2-domain (MX) API.
+enum CloudError: Error, LocalizedError {
+    case notAuthenticated
+    case http(Int, String)
+    /// 403 with `code: "second_factor_required"`. The session is still good: the
+    /// person owes a second factor, so this never signs them out.
+    case secondFactorRequired(String)
+    case decoding(String)
+    case transport(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .notAuthenticated: return "Not signed in."
+        case .http(let code, let msg):
+            if code == 401 { return "You've been signed out. Sign in again." }
+            return msg.isEmpty ? "Request failed (\(code))." : msg
+        case .secondFactorRequired(let msg): return msg.isEmpty ? SecondFactor.setUpMessage : msg
+        case .decoding(let m): return "Couldn't read the server response. \(m)"
+        case .transport(let m): return m
+        }
+    }
+    var isUnauthorized: Bool { if case .http(401, _) = self { return true }; return false }
+
+    /// The error for a non-2xx answer, read from the `ErrorSerializer` shape
+    /// (`{errors:[{message, code}]}`).
+    static func from(status: Int, body: Data) -> CloudError {
+        let obj = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        let first = (obj?["errors"] as? [[String: Any]])?.first
+        let msg = (first?["message"] as? String) ?? (obj?["error"] as? String) ?? ""
+        if status == 403, first?["code"] as? String == SecondFactor.requiredCode { return .secondFactorRequired(msg) }
+        return .http(status, msg)
+    }
+}
+
+/// The second factor owners and admins must have (server C14).
+enum SecondFactor {
+    /// What the person still owes: their code for this session, or a factor at all.
+    enum Need { case confirm, setUp }
+
+    static let requiredCode = "second_factor_required"
+    static let requiredNotification = Notification.Name("inbox2.secondFactorRequired")
+    /// Where a factor is set up: the account section of the web app's settings.
+    static let setUpURL = URL(string: "https://mail.inbox2.com/settings?section=account")!
+    static let setUpMessage = "You are an owner or admin, so you need a second factor to make changes. Set one up in the web app."
+
+    /// Six digits are a code from the app; anything else is a recovery code.
+    static func verifyBody(_ entry: String) -> [String: String] {
+        let digits = entry.filter { !$0.isWhitespace }
+        if digits.count == 6, digits.allSatisfy(\.isNumber) { return ["code": digits] }
+        return ["recovery_code": entry.trimmingCharacters(in: .whitespacesAndNewlines)]
+    }
+
+    /// What to tell the person when the check of their code fails.
+    static func verifyMessage(for error: Error) -> String {
+        switch error as? CloudError {
+        case .http(422, _): return "That code is wrong. Try again."
+        case .http(429, _): return "You tried too many wrong codes. Wait a few minutes, then try again."
+        case let e?: return e.errorDescription ?? "Request failed."
+        case nil: return error.localizedDescription
+        }
+    }
+}
+
+struct CloudSecondFactorResponse: Codable {
+    struct State: Codable { let enrolled: Bool }
+    let secondFactor: State
+    enum CodingKeys: String, CodingKey { case secondFactor = "second_factor" }
+}
 
 /// A file to attach to a domain send (uploaded via the draft flow). Also used by the
 /// share extension's queued sends.
@@ -71,17 +139,20 @@ struct CloudOrg: Codable, Identifiable, Hashable {
     }
 }
 
-/// `POST /auth/login` — either a token + user, or a 2FA challenge.
+/// `POST /auth/login`: either a token + user, or a second-factor challenge
+/// (`second_factor_token`, a session good only for `auth/second-factor/verify`).
 struct CloudLoginResponse: Codable {
     let user: CloudUser?
     let token: String?
     let requiresTwoFactor: Bool?
     let userId: String?
+    let secondFactorToken: String?
 
     enum CodingKeys: String, CodingKey {
         case user, token
         case requiresTwoFactor = "requires_2fa"
         case userId = "user_id"
+        case secondFactorToken = "second_factor_token"
     }
 }
 

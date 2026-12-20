@@ -119,7 +119,11 @@ class CloudSession(context: Context) {
             _orgs.value = acct.organizations
             _activeOrg.value = acct.currentOrgId ?: acct.organizations.firstOrNull()?.id
             mirrorSession(token)
-        }.onFailure { signOutLocal() }
+        }.onFailure {
+            // A session that owes its code (a factor was added elsewhere) is still
+            // good: keep the token, the root dialog asks for the code.
+            if ((it as? CloudException)?.secondFactorRequired == true) pendingToken = token else signOutLocal()
+        }
         restoring.value = false
     }
 
@@ -150,18 +154,67 @@ class CloudSession(context: Context) {
         runCatching { client.setChannelTracking(email, enabled, trackDomain) }
     }
 
-    /** Returns null on success, "2fa" if a TOTP is required, else an error message. */
-    suspend fun login(username: String, password: String, totp: String?): String? = runCatching {
-        val resp = client.login(username, password, totp)
-        if (resp.requiresTwoFactor == true && totp == null) return "2fa"
-        val token = resp.token ?: return "Sign-in didn't finish. Try again."
+    /** What a `second_factor_required` answer asks of the person; the root shows it. */
+    private val _secondFactorNeed = MutableStateFlow<SecondFactor.Need?>(null)
+    val secondFactorNeed: StateFlow<SecondFactor.Need?> = _secondFactorNeed.asStateFlow()
+    /** The session that still owes its factor. Kept out of SecureStore until it passes. */
+    @Volatile private var pendingToken: String? = null
+    @Volatile private var loginPending = false
+    // ponytail: one quiet window after "Not now", so automatic writes (mark read) do not raise it again at once.
+    @Volatile private var secondFactorQuietUntil = 0L
+
+    init {
+        client.onSecondFactorRequired = {
+            if (_secondFactorNeed.value == null && !loginPending && android.os.SystemClock.elapsedRealtime() > secondFactorQuietUntil) bg.launch {
+                runCatching { client.secondFactorEnrolled() }.getOrNull()?.let {
+                    _secondFactorNeed.value = if (it) SecondFactor.Need.CONFIRM else SecondFactor.Need.SET_UP
+                }
+            }
+        }
+    }
+
+    fun dismissSecondFactorNotice() {
+        _secondFactorNeed.value = null
+        secondFactorQuietUntil = android.os.SystemClock.elapsedRealtime() + 600_000
+    }
+
+    /** Returns null on success, "2fa" when a code from the authenticator app is owed,
+     *  "recovery" when only a recovery code will do (passkey only), else an error message.
+     *  After "2fa" or "recovery", call [verifySecondFactor]. */
+    suspend fun login(username: String, password: String): String? = runCatching {
+        val resp = client.login(username, password)
+        resp.token?.let { finishSignIn(it); return null }
+        val pending = resp.secondFactorToken ?: return "Sign-in did not finish. Try again."
+        pendingToken = pending; loginPending = true
+        client.setToken(pending)
+        if (resp.requiresTwoFactor == true) "2fa" else "recovery"
+    }.getOrElse { it.message ?: "Login failed" }
+
+    /** Check a 6-digit code or a recovery code for the session that owes it: the pending
+     *  login, or a session the server now asks for its code. Null on success. */
+    suspend fun verifySecondFactor(entry: String): String? = runCatching {
+        client.verifySecondFactor(entry)
+        _secondFactorNeed.value = null
+        pendingToken?.let { finishSignIn(it) } ?: refreshAccount()
+        null
+    }.getOrElse { SecondFactor.verifyMessage(it) }
+
+    /** Leave the second step of a login without finishing it. */
+    suspend fun cancelPendingLogin() {
+        if (!loginPending) return
+        client.logout()                 // ends the pending session on the server
+        client.setToken(null)
+        pendingToken = null; loginPending = false
+    }
+
+    private suspend fun finishSignIn(token: String) {
         com.inbox2.app.SecureStore.set(appCtx, com.inbox2.app.SecureStore.MX_TOKEN, token)
         client.setToken(token)
+        pendingToken = null; loginPending = false
         // A bearer exists now — complete any deferred push-device registration.
         com.inbox2.app.fcm.FcmTokenManager.ensureRegistered(appCtx)
         restore()
-        null
-    }.getOrElse { it.message ?: "Login failed" }
+    }
 
     /** Adopt a device-link minted `ink_` token as the account bearer — the token IS the
      *  bearer (GET /account resolves a Session OR an ApiKey), so storing it + populating
@@ -170,6 +223,7 @@ class CloudSession(context: Context) {
     suspend fun adoptLinkedToken(token: String): String? = runCatching {
         com.inbox2.app.SecureStore.set(appCtx, com.inbox2.app.SecureStore.MX_TOKEN, token)
         client.setToken(token)
+        pendingToken = null; loginPending = false; _secondFactorNeed.value = null
         // Validate + populate user/orgs; throws (and signs out locally) if the token is bad.
         val acct = client.account()
         _user.value = acct.account
@@ -187,6 +241,7 @@ class CloudSession(context: Context) {
     }
 
     private fun signOutLocal() {
+        pendingToken = null; loginPending = false; _secondFactorNeed.value = null
         mirror.reset() // the mirrored mail leaves the device with the session
         SealedKeys.delete(appCtx)
         com.inbox2.app.SecureStore.set(appCtx, com.inbox2.app.SecureStore.MX_TOKEN, null)

@@ -1,25 +1,5 @@
 import Foundation
 
-/// Errors from the inbox2-domain (MX) API.
-enum CloudError: Error, LocalizedError {
-    case notAuthenticated
-    case http(Int, String)
-    case decoding(String)
-    case transport(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .notAuthenticated: return "Not signed in."
-        case .http(let code, let msg):
-            if code == 401 { return "You've been signed out. Sign in again." }
-            return msg.isEmpty ? "Request failed (\(code))." : msg
-        case .decoding(let m): return "Couldn't read the server response. \(m)"
-        case .transport(let m): return m
-        }
-    }
-    var isUnauthorized: Bool { if case .http(401, _) = self { return true }; return false }
-}
-
 /// REST client for the inbox2 domain (MX) API — Bearer-token auth over `/api/v1`.
 /// Unlike the offline channels (local SQLite), domain mail is always fetched live
 /// from here. The client is an actor so the token is mutated safely across tasks.
@@ -33,10 +13,20 @@ actor CloudClient {
 
     // MARK: - Auth
 
-    func login(username: String, password: String, totp: String?) async throws -> CloudLoginResponse {
-        var body: [String: Any] = ["username": username, "password": password]
-        if let totp, !totp.isEmpty { body["totp_code"] = totp }
-        return try await request("POST", "/auth/login", body: body, authed: false)
+    func login(username: String, password: String) async throws -> CloudLoginResponse {
+        try await request("POST", "/auth/login", body: ["username": username, "password": password], authed: false)
+    }
+
+    /// Show the second factor for the session whose token is set: after login
+    /// that is the `second_factor_token`, which then becomes the full session.
+    func verifySecondFactor(_ entry: String) async throws {
+        try await requestVoid("POST", "/auth/second-factor/verify", body: SecondFactor.verifyBody(entry), authed: true)
+    }
+
+    /// Whether the person has a factor: tells "show your code" from "set one up".
+    func secondFactorEnrolled() async throws -> Bool {
+        let resp: CloudSecondFactorResponse = try await request("GET", "/auth/second-factor", authed: true)
+        return resp.secondFactor.enrolled
     }
 
     func account() async throws -> CloudAccountResponse {
@@ -485,19 +475,13 @@ actor CloudClient {
         }
         guard let http = resp as? HTTPURLResponse else { throw CloudError.transport("No HTTP response") }
         guard (200..<300).contains(http.statusCode) else {
-            let msg = Self.errorMessage(from: data)
-            Log.cloud.error("\(method, privacy: .public) \(path, privacy: .public) → \(http.statusCode) \(msg, privacy: .public)")
-            throw CloudError.http(http.statusCode, msg)
+            let err = CloudError.from(status: http.statusCode, body: data)
+            Log.cloud.error("\(method, privacy: .public) \(path, privacy: .public) → \(http.statusCode) \(err.errorDescription ?? "", privacy: .public)")
+            // One place for every call: the session shows the notice (CloudSession.init).
+            if case .secondFactorRequired = err { NotificationCenter.default.post(name: SecondFactor.requiredNotification, object: nil) }
+            throw err
         }
         Log.cloud.info("\(method, privacy: .public) \(path, privacy: .public) → \(http.statusCode)")
         return data
-    }
-
-    /// Pull a human message out of the API's `ErrorSerializer` shape (`{errors:[{message}]}`).
-    private static func errorMessage(from data: Data) -> String {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return "" }
-        if let errs = obj["errors"] as? [[String: Any]], let m = errs.first?["message"] as? String { return m }
-        if let m = obj["error"] as? String { return m }
-        return ""
     }
 }
