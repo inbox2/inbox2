@@ -86,8 +86,11 @@ straight to the device. One hop; no dependence on the app waking first.
 
 ### Channel mail — the app asks Rails (the open question)
 
-Rails never sees channel mail (Gmail/Office365 sync is client-side SQLite, see
-[Channels.md](Channels.md)), so it can't put content on a card. The flow:
+Rails does not sync channel mail (Gmail/Office365 sync is client-side SQLite, see
+[Channels.md](Channels.md)), so it has no content for a card. The app hands Rails the
+sender, the subject and the first line of the one new message. Rails passes these three
+fields to APNs. The request parameters are filtered from the log, and the push job does
+not log its arguments. The flow:
 
 1. Gmail's watch → Rails → silent `channel_sync` push wakes the app.
 2. The app syncs (`PushRegistrar` `didReceiveRemoteNotification`), then calls

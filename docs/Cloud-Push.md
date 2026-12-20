@@ -1,13 +1,11 @@
 # Cloud Push for Local Channels (Gmail / Office365)
 
-Realtime new-mail delivery for external channels (Gmail, Office365) **without ever
-exposing the user's OAuth token to our cloud infrastructure**. Local channels are
-otherwise fully client-side (see [Channels.md](Channels.md) and the memory note
-`feedback_sync_architecture`): the Rust sync engine holds the encrypted tokens and
-talks to providers directly, learning about new mail only by polling every 60s.
-Cloud push closes that latency gap while keeping tokens on the device.
+Realtime new-mail delivery for external channels (Gmail, Office365). The push path carries no OAuth token.
+Local channels sync on the device (see [Channels.md](Channels.md)): the Rust sync engine holds the
+encrypted tokens and talks to providers directly. Without push it learns about new mail by polling every 60s.
+Cloud push closes that latency gap. The server stores the mailbox address and receives a change counter.
 
-## The key idea — token never leaves the client
+## The key idea: a push path without tokens
 
 - The **client** (which already has the token) creates the provider-side push
   subscription, pointing its webhook/topic at **our Rails backend**:
@@ -21,7 +19,10 @@ Cloud push closes that latency gap while keeping tokens on the device.
 - The client receives the nudge and runs its normal `connect_and_sync` against the
   provider with its own token.
 
-**Rails only ever sees "mailbox X changed" — never the token, never the message.**
+**On this path Rails sees "mailbox X changed": the mailbox address and, for Gmail, the `historyId`.**
+It sees no token and no message here. Two other paths do reach Rails. The sign-in tokens pass through the OAuth proxy
+when they are issued or renewed (`oauth_proxy_controller.rb`), and Rails does not store them.
+On iPhone the app sends the sender, subject and first line of a new message for the lock-screen card (see "Live Activity").
 
 ```
 Add Gmail/O365 channel  ──▶  Frontend: GET /channel-push-subscriptions?email=…
@@ -75,9 +76,9 @@ device can (re)register idempotently.
 
 ### Webhook verification
 - **Gmail** (`GmailPushVerifier`): the shared verification token on the Pub/Sub push URL
-  (`?token=…`, env `GMAIL_PUBSUB_VERIFICATION_TOKEN`). When unset (dev/test) requests are
-  accepted. *TODO: production should also verify the OIDC bearer JWT (JWKS signature, `aud`,
-  service-account `email`).*
+  (`?token=…`, env `GMAIL_PUBSUB_VERIFICATION_TOKEN`) and the OIDC bearer JWT
+  (`GMAIL_PUBSUB_SERVICE_ACCOUNT`). In development and test an unset value skips its check.
+  Production fails closed: with either value unset every push gets 401.
 - **Microsoft**: the subscription-creation handshake echoes `validationToken` as
   `text/plain`; each notification's `clientState` is `secure_compare`d against the stored
   secret.
@@ -85,8 +86,10 @@ device can (re)register idempotently.
 ### Fan-out & channel
 `ChannelPushBroadcaster.call(sub, history_id:)` broadcasts `{type:"channel_sync",
 provider, email, history_id}` to `push_sync_<usr_key>`. Payload is a pure indication —
-**never** message content. `PushSyncChannel` streams from that per-user topic; auth is the
-existing `ApplicationCable::Connection` token query param.
+**never** message content. `PushSyncChannel` streams from that per-user topic.
+A native client first asks `POST /api/v1/cable-tickets` for a ticket. The ticket works once and for 60 seconds.
+The client sends it as the WebSocket subprotocol `inbox2-ticket.<ticket>`, so no credential is in the URL.
+The web app uses its session cookie. The older `?token=` parameter still works for installed builds (`LEGACY_QUERY_TOKEN`).
 
 ### Lease / lifecycle (reclaiming abandoned subs)
 A user can register a sub then never return. Two layers reclaim it:
@@ -106,7 +109,8 @@ cloud push for local channels AND mobile push (`MobilePushDeliveryJob`). The cli
 toggle is ANDed with this — push runs only when **both** are on.
 
 ### Production webhook auth (TODO 45.6)
-`GmailPushVerifier` enforces two layers when configured: the shared `?token=` secret
+In production both layers are required, and a missing value refuses every push.
+`GmailPushVerifier` enforces two layers: the shared `?token=` secret
 (`GMAIL_PUBSUB_VERIFICATION_TOKEN`) and the Pub/Sub OIDC bearer JWT — verified against
 Google's JWKS via googleauth (`Google::Auth::IDTokens`), with `aud` = the webhook URL
 (`GMAIL_PUBSUB_AUDIENCE`, defaults from `PUSH_WEBHOOK_BASE_URL`) and the service-account
@@ -166,7 +170,7 @@ platform push. Same privacy split as everything above:
   from `ConversationsController` (single + bulk actions) via
   `MobilePushSender.remove_for_org`, keyed `rm-<conversation_key>`; iOS/Android match
   the delivered notification by conversation key (`thread-id` / tray tag) and cancel
-  it. MX-pool only — Rails never sees channel mail, so a desktop delete of a
+  it. MX-pool only. Rails holds no channel conversations, so a desktop delete of a
   Gmail/Microsoft thread can't be pushed. **Channels reconcile client-side instead:**
   after a `channel_sync` wake-sync (and on app foreground) the app re-reads its local
   SQLite and drops any on-screen notification whose conversation is now gone
@@ -364,6 +368,7 @@ Env (API):
 PUSH_WEBHOOK_BASE_URL=https://<machine>.<tailnet>.ts.net   # serves microsoft notificationUrl base
 GMAIL_PUBSUB_TOPIC=projects/<proj>/topics/<topic>           # Gmail users.watch topicName
 GMAIL_PUBSUB_VERIFICATION_TOKEN=<random>                    # appended to the Pub/Sub push URL
+GMAIL_PUBSUB_SERVICE_ACCOUNT=<service account email>        # the OIDC identity of the push subscription
 ```
 
 Gmail one-time GCP setup: create the topic + a **push subscription** delivering to

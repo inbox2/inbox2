@@ -1,6 +1,6 @@
 # Vector Search & MCP Agent Interface
 
-Offline vector similarity search over email, plus a Model Context Protocol server that turns inbox2 into an agentic email platform. All inference and data stays on-device.
+Offline vector similarity search over email, plus a Model Context Protocol server that turns inbox2 into an agentic email platform. Embedding and search run on the device. An agent you connect receives the mail it asks for, within its permission tier.
 
 The MCP server is **hosted in-process by the Rust core** (the sync-engine process) and exposed over **loopback HTTP** — not a standalone stdio binary. It shares the engine's live DB connection and write-back queue, so agent-driven writes defer to the same sync engine the UI uses. The interface is therefore **UI-agnostic**: identical whether a Tauri window or a pure agent/MCP client is in front.
 
@@ -234,7 +234,7 @@ Why HTTP and not stdio: a stdio MCP server is a point-to-point pipe established 
 | Agent identity | Modern: the `_meta` clientInfo name, per request. Legacy: the `initialize` clientInfo name, via the session. Either way it's self-reported; the bearer token is the gate. |
 | `GET`/`DELETE /mcp` | `405`: no SSE stream, no sessions to end |
 
-The server starts with the core (`mcp::http::spawn` in `lib.rs` setup) when `vector_settings.mcp_server_enabled` is `'true'`. A fresh install has no such row, so the server is off until the Settings card turns it on (`setup::maybe_start_mcp`). No build step, no separate process, no `--db` argument — it uses the engine's live connection.
+The server starts with the core (`mcp::http::spawn` in `lib.rs` setup) when `vector_settings.mcp_server_enabled` is `'true'`. The schema seeds the row as `'false'` (`001_create_schema.sql`), so a new install has the server off until the Settings card turns it on (`setup::maybe_start_mcp`). The seed is `INSERT OR IGNORE`: an existing install keeps its value. No build step, no separate process, no `--db` argument — it uses the engine's live connection.
 
 ### Settings card
 
@@ -453,7 +453,7 @@ All tables added to `migrations/001_create_schema.sql` with `CREATE TABLE IF NOT
 | `attachment_ingestion_enabled` | `false` | Enable attachment text extraction (increases storage) |
 | `embedding_batch_size` | `50` | Messages per pipeline batch |
 | `embedding_model` | `all-MiniLM-L6-v2` | Model identifier (stored with embeddings for version tracking) |
-| `mcp_server_enabled` | `true` | Consulted at startup: the HTTP server starts only when this is `'true'`. Switched live from Settings › On-device AI › **Connect an AI agent** (`mcp_set_enabled`): on starts the server if it isn't running, off closes a gate in `mcp::http` so every request gets 503 until it's back on. |
+| `mcp_server_enabled` | `false` | Consulted at startup: the HTTP server starts only when this is `'true'`. Switched live from Settings › On-device AI › **Connect an AI agent** (`mcp_set_enabled`): on starts the server if it isn't running, off closes a gate in `mcp::http` so every request gets 503 until it's back on. |
 | `mcp_permission_default` | `read` | Default permission for new agents |
 | `agent_auto_approve` | `false` | Skip approval for privileged agent actions |
 

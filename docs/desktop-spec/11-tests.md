@@ -62,8 +62,8 @@ cd ui/cli && uv run pytest -q
 | Gate | Runs |
 |---|---|
 | pre-push hook (`.git/hooks/pre-push`) | `yarn lint`, `vitest run` (UI); `rubocop`, `rspec` (API) |
-| GitLab CI (`.gitlab-ci.yml`) | deploy stages only: `deploy_pushleft`, `deploy_pages`, `deploy_website` |
-| `.github/workflows/ci.yml` | a `desktop-rust` job (`cargo test --all-targets` in `src-tauri`, plus the two ignored suites) and web and API jobs. The repository lives on GitLab, so this file runs only if a GitHub mirror exists (unverified). Even there it runs from `src-tauri` without `--workspace`, so it would test the shell and skip the core's 555 tests. |
+| `.github/workflows/ci.yml` | a `desktop-rust` job (`cargo test --all-targets` in `src-tauri`, plus the two ignored suites) and web and API jobs. The repository is on GitHub since 2026-11-20, so this file runs there. It runs from `src-tauri` without `--workspace`; whether that covers the core's tests was not verified on 2026-12-20. |
+| `.github/workflows/security.yml` | on every push to `main` and every pull request: bundler-audit and Brakeman (API), `yarn audit` (web), `cargo audit` on `ui/desktop/Cargo.lock`, govulncheck (mail servers), gitleaks on the pushed range. Accepted findings are listed in `.github/security-exceptions.md`. |
 | release | `bin/release-desktop` runs no tests |
 
 > **Watch out** No automated gate runs the Rust suites, the CLI suite or the Playwright specs before code reaches main. The pre-push hook tests the working tree, so dirty UI files from another session can block an unrelated push.

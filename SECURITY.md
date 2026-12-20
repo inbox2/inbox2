@@ -18,7 +18,7 @@ Self-hosters should track `main` (or the latest release, once we cut them).
 ## Scope
 
 - The application code in this repository (`api/`, `mta/`, `ui/web/`,
-  `ui/desktop/`, `ui/cli/`, `ui/admin-cli/`, `ui/ios/`, `ui/android/`,
+  `ui/desktop/`, `ui/cli/`, `ui/ios/`, `ui/android/`,
   `website/`).
 - The hosted service at inbox2.com / mail.inbox2.com / api.inbox2.com.
 
@@ -35,3 +35,8 @@ Trivy over the deployed image, and production is gated on fixable criticals.
 Accepted findings are recorded in the repository with a reason: paths in
 `.security-scan-ignore`, inline `nosemgrep` comments,
 `api/config/brakeman.ignore` and, for image packages with no fix, `.trivyignore`.
+
+GitHub Actions also scans every push to `main` and every pull request (`.github/workflows/security.yml`).
+It runs bundler-audit and Brakeman on the API, `yarn audit` on the web app, `cargo audit` on the shared core,
+govulncheck on the mail transport and gitleaks on the pushed commits.
+A high or critical finding fails the job. Accepted findings are listed in `.github/security-exceptions.md`.

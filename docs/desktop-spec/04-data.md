@@ -10,7 +10,7 @@ lede: One file, inbox2.db, holds everything, in WAL mode. Channel mail and MX ma
 
 `<data dir>/inbox2.db`, opened by `core/sync/store/mod.rs` with WAL, foreign keys on and `busy_timeout` 5000. The data dir is `~/Library/Application Support/com.inbox2.desktop` on macOS (`.dev` for the dev identity), `$XDG_DATA_HOME/com.inbox2.desktop` on Linux, and `default_data_dir()` on Windows.
 
-The same directory holds `engine.sock` (the bus), `.credential_key` (debug builds only; a release build keeps the key in the OS keychain), `mcp-token` (mode 0600) and `prompts.toml` overrides. It also holds the model bundles, the attachment cache and the log files.
+The same directory holds `engine.sock` (the bus), `.credential_key` (debug builds, and Linux without a keyring; a release build keeps the key in the OS keychain), `mcp-token` (mode 0600) and `prompts.toml` overrides. It also holds the model bundles, the attachment cache and the log files.
 
 The UI reads the same file through `tauri-plugin-sql` (`sqlite:inbox2.db`); the CLI reads it directly with WAL and `busy_timeout` 4000 and watches `PRAGMA data_version` for changes.
 
@@ -21,9 +21,9 @@ The schema is one idempotent file, `core/migrations/001_create_schema.sql`: 53 t
 | Area | Tables | Purpose |
 |---|---|---|
 | Channel mail | `conversations`, `messages`, `tags`, `conversation_tags`, `memberships`, `notes`, `sync_state` | the offline mirror of a mailbox, shaped like the Rails model |
-| Channel accounts | `external_accounts`, `external_account_credentials` (encrypted, with cloud-backup columns), `external_folders`, `message_provider_state` (provider ids, UIDs and flags per folder) | one row per connected mailbox |
+| Channel accounts | `external_accounts`, `external_account_credentials` (encrypted), `external_folders`, `message_provider_state` (provider ids, UIDs and flags per folder) | one row per connected mailbox |
 | Write path | `writeback_actions` (the provider write-back queue), `outbox_messages` (durable sends and drafts, JSON `OutgoingMessage`), `draft_refs` | a queued action or send survives an app quit; a compose draft that was never saved or sent does not (`DraftProvider` keeps it in memory only) |
-| Secrets and push | `app_secrets` (secrets kept out of webview localStorage), `vault_state`, `push_subscription_state` (Gmail watch and Graph renewal timing), `meta_subscription_state` (30-day relay lease) | |
+| Secrets and push | `app_secrets` (secrets kept out of webview localStorage), `push_subscription_state` (Gmail watch and Graph renewal timing), `meta_subscription_state` (30-day relay lease) | |
 | Open tracking | `tracked_tokens` (pixel token ↔ message), `message_opens` | |
 | Calendar | `calendars`, `calendar_events`, `calendar_attendees` | provider calendars |
 | Search and vectors | `messages_fts` (FTS5, triggers `messages_ai/ad/au`), `messages_vocab`, `message_embeddings` (f32 blobs), `embedding_queue`, `attachment_text` (opt-in), `vector_settings` (also holds `mcp_server_enabled`) | |
@@ -59,7 +59,7 @@ There is no incremental migration system on the client. On open the store runs, 
 
 ## Secrets at rest
 
-`external_account_credentials` and `app_secrets` are encrypted with a device-bound key (`core/sync/crypto.rs`). A release desktop build keeps that key in the OS keychain (the `os-keychain` feature, release profile only). A debug build, `tauri dev` and the mobile apps keep it in `.credential_key` beside the database, readable by the owner only. A Linux release build without a usable keyring (no daemon, no default collection) falls back to the same file on a fresh store and keeps using it from then on. A fresh store has neither the marker `.credential_keyring` nor an `inbox2.db`; any existing store never switches, so a passing keyring outage cannot leave the stored credentials undecryptable. The rows hold the OAuth tokens, the IMAP passwords, the `cloud_auth_token` (the inbox2 `ink_` key), `openai_api_key`, `typesafe_api_key` and `apollo_api_key`. The UI reaches them only through `get_secret`, `set_secret` and `clear_secret`. The credential vault (`vault_state`, `core/sync/vault.rs`) backs those credentials up to the cloud zero-knowledge, opened with the account password.
+`external_account_credentials` and `app_secrets` are encrypted with a device-bound key (`core/sync/crypto.rs`). A release desktop build keeps that key in the OS keychain (the `os-keychain` feature, release profile only). A debug build and `tauri dev` keep it in `.credential_key` beside the database, readable by the owner only. The mobile apps keep it in the iOS Keychain or wrapped by the Android Keystore, and pass it to the core at start (`new_with_credential_key`). A Linux release build without a usable keyring (no daemon, no default collection) falls back to the same file on a fresh store and keeps using it from then on. A fresh store has neither the marker `.credential_keyring` nor an `inbox2.db`; any existing store never switches, so a passing keyring outage cannot leave the stored credentials undecryptable. The rows hold the OAuth tokens, the IMAP passwords, the `cloud_auth_token` (the inbox2 `ink_` key), `openai_api_key`, `typesafe_api_key` and `apollo_api_key`. The UI reaches them only through `get_secret`, `set_secret` and `clear_secret`. The credential vault was removed on 2026-12-20. The store drops the `vault_state` table of an older install when it opens. Removing an account deletes its mail and every record made from it, with `secure_delete` on so the freed pages are overwritten (`core/sync/store/accounts.rs`).
 
 The database itself is plain SQLite. Protection at rest is the OS full-disk encryption; SQLCipher is the upgrade path and is not built.
 

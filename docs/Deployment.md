@@ -63,8 +63,22 @@ changed.
 
 The other workflows: `desktop.yml`
 (desktop release on every push, docs/Desktop-Release.md), `ios.yml` (TestFlight),
-`android.yml` (Firebase App Distribution), `cli-release.yml`. Source scanning is
-Pushleft's (`SECURITY.md`, "Automated scanning").
+`android.yml` (Firebase App Distribution), `cli-release.yml`. Pushleft also scans the deployed
+source and image (`SECURITY.md`, "Automated scanning").
+
+`.github/workflows/security.yml` runs on every push to `main` and on every pull request.
+It is a separate workflow, so it never holds the deploy in `ci.yml`. Its five jobs:
+
+| Job | Scope | Tools | Fails on |
+|---|---|---|---|
+| **scan:ruby** | `api/` | bundler-audit, Brakeman | High and Critical advisories; High-confidence warnings |
+| **scan:js** | `ui/web` | `yarn audit` | high and critical |
+| **scan:rust** | `ui/desktop/Cargo.lock` | `cargo audit` | every vulnerability |
+| **scan:go** | `mta/` | govulncheck | every called vulnerability |
+| **scan:secrets** | the pushed range | gitleaks (`.github/gitleaks.toml`) | every finding |
+
+An accepted finding gets one row in `.github/security-exceptions.md`: an id, the reason and an expiry date.
+Change that file and the tool's ignore file in the same commit.
 
 Pushleft has no stored token. A job with `id-token: write` and `PUSHLEFT_ORG=inbox2`
 trades its GitHub ID token for a one-hour Pushleft token (build:production,
@@ -116,6 +130,21 @@ process): redeploy with `pl up --production` (or push to `main`).
 Config: plain env lives in `.pl.yaml` (`env:` and per-role `env:`); secrets are
 listed per role under `secrets:` and set with `pl secrets set`. A change to
 either ships with the next `pl up`.
+
+Server switches, read by Rails. Each is off when unset, and none is set in `.pl.yaml` today:
+
+| Variable | Feature it turns on |
+|---|---|
+| `APP_OAUTH_ENABLED` | The App-OAuth broker (docs/App-OAuth.md). Off: every broker and app-registration route answers 404. |
+| `MAIL_IMPORT_GOOGLE_ENABLED` | The server-side Gmail import (`MailImport`). |
+| `DISK_IMPORT_GOOGLE_ENABLED` | The Google Drive source of the Disk importer (`Disk::ImportSource`). |
+
+Gmail push needs both `GMAIL_PUBSUB_VERIFICATION_TOKEN` and `GMAIL_PUBSUB_SERVICE_ACCOUNT` in production.
+With either one unset, `GmailPushVerifier` refuses every push.
+`.pl.yaml` lists the token and does not list `GMAIL_PUBSUB_SERVICE_ACCOUNT` yet (2026-12-20).
+
+`.pl.yaml` still holds an `operator` role, a leftover of the retired `/api/v1/saas` plane.
+It serves nothing the `api` role does not, and it goes with the next deploy change.
 
 ## Frontend — Cloudflare Pages (`mail.inbox2.com`)
 
@@ -200,7 +229,6 @@ All clients now default to **prod** (`api.inbox2.com`); all are overridable.
 | iOS (`AppConfig.swift`) | `api.inbox2.com` | UserDefaults `inbox2_cloud_api_base` |
 | Android (`AppConfig.kt`) | `api.inbox2.com` | `apiBase` / build config |
 | Desktop Instagram redirect (`oauth.rs`) | `api.inbox2.com` | `INBOX2_CLOUD_API_BASE` |
-| admin-cli (`config.py`) | `api.inbox2.com` | `--origin` flag |
 | Web app dev proxy (`vite.config.js`) | `api.inbox2.com` | `INBOX2_API_ORIGIN` env |
 | Web app Pages build (`.env.pages`) | `api.inbox2.com` | Pages dashboard env var |
 

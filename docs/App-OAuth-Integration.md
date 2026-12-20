@@ -4,24 +4,27 @@
 You do not need access to the inbox2 codebase to follow this; everything below is
 the public HTTP contract against production.
 
+> **Status, 2026-12-20:** the broker is switched off on inbox2's production. Every endpoint below answers 404
+> until inbox2 turns it on again. Ask the inbox2 admin before you build against it.
+
 ## What this gets you
 
 Your application can ask a person to connect their **Gmail** or **Microsoft 365**
 mailbox, and receive that provider's **access token + refresh token** — without
 you registering a Google Cloud project, going through Google's OAuth verification,
-or passing a CASA security assessment. inbox2 owns the verified OAuth clients; you
+or passing a CASA security assessment. inbox2 owns the OAuth clients (Google verification status: not verified here, 2026-12-20); you
 borrow them behind a consent screen that carries *your* name and icon.
 
 After the flow you hold ordinary provider credentials. You call the Gmail API or
-Microsoft Graph directly. inbox2 keeps no copy of the tokens and never sees the
-mail.
+Microsoft Graph directly. inbox2 holds the tokens encrypted until you redeem the flow, and wipes them when you read them.
+inbox2 does not read the mailbox.
 
 **Scopes granted** (all-or-nothing today — you cannot request a subset):
 
 | Provider | Scopes |
 |---|---|
-| Google | `gmail.modify`, `calendar`, `contacts.readonly`, `email`, `profile` |
-| Microsoft | `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `Contacts.Read`, `User.Read`, `offline_access`, `openid` |
+| Google | `gmail.modify`, `calendar.events`, `calendar.calendars`, `calendar.calendarlist`, `email`, `profile` |
+| Microsoft | `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `User.Read`, `offline_access`, `openid` |
 
 ## Before you write code
 

@@ -47,6 +47,19 @@ calls (§3).
 - **Body rendering stays in JS.** `Resources/email-body.js` (the bundled
   `@inbox2/email-body`) runs inside a `WKWebView` for quote/signature collapse +
   remote-image blocking — same module the desktop iframe uses.
+  Since 2026-12-20 `processBody` also strips active content (`stripActiveContent.js`):
+  scripts, forms, frames, `base`, refresh tags, `on*` handlers and `javascript:` URLs.
+  The view never leaves the injected document (`MailBodyNavigation.decide`). A tapped
+  web, mail or phone link opens outside the app. Every other navigation is cancelled.
+  The page policy carries `form-action 'none'` and `base-uri 'none'`.
+- **Sign-in key in the Keychain.** The app keeps the 32-byte key for stored mailbox
+  sign-ins in the Keychain, this device only (`CredentialKey` in `Cloud/Keychain.swift`).
+  It passes the key to the core on every start (`InboxEngine.newWithCredentialKey`).
+  The core moves a `.credential_key` file from an earlier version to that key once, then
+  deletes the file (`adopt_host_key` in `core/src/sync/crypto.rs`).
+- **Data folder out of backups.** `EngineModel.keepOnDevice` sets `isExcludedFromBackup`
+  and the `completeUntilFirstUserAuthentication` protection class on `Documents/inbox2`.
+  After a restore onto a new device the person signs in to each mailbox again.
 
 **Project gen:** `ui/ios/project.yml` → `xcodegen generate` → `Inbox2.xcodeproj`.
 Re-run xcodegen after adding files. Links `InboxCore.xcframework` (built by
@@ -132,8 +145,8 @@ Compact width (iPhone, narrow Split View) keeps the tab layout.
 | **Activity** | `ActivityView` | Live feed of recent inbound mail (gradient avatars, violet "Open" pills) → opens the thread. |
 | **Calendar** | `CalendarView` | **Upcoming / Day / Calendar** `SegmentedTabs` toggle: agenda grouped by day (Today/Tomorrow/date), a **Day timeline** (`CalendarDayView`, below) **and a month grid** (‹ › + Today nav, per-day event dots, locale-first weekday row, day-detail list), color bars from the calendar, time + location; tap → `EventDetailSheet` (with **RSVP** Yes/Maybe/No on invites, and an ⋯ menu → **Edit** / **Delete event**). Header "+" → **New event sheet** (title, calendar picker, all-day, start/end, location; disabled when no writable calendar); the same sheet edits an existing event. |
 | **Compose** | `ComposeView` | From (account picker), To/Cc/Bcc with **contact autocomplete**, Subject, body, **attachments** (fileImporter). Send → outbox FFI. Cancel with content → **Save Draft / Discard**. Resumes a `SavedDraft`. |
-| **Add account** | `AddAccountView` | Google / Microsoft (**loopback OAuth**, §7) / IMAP (manual form). |
-| **Settings** | `SettingsView` | Level-based menu (mirrors desktop): Preferences, **Connected accounts** (per-account ⋯ menu → **Reconnect** — pre-selects the account's provider and auto-starts its OAuth/IMAP flow — / **Remove**, with a confirm dialog; "+" top-right to add), **inbox2 mx** (the API team pool — see §10; the `mx` token renders in a **monospaced/code face** in both the menu row and the panel header via `AttributedString.inbox2mx`), Theme, Contacts, On-device AI (OpenAI key, **Jev by TypeSafe** key — validated with `validate_jev_key`, Keychain `typesafe_api_key`, pushed with `set_jev_key` at launch, 401 shown from `jevStatus`), **Triage & sync** (progress, window, **Labels** editor `TriageLabelsView` over `get/set_triage_labels`: built-in enable toggles with `fyi` locked, description/not-for edits, custom add/edit/delete), **Auto rules** (inline enable/disable toggle + **New/Edit rule** sheet with **multiple AND-ed conditions** incl. `has_attachment`; long-press a rule → Edit / Enable-Disable / Delete; "+" to add), App logs, Developer. Zero-states use the shared **illustrated empty-state** look (`SettingsInfo` `illustration:`): `es_accounts` (no accounts), `es_rules` (no rules); the **inbox2 mx** signed-out state leads with the **inbox2 brand cube** (`InboxLogoTile`). |
+| **Add account** | `AddAccountView` | Google / Microsoft (**loopback OAuth**, §7) / IMAP (manual form). Google opens a disclosure step first (`LegalCopy`): the data inbox2 uses, the data its servers receive, Google's Limited Use sentence and the privacy policy link. |
+| **Settings** | `SettingsView` | Level-based menu (mirrors desktop): Preferences, **Connected accounts** (per-account ⋯ menu → **Reconnect** — pre-selects the account's provider and auto-starts its OAuth/IMAP flow — / **Remove**, in `RemoveAccountSheet`; a Google account offers "Also end inbox2's access to this Google account on all your devices", which calls `revoke_account_grant` before the remove; "+" top-right to add), **inbox2 mx** (the API team pool — see §10; the `mx` token renders in a **monospaced/code face** in both the menu row and the panel header via `AttributedString.inbox2mx`), Theme, Contacts, On-device AI (OpenAI key, **Jev by TypeSafe** key — validated with `validate_jev_key`, Keychain `typesafe_api_key`, pushed with `set_jev_key` at launch, 401 shown from `jevStatus`), **Triage & sync** (progress, window, **Labels** editor `TriageLabelsView` over `get/set_triage_labels`: built-in enable toggles with `fyi` locked, description/not-for edits, custom add/edit/delete), **Auto rules** (inline enable/disable toggle + **New/Edit rule** sheet with **multiple AND-ed conditions** incl. `has_attachment`; long-press a rule → Edit / Enable-Disable / Delete; "+" to add), App logs, Developer. Zero-states use the shared **illustrated empty-state** look (`SettingsInfo` `illustration:`): `es_accounts` (no accounts), `es_rules` (no rules); the **inbox2 mx** signed-out state leads with the **inbox2 brand cube** (`InboxLogoTile`). |
 | Style guide / diagnostics | `StyleGuideView`, `RootView` | Dev-only token gallery + engine status. |
 
 ---
@@ -241,6 +254,12 @@ OpenAI key in Keychain + `keyValidated`, and a per-capability `BridgeLane`
 preference — `native`/`free`/`openai` — for `BridgeCapability` `.stt/.tts/.nlu`,
 migrated from the old `apple`/`openai` VoiceSource keys; default TTS = free
 Kokoro, STT/NLU = native).
+
+The on-device text lane is strict. When the person picks an on-device model, the core
+never calls a cloud provider. With no choice made, text goes to OpenAI only when a key is
+stored and no on-device model works on this phone (`AiTextLane.usesOpenAI` in
+`Models/DataUse.swift`, tested in `Tests/DataUseTests.swift`). Settings list who receives
+mail text.
 
 **Bridge voice** (`Audio/`) — three lanes per capability, each free lane behind a
 compile guard so the app builds without the SDK and the lane falls back:
@@ -454,6 +473,13 @@ redirects, so iOS uses the desktop's pattern:
    (Google userinfo / MS Graph `/me`).
 5. `EngineModel.addAccount(authMethod: "xoauth2", …)` stores it + syncs.
 
+The flow sends a PKCE challenge (S256) and the verifier. Google is asked for
+`gmail.modify`, `calendar.events`, `calendar.calendars`, `calendar.calendarlist`, `email`
+and `profile` (`api/app/services/oauth_provider.rb`). No contacts scope is requested for
+Google or Microsoft. When the person leaves a permission unticked, the proxy answers
+`insufficient_scope` and names it; no account is added. "Delete for good" on a Gmail
+message moves it to Gmail's Trash.
+
 IMAP uses a manual form → `addAccount(authMethod: "plain", host/port/password)`.
 Requires the dev Rails server with `GOOGLE_/MICROSOFT_CLIENT_ID/SECRET`. The live
 consent round-trip is a manual verification step.
@@ -516,7 +542,8 @@ action, ui, reader) and the Rust core under **`com.inbox2.core`** (oslog backend
 `xcrun simctl spawn <SIM> log show --last 60s --info --predicate 'subsystem == "com.inbox2.core" OR subsystem == "com.inbox2.app"' --style compact`.
 
 Testing without OAuth: seed the simulator from the desktop store (DB + the
-`.credential_key`) — see [iOS-Simulator.md](iOS-Simulator.md) /
+`.credential_key` of a dev desktop build; the core moves that file to the Keychain key
+on first start) — see [iOS-Simulator.md](iOS-Simulator.md) /
 `memory/project_ios_real_data`.
 
 ---

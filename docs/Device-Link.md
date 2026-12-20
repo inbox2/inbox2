@@ -56,15 +56,23 @@ exfiltrated to an arbitrary host. The code is single-use with a 5-minute TTL.
   (`app/controllers/api/v1/device_link_controller.rb`):
   - `POST /api/v1/auth/device-link/authorize` — **session/cookie authed** (the web
     approval page). Mints a code for `current_user`, returns `{ code, redirect_uri }`.
+    An owner or admin of a team can call it only from a session that passed its second factor.
+    An API key is refused for them (`SECOND_FACTOR_SESSION_ACTIONS`).
   - `POST /api/v1/auth/device-link/token` — **public** (`skip authenticate_user!`).
     The holder of the PKCE verifier matching the approved challenge IS the
     authorized client. Verifies code + verifier + redirect match, mints a
     device-scoped `ApiKey` (`scopes: read+write`, `device_platform`), consumes the
     request, returns `{ token: "ink_…", api_key, user }`.
+    The claim is one conditional update (`DeviceLinkRequest#claim!`), so two requests with one code get one key.
+    Each link writes a `device_linked` security event.
 - **`ApiKey.device_platform`** distinguishes linked-device keys from
   manually-created ones; the account "Linked devices" UI keys off it. Resolution is
   unchanged — `ApplicationController#authenticate_user` already accepts an `ink_`
-  key anywhere a `Session` works (incl. `ApplicationCable::Connection`).
+  key anywhere a `Session` works. For the WebSocket the client trades the key for a
+  single-use ticket (`POST /api/v1/cable-tickets`).
+- **Ending a link.** `POST /api/v1/auth/logout` with a device key deletes that key, so sign-out unlinks the device.
+  A password reset, a disable and an offboard delete every key of the person (`SessionRevoker`).
+  The person links each device again afterwards.
 - Specs: `spec/requests/api/v1/device_link_spec.rb` (auth, loopback guard, bad
   platform, non-S256, single-use, wrong verifier, redirect mismatch, expiry).
 
@@ -120,5 +128,5 @@ signs the app in exactly like a password login.
    auth header) → `{ token, api_key, user }`. Store `token` as the bearer.
 6. ~180s deadline + listener cleanup; cancel/timeout is non-fatal.
 
-`platform` ∈ `desktop` | `ios` | `android`. Defaults: web `https://mail.inbox2.com/link`,
+`platform` ∈ `desktop` | `ios` | `android` | `cli`. Defaults: web `https://mail.inbox2.com/link`,
 api `https://api.inbox2.com/api/v1` (reuse the client's configured API base).

@@ -276,6 +276,7 @@ UI: score ≥ 3.5 → **Urgent** chip, ≥ 2.5 → **High** chip, below that not
   still open (label when no rule fired, priority always, space when sorting is on).
   Without a key: the rule label or nothing. Summaries run separately through the
   existing lanes with the `[summary]` prompt; no model → subject/snippet fallback.
+  An on-device lane never calls OpenAI (docs/AI-Lanes-and-Eval.md "Lane strictness").
 - Schema: `conversations.triage_priority REAL`. The `triage-updated` event payload
   gains `priority` (`{conversationKey, label, priority, summaryShort}`; `label` and
   `priority` may be null).

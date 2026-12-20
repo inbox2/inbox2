@@ -11,7 +11,7 @@ Decided 2026-11-22 (design and research: `inbox2-internal/docs/plans/disk-design
 | Server feed | `api/app/controllers/api/v1/disk/sync_controller.rb` | Changes to Disk nodes since a cursor (below) |
 | Engine | `ui/desktop/core/src/disk/` | Pulls the feed into `disk.db`, lists, downloads, uploads, conflicts, sealed crypto |
 | Extension | `ui/desktop/fileprovider/` (Swift, xcodegen) | `NSFileProviderReplicatedExtension` over the engine's UniFFI `DiskSession` |
-| Live updates | `ui/desktop/core/src/disk/live.rs` | ActionCable client on `OrganizationChannel`: each Disk write on the API means "pull now" |
+| Live updates | `ui/desktop/core/src/disk/live.rs` | ActionCable client on `OrganizationChannel`: each Disk write on the API means "pull now". It asks `POST /api/v1/cable-tickets` for a one-time ticket on every connect and sends it in the `Sec-WebSocket-Protocol` header. |
 | App side | `ui/desktop/src-tauri/src/disk_finder.rs` | Writes the config, registers the Finder location, FileVault check, the live socket, 30 s signal |
 | Settings | `ui/web/src/pages/settings/DiskFinderSettings.jsx`, `lib/diskFinder.js` | The switch, state, drives, speeds; the tray row in `pages/tray/TrayPage.jsx` |
 

@@ -16,9 +16,17 @@ picked — and the calling application stores it and talks to the provider itsel
 > [App-OAuth-Integration.md](App-OAuth-Integration.md) — the public HTTP contract,
 > self-contained, no inbox2 internals. This file is the inbox2 side.
 
-**Status:** live on prod since 2026-08-20. Both providers have the callback
+**Status:** switched off since 2026-12-20 (owner decision). The broker runs only when `APP_OAUTH_ENABLED` is set.
+The variable is unset in production. While it is off, every route of `AppOauthController` and
+`OauthAppsController` answers 404. That covers `authorize`, `consent`, `start`, `callback`, `token`, `refresh`
+and the console registration. A grant made earlier cannot be redeemed or refreshed while the broker is off.
+A scope allow-list per application is planned for its return and is not built.
+
+The broker was live on prod from 2026-08-20. Both providers have the callback
 registered (Google via a dedicated web client, Microsoft on the existing app
-registration) — see Deployment prerequisites below.
+registration). See Deployment prerequisites below.
+
+Unfinished flows are deleted every hour with the tokens they hold (`OauthGrant.purge_stale!`, `config/recurring.yml`).
 
 ## Flow
 

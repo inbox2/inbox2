@@ -89,11 +89,14 @@ The steps are in `pages/setup/steps/*`, the state in `hooks/useSetupWizardState.
 | Feature | Code | Scope |
 |---|---|---|
 | Day, week, month; event editor with recurrence; scheduling assistant; move dialog; mini calendar; next meeting | `pages/calendar/CalendarPage.jsx` (FullCalendar), `components/Calendar/*`, `hooks/useCalendarEvents.js` (MX API plus local SQLite), `lib/localCalendar.js`, `lib/recurrence.js`, `stores/calendarStore.js`; local writes `calendar_create_event`, `calendar_delete_event`, `calendar_reschedule_event`, `calendar_respond_event` | Both |
+| Google calendar management: create, rename, recolour, hide, show and delete a calendar; add or remove a calendar by its address | `components/Calendar/CalendarManage.jsx`, `CalendarSidebar.jsx`, `lib/calendarManage.js`; commands `calendar_create`, `calendar_update`, `calendar_delete`, `calendar_set_appearance`, `calendar_subscribe`, `calendar_unsubscribe` | Local, Google accounts, desktop |
 | Meeting invites: ICS RSVP, add to calendar, detected meetings, meet requests | `components/MeetingInvite/*`, `lib/invites.js`; local `respond_to_invite`, `add_invite_to_calendar`, `add_detected_meeting_to_calendar`, `detected_invite`, `invite_for_attachment`; MX `api.acceptMeetingRequest` | Both |
 | Meeting reminders with snooze and ignore (client-side 30 s tick) | `hooks/useMeetingReminders.js`, `lib/meetingAlerts.js` | Both |
 | Zones (focus blocks) and the "You're in the zone" card | `lib/zones.js`, `stores/zoneStore.js` (`/account/zones*`), `components/Calendar/ZoneEditor.jsx`, `ZoneSection.jsx`, `hooks/useZoneAlerts.js` | needs an inbox2 account |
 | Time-zone planner | `components/Calendar/TimeZonePlanner.jsx`, `stores/plannerStore.js`, `lib/timeZones.js` | Both |
 | Meet links and conferencing connections | Settings › Scheduling, public `pages/meet/MeetPage.jsx` | MX |
+
+> **Note** Rename and delete are offered for calendars the account owns. The main calendar has no delete. A Google account connected before 2026-12-20 lacks the two calendar scopes; the app then shows "Reconnect this Google account to manage its calendars." Other providers answer "Capability not supported". Source: `core/sync/engine/calendar.rs`, `web/lib/calendarManage.js`.
 
 > **Decision** Calendar CRUD is MX-API-only; local-channel calendars are client-side and the calendar merges both at the client. Drag-to-reschedule on Google and Microsoft patches times only, because patching attendees resets RSVPs. Reminders are client-side by design: a server scheduler could reach only half the calendar. Source: `docs/Calendar.md`, `docs/Notifications.md`.
 
@@ -127,11 +130,12 @@ The steps are in `pages/setup/steps/*`, the state in `hooks/useSetupWizardState.
 | Command palette (⌘P) | `components/CommandPalette/*`, `stores/paletteStore.js` | Both |
 | Touch Strip: clocks and planner, weather, stocks treemap, crypto, RSS, public IP; pinned, floating or hidden | `components/TouchStrip/*`, `lib/touchStrip.js` (localStorage plus `/account/touch-strip`), `hooks/useStripFeed.js` | Both |
 | Themes, text size, app icon, rainbow tabs, custom backgrounds | `lib/themes.js`, `hooks/useTheme.js`, `pages/settings/ThemeSettings.jsx`, `lib/appIcon.js` | Both; app icon desktop |
-| Account management: add, remove, reorder, resync, re-auth, diagnostics, folder selection, cloud push, sync console | `components/AddAccountModal/*`, `hooks/useExternalAccountSync.js`, `useOAuthFlow.js`, `SettingsPage.jsx`, `lib/accountOrderPref.js`, `hooks/useReauthAlert.js`, `lib/pushSync.js`, `components/SyncConsole`, `SyncStatusBar` | Local; MX through `MxLoginForm` |
-| Credential vault and cloud backup | `pages/admin/StoredCredentialsCard.jsx`, `ChangePasswordModal.jsx` (`rotate_vault`) | Desktop with an MX session |
+| Account management: add, remove, reorder, resync, re-auth, diagnostics, folder selection, cloud push, sync console | `components/AddAccountModal/*`, `components/GoogleSignIn/GoogleSignIn.jsx` (the disclosure before Google consent), `hooks/useExternalAccountSync.js`, `useOAuthFlow.js`, `lib/oauthConnect.js`, `SettingsPage.jsx`, `pages/settings/RemoveAccountDialog.jsx` (remove, with the choice to end the Google access), `lib/accountOrderPref.js`, `hooks/useReauthAlert.js`, `lib/pushSync.js`, `components/SyncConsole`, `SyncStatusBar` | Local; MX through `MxLoginForm` |
+| Delete your inbox2 account | `pages/settings/AccountSettings.jsx`, `DeleteAccountDialog.jsx` (`DELETE /api/v1/account`) | needs an inbox2 account |
 | Device link (sign in through the browser) | `lib/deviceLink.js`, `pages/auth/LinkDevicePage.jsx` | Desktop |
 | MCP server (let agents use this inbox) | `lib/mcp.js`, `components/McpConnectCard` | Desktop |
 | MCP client ("Send to…" Linear, GitHub, Jira, …) | `lib/mcpClient.js`, `pages/settings/McpConnectionsSettings.jsx`, `components/Lore/SendToDialog.jsx` | Desktop |
+| "Where your mail text goes" list | `pages/settings/MailRecipients.jsx`, `lib/mailRecipients.js` | Desktop |
 | AI: lanes, summaries, smart replies, classification, model downloads | `lib/ai/lanePrefs.js`, `hooks/useModelLanes.js`, `lib/ai/generative/tauriProvider.js`, `components/AISummaryPanel`, `SmartReplyBar`, `AIInsightsPanel`, `lib/ai/useAIClassification.js`, `modelManager.js` | Desktop |
 | Updater: amber Update tag on the bell, panel row, Settings › About | `lib/updater.js`, `stores/updateStore.js`, `pages/settings/AboutSettings.jsx` | Desktop, release builds |
 | DropBlock in the empty reading pane; animated theme backdrops | `components/DropBlock/*`, `stores/dropBlockStore.js`, `components/DotMatrix.jsx`, `lib/bonsai.js`, `lib/groovebox.js` | Both |

@@ -6,9 +6,11 @@ surface, and the FullCalendar web UI at `/:orgSlug/calendar`.
 
 **MX only.** Local channels (Gmail/Office365/IMAP) sync calendars entirely
 client-side through the Rust core's `CalendarAdapter` — see
-[Channels.md](Channels.md). The two never meet on the server; the web calendar
-merges them read-only at the client (`useCalendarEvents.js`), and calendar CRUD
-is MX-API-only.
+[Channels.md](Channels.md). Local events stay on the device; the server
+receives their busy times only (see "External busy"). The web calendar merges
+both sources at the client (`useCalendarEvents.js`). Hosted calendars are
+managed through the MX API. Google calendars are managed from the desktop
+through the Rust engine (see "Google calendar management").
 
 Related: [Meeting-Invites.md](Meeting-Invites.md) covers the reading-pane
 Accept/Tentative/Decline banner for an emailed invite.
@@ -413,6 +415,31 @@ blocks:
 Freshness is "as of the last device sync": with every device off, new meetings
 don't block until one comes back.
 
+## Google calendar management (desktop)
+
+The desktop calendar sidebar manages the calendars of a connected Google account. The calls go from the device to Google. The Rails API has no part in them. Microsoft and IMAP accounts answer "Capability not supported".
+
+| Tauri command and bus RPC | Engine method | Google call |
+|---|---|---|
+| `calendar_create` | `create_calendar` | `calendars.insert` |
+| `calendar_update` | `update_calendar` | `calendars.patch` (name, description, time zone) |
+| `calendar_delete` | `delete_calendar` | `calendars.delete` |
+| `calendar_set_appearance` | `set_calendar_appearance` | `calendarList.patch` (colour, hidden, selected) |
+| `calendar_subscribe` | `subscribe_calendar` | `calendarList.insert` |
+| `calendar_unsubscribe` | `unsubscribe_calendar` | `calendarList.delete` |
+
+The core also exposes the six methods over FFI (`ffi.rs`: `create_calendar`, `update_calendar`, `delete_calendar`, `set_calendar_appearance`, `subscribe_calendar`, `unsubscribe_calendar`). No iOS or Android screen calls them.
+
+Rules, enforced in `engine/calendar.rs` before any request:
+
+- Rename and delete need an owned calendar (`is_owned`). A shared calendar answers "Only the owner of this calendar can rename or delete it."
+- The main calendar of an account is never deleted. It answers "The main calendar of an account cannot be deleted."
+- After each call the engine pulls the calendar list again and emits `calendar-changed`.
+
+These calls need the `calendar.calendars` and `calendar.calendarlist` scopes. A grant from before these scopes answers a Google 403. The adapter turns it into `SyncError::InsufficientScope`, whose text starts with `insufficient_scope:`. The sidebar then shows "Reconnect this Google account to manage its calendars." (`lib/calendarManage.js` `manageError`).
+
+UI: `CalendarSidebar.jsx` offers the controls for a Gmail account in the desktop app only (`isTauri()`). `CalendarManage.jsx` holds the menu and dialogs: create, add by address, rename, colour, hide, show, delete and unsubscribe. The menu shows Rename for owned calendars, Delete for owned calendars that are not the main one, and Unsubscribe for the rest.
+
 ## New Event: which calendar, and a video call
 
 The web editor (`EventEditor.jsx`) opens with two pickers the calendar page
@@ -526,7 +553,7 @@ they were published to a stream no client could subscribe to.
   reminder. `method: "email"` is ignored; an emailed reminder would need a
   `sent_at` marker (a migration) plus a recurring job to stay idempotent, and a
   push-to-a-sleeping-phone reminder needs the same. The client tick is the only
-  path that covers Gmail/Office365 events, which never reach Rails at all.
+  path that covers Gmail/Office365 events, whose details are not on the server.
 * **Repeat (2026-10-25).** Every event editor has a Repeat row: web/desktop
   `EventEditor` (MX events, new and edited), and the iOS `NewEventSheet` /
   Android `EventSheet` (Google/Microsoft calendars). Daily/weekly (day chips)/
@@ -616,7 +643,7 @@ they were published to a stream no client could subscribe to.
   return-path would need the Go sender to special-case it, so a bounced
   auto-reply lands in the away person's own thread.
 * **Local-channel (Gmail/Office365/IMAP) mail gets no auto-reply** — this is the
-  MX inbound path only; those never touch the API.
+  MX inbound path only; that mail is stored on the device.
 * **Out of office does not decline incoming invitations** automatically, and
   does not appear on the calendar grid itself (only in the assistant).
 * **Working hours are per user, not per org** — someone in two orgs with

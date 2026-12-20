@@ -34,7 +34,7 @@ export default function Privacy() {
   return (
     <Legal
       title="Privacy policy"
-      updated="20 November 2026"
+      updated="20 December 2026"
       sections={SECTIONS}
       lede="Most privacy policies are written to make a company look harmless. This one is written to tell you where your mail is, because for most of what inbox2 does the answer is that it sits on your own machine and we cannot read it."
     >
@@ -60,20 +60,44 @@ export default function Privacy() {
       <h3>Accounts you connect yourself</h3>
       <p>
         Gmail, Outlook, Office 365, any IMAP server: the app on your device talks to that
-        provider directly. Your messages, attachments, calendar events and contacts sync
-        into a database file on your own disk, on your own machine. They never reach our
-        servers. We have no copy to read, to lose, or to hand to anyone who asks.
+        provider directly. Your messages, attachments and calendar events sync into a
+        database file on your own disk. Your mail is stored on your device. We hold no
+        copy of your mailbox.
       </p>
       <p>
-        There is one place our server appears in that path. Realtime delivery for Gmail and
-        Microsoft works by the provider notifying us that something changed in your
-        mailbox, and we then wake your device. That notification carries your email address
-        and a change counter. It carries no mail. Token exchange and refresh also pass
-        through our server, because the provider requires a client secret we cannot ship
-        inside an app that anyone can decompile. We use those tokens to complete the
-        exchange and hand them back to your device. We do not store them and we do not use
-        them to read your mailbox.
+        Our servers receive these items for a connected account:
       </p>
+      <ul>
+        <li>
+          <strong>Your mailbox address and a change counter.</strong> Gmail and Microsoft
+          notify us when your mailbox changes, and we wake your device. The notification
+          carries no mail.
+        </li>
+        <li>
+          <strong>Your sign-in tokens, in transit.</strong> The provider requires a client
+          secret, and we keep that secret on our server. Your tokens pass through our
+          server when they are issued or renewed. We send them to your device and we do
+          not store them.
+        </li>
+        <li>
+          <strong>Busy times of your calendar.</strong> When you are signed in to an inbox2
+          organisation, your device sends the start and end of your meetings. Your
+          colleagues see when you are busy. We receive no titles and no guests.
+        </li>
+        <li>
+          <strong>Picture addresses.</strong> When you load the pictures in a message,
+          our proxy fetches them, so the sender does not see your IP address.
+        </li>
+        <li>
+          <strong>Sender addresses and domains.</strong> The app sends them to our server
+          to find a picture or a logo for a sender.
+        </li>
+        <li>
+          <strong>On iPhone, the sender, subject and first line of a new message.</strong>{" "}
+          Apple starts the lock-screen card only from a server, so your iPhone sends us
+          these three fields and we pass them to Apple.
+        </li>
+      </ul>
 
       <h3>Domains hosted on inbox2 MX</h3>
       <p>
@@ -85,9 +109,10 @@ export default function Privacy() {
         Sealing is per domain and it is off by default.
       </p>
       <p>
-        Server-side AI triage on paid plans sends message text to a classification provider,
-        OpenAI by default, to sort mail into Spaces. That feature is off unless your
-        organisation turns it on, and with it off no classification vendor is in the path.
+        Server-side AI triage on paid plans sends message text to TypeSafe, which sorts
+        the mail into Spaces, and to OpenAI, which writes a one-line summary. That feature
+        is off unless your organisation turns it on, and with it off no AI vendor is in
+        the path.
       </p>
 
       <h2 id="disk">Files on Disk</h2>
@@ -144,12 +169,16 @@ export default function Privacy() {
               </td>
             </tr>
             <tr>
-              <td><code>calendar</code></td>
-              <td>Show your calendar, create and edit events, answer invitations, and read free/busy for the scheduling assistant.</td>
+              <td><code>calendar.events</code></td>
+              <td>Show your events, create and edit events, and answer invitations.</td>
             </tr>
             <tr>
-              <td><code>contacts.readonly</code></td>
-              <td>Complete addresses as you type and put a name and face against a sender.</td>
+              <td><code>calendar.calendars</code></td>
+              <td>Create, rename and delete your calendars.</td>
+            </tr>
+            <tr>
+              <td><code>calendar.calendarlist</code></td>
+              <td>Show your list of calendars, add a calendar by its address, and change its colour or hide it.</td>
             </tr>
             <tr>
               <td><code>email, profile</code></td>
@@ -160,19 +189,28 @@ export default function Privacy() {
       </div>
       <p>
         <strong>
-          inbox2&rsquo;s use of information received from Google APIs adheres to the{" "}
+          inbox2&rsquo;s use and transfer of information received from Google APIs to any
+          other app will adhere to the{" "}
           <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">
             Google API Services User Data Policy
           </a>
           , including the Limited Use requirements.
         </strong>{" "}
-        We do not transfer your Google data to anyone, we do not use it for advertising, we
-        do not sell it, and no human at inbox2 reads it. On-device AI features run models on
-        your own hardware, so mail processed by them stays on the device.
+        We do not use your Google data for advertising, we do not sell it, and no human at
+        inbox2 reads it.
       </p>
       <p>
-        You can disconnect the account at any time in the app, which deletes the local copy
-        and the stored token, and you can revoke our access outright at{" "}
+        AI features run on models on your own device, and that mail text stays on the
+        device. You can add your own OpenAI key or TypeSafe key. The app then sends mail
+        text from your device to that provider, with your key. You can also connect your
+        own agents, and an agent receives the mail that you allow. Settings show each
+        recipient of your mail text.
+      </p>
+      <p>
+        You can remove the account at any time in the app. The app deletes the local copy,
+        the stored tokens and every record made from that mailbox. In the same step you
+        can end inbox2&rsquo;s access to the Google account on all your devices. You can
+        also revoke our access at{" "}
         <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">
           myaccount.google.com/permissions
         </a>.
@@ -182,8 +220,8 @@ export default function Privacy() {
       <p>
         A connected Microsoft or Office 365 account works the same way, through the Graph
         API, with the scopes <code>Mail.ReadWrite</code>, <code>Mail.Send</code>,{" "}
-        <code>Calendars.ReadWrite</code>, <code>Contacts.Read</code> and{" "}
-        <code>User.Read</code>. Same rule: the mail syncs to your device, we hold no copy,
+        <code>Calendars.ReadWrite</code> and <code>User.Read</code>. Same rule: the mail
+        syncs to your device, we hold no copy of your mailbox,
         and we use the access for nothing except running the app in front of you. Revoke it
         at{" "}
         <a href="https://myaccount.microsoft.com/privacy" target="_blank" rel="noopener">
@@ -278,15 +316,17 @@ export default function Privacy() {
             <tr><td>Cloudflare</td><td>Edge TLS, this website, Turnstile on the forms</td><td>Global edge, EU entity</td></tr>
             <tr><td><Fill>hosting provider</Fill></td><td>The servers running the API, database and mail nodes</td><td><Fill>country and region</Fill></td></tr>
             <tr><td>Cloudflare R2</td><td>Storage of the files on Disk</td><td>European Union</td></tr>
-            <tr><td>OpenAI</td><td>Server-side AI triage, paid plans, off by default</td><td>United States</td></tr>
-            <tr><td>Apple, Google</td><td>Push notifications to phones (a wake-up signal, no message content)</td><td>Global</td></tr>
+            <tr><td>TypeSafe, OpenAI</td><td>Server-side AI triage and summaries, paid plans, off by default</td><td><Fill>TypeSafe location</Fill>, United States</td></tr>
+            <tr><td>Apple, Google</td><td>Push notifications to phones. An alert for hosted mail carries the sender, subject and first line. An alert for a sealed domain carries the sender and subject, and the domain can switch that off. A connected account sends a wake-up signal, plus the iPhone lock-screen card described above.</td><td>Global</td></tr>
+            <tr><td>Gravatar, Google</td><td>Sender pictures and logos. Gravatar receives a hash of the sender address, and Google&rsquo;s icon service receives the sender domain.</td><td>Global</td></tr>
             <tr><td>Stripe</td><td>Payment processing for paid plans</td><td>EU and United States</td></tr>
           </tbody>
         </table>
       </div>
       <p>
         A Google, Microsoft or Meta account that you connect yourself is your provider,
-        reached from your device. We are not a processor in that path.
+        reached from your device. Our servers receive only the items listed under{" "}
+        <a href="#modes">Where your mail lives</a>.
       </p>
       <p>
         We will also hand over data where a Dutch court or a legally binding order requires
@@ -297,8 +337,9 @@ export default function Privacy() {
       <p>
         Mail on an inbox2 MX domain is kept until you or your administrator deletes it, or
         until <Fill>retention period after account closure</Fill> after the account closes.
-        Sessions expire after 30 days of inactivity. Push subscription leases are collected
-        after 30 days. Audit logs are kept for{" "}
+        Sessions expire after 30 days of inactivity. An invitation ends after 14 days.
+        Push subscription leases end after 30 days. The record of sign-ins and security
+        changes on your account is kept for 400 days. Audit logs are kept for{" "}
         <Fill>audit log retention</Fill>. Analytics data follows the vendor&rsquo;s own
         retention setting, currently <Fill>GA and PostHog retention window</Fill>.
       </p>
@@ -333,6 +374,12 @@ export default function Privacy() {
         one month.
       </p>
       <p>
+        You can delete your inbox2 account yourself, at the bottom of your account
+        settings. We ask for your password or a fresh sign-in first. If you are the only
+        owner of an organisation, make someone else an owner or delete the organisation
+        first.
+      </p>
+      <p>
         Being honest about a gap: the self-service data export in the product is not
         finished yet, so a portability request today is handled by us by hand. If you are
         unhappy with how we handled anything, you can complain to the Dutch DPA, the{" "}
@@ -343,11 +390,17 @@ export default function Privacy() {
 
       <h2 id="security">How it is protected</h2>
       <p>
-        Traffic runs over TLS. Passwords are hashed. Credentials in the app&rsquo;s vault are
-        encrypted with libsodium under a key we never hold, so a sealed domain gives us
-        ciphertext we cannot open. Every organisation is isolated at the query layer, and
-        cross-tenant access returns a 404 rather than a permissions error. Access to
-        production is limited to the people who operate it.
+        Traffic runs over TLS. Passwords are hashed. We store session, reset and
+        invitation tokens as digests. The sign-in tokens of a connected account are
+        encrypted on your device, and the key is in the keychain or keystore of the
+        device. On Linux without a keyring, the key is a file that only your user
+        account can open. A sealed domain gives us ciphertext we cannot open. Owners and admins of
+        an organisation need a second factor. Every organisation is isolated at the query
+        layer, and cross-tenant access returns a 404 rather than a permissions error.
+      </p>
+      <p>
+        Access to production is limited to the people who operate it. Our staff tools
+        cannot open mail, and they have no function to sign in as you.
       </p>
       <p>
         Two things we will say plainly, because you would find out eventually. We do not yet

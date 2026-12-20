@@ -9,7 +9,7 @@ contact: inbox2.com · the source of this book is docs/desktop-spec in the inbox
 
 ## Scope and sources
 
-This book describes the inbox2 desktop client as it is in the code on 2026-11-07. It covers the Tauri shell, the React UI, the shared Rust core and the SQLite file. It also covers the cloud and provider services they talk to. Every statement was checked against the repository. Where a check was not possible the text says "unverified".
+This book describes the inbox2 desktop client as it is in the code on 2026-11-07. The sign-in, secrets, AI lane and calendar parts were checked again on 2026-12-20. It covers the Tauri shell, the React UI, the shared Rust core and the SQLite file. It also covers the cloud and provider services they talk to. Every statement was checked against the repository. Where a check was not possible the text says "unverified".
 
 It is written for the engineer who needs to know how the client is built before changing it. Chapters 1 to 5 are the architecture. Chapters 6 to 9 are the features and the rules they obey. Chapters 10 and 11 are release and tests. Chapter 12 lists the settled decisions. Appendix A lists what is not built.
 

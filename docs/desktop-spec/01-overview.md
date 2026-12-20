@@ -15,7 +15,7 @@ inbox2 Desktop is the macOS, Windows and Linux client for inbox2, the collaborat
 
 Around the inbox sit a calendar, Lore, on-device AI, local rules, an MCP server, local WhatsApp and the Touch Strip. The calendar is server-side for MX and provider-side for local channels. Lore is the to-do and entity layer mined from mail. On-device AI gives summaries, smart replies and Jev triage. Local rules can run a coding agent. The MCP server lets AI agents use the inbox. Local WhatsApp is macOS only.
 
-> **Decision** Two sync modes, never conflated. MX syncs with the Rails API and PostgreSQL. Local channels are client-side SQLite and never touch the API. A feature that spans both needs two paths. Source: `CLAUDE.md`, Architecture invariants.
+> **Decision** Two sync modes, never conflated. MX syncs with the Rails API and PostgreSQL. Local channels sync on the device into SQLite, and their mail bodies stay off the API. Chapter 9 lists what the server receives about them. A feature that spans both needs two paths. Source: `CLAUDE.md`, Architecture invariants.
 
 ## The three layers
 
@@ -24,7 +24,7 @@ Around the inbox sit a calendar, Lore, on-device AI, local rules, an MCP server,
 | Layer | Where | Owns |
 |---|---|---|
 | **UI** | `ui/web` (React 19, Vite, CSS Modules) | Every screen. The same code builds the web app at `mail.inbox2.com`; `isTauri()` gates the desktop-only parts. |
-| **Shell** | `ui/desktop/src-tauri` (Tauri 2, crate `inbox2-desktop`) | Windows, menu, tray, plugins, 183 `#[tauri::command]` functions the UI calls with `invoke`, the engine host, the MCP server, the agent runner, vectors, WhatsApp, the AI sidecars. |
+| **Shell** | `ui/desktop/src-tauri` (Tauri 2, crate `inbox2-desktop`) | Windows, menu, tray, plugins, 213 `#[tauri::command]` functions the UI calls with `invoke`, the engine host, the MCP server, the agent runner, vectors, WhatsApp, the AI sidecars. |
 | **Core** | `ui/desktop/core` (crate `inbox2-core`) | The sync engine, provider adapters, the MX mirror, the write-back queue, calendar, secrets, AI lanes, triage, Lore mining, rules, the MCP client. Host-agnostic: it also compiles to a UniFFI library for iOS and Android. |
 | **Data** | `inbox2.db` in the app data directory | One SQLite file. Channel mail in `conversations`/`messages`, MX mail in `mx_*`, plus queues, secrets, calendar, Lore, vectors, agents. |
 

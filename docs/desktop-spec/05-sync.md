@@ -23,7 +23,7 @@ Interactive operations (`InteractiveProvider`) are the on-demand calls: fetch a 
 
 ### Tokens
 
-`sync/oauth.rs` `TokenManager` refreshes locally when the build carries client credentials, otherwise through the Rails proxy. First authorisation always goes through the proxy (`start_gmail_oauth`, `start_microsoft_oauth`, loopback redirect). A 4xx on refresh marks the account `needs_reauth`; the re-auth prompt is rate-limited to one per 5 minutes (`claim_reauth_prompt`).
+`sync/oauth.rs` `TokenManager` refreshes locally when the build carries client credentials, otherwise through the Rails proxy. First authorisation always goes through the proxy. `core/sync/oauth_flow.rs` makes the state and the PKCE verifier (`oauth_begin`), and exchanges the code and stores the tokens (`oauth_finish`). The shell commands are `start_oauth_connect` and `finish_oauth_connect`; the webview gets the account only. The CLI uses the same two calls over the bus. Google is asked for `gmail.modify`, `calendar.events`, `calendar.calendars`, `calendar.calendarlist`, `email` and `profile`. No contacts scope is requested for Google or Microsoft. When the person leaves a permission unticked, the proxy answers `insufficient_scope` and no account is added. A 4xx on refresh marks the account `needs_reauth`; the re-auth prompt is rate-limited to one per 5 minutes (`claim_reauth_prompt`).
 
 ### Writes: optimistic, then queued
 

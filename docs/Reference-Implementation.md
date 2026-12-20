@@ -130,9 +130,16 @@ These standards are **binding on every endpoint in Part A**. They are not per-en
 | A1.6 | `GET /api/v1/auth/sessions` | List active sessions. | 2.1.4 | P0 |
 | A1.7 | `DELETE /api/v1/auth/sessions` | Sign out of all sessions. | 2.1.4 | P0 |
 | A1.8 | `POST /api/v1/auth/2fa/totp/enroll` · `…/verify` · `DELETE …` | Manage TOTP second factor. | 2.1.5 | P1 |
-| A1.9 | `POST /api/v1/auth/2fa/passkey/register` · `…/authenticate` · `DELETE …` | Manage passkeys (WebAuthn). | 2.1.5 | P1 |
+| A1.9 | `POST /api/v1/auth/webauthn/registration-options` · `…/register` · `…/authenticate` · `GET/DELETE …/credentials` | Manage passkeys (WebAuthn). | 2.1.5 | P1 |
 | A1.10 | `GET /api/v1/auth/sso/{provider}` · `…/callback` | Social/SSO sign-in (Google, Microsoft). | 2.1.6 | P1 |
 | A1.11 | `POST /api/v1/auth/saml/...` | SAML SSO endpoints. | 2.1.7 | P2 |
+| A1.12 | `GET /api/v1/auth/second-factor` · `POST …/verify` · `POST …/recovery-codes` | State of the second factor, verify a code or a recovery code on a pending session, issue 10 new recovery codes. | 2.1.5 | P1 |
+| A1.13 | `DELETE /api/v1/orgs/{org_id}/members/{id}/second-factor` | An owner resets the second factor of a member. | 2.1.5 | P1 |
+| A1.14 | `POST /api/v1/cable-tickets` | Issue a single-use, 60-second ticket for the WebSocket. Native clients send it as the subprotocol `inbox2-ticket.<ticket>`. | 16.3.4 | P0 |
+| A1.15 | `DELETE /api/v1/account` | Delete your own account. Needs `current_password`, or a provider, SSO or passkey sign-in from the last 10 minutes. An only owner of a team gets 409. | 2.1.3 | P0 |
+| A1.16 | `GET /api/v1/account/security-events` · `GET /api/v1/orgs/{org_id}/security-events` | The security event trail: your own events, and the organization's for owners and admins. | 2.1.4 | P1 |
+
+> **Sign-in rules (2026-12-20).** A new password needs 12 characters (`User::PASSWORD_MIN_LENGTH`). Login stops for 15 minutes after 10 tries for one username, next to the limit per address (`rack_attack.rb`). An active owner or admin of a team must have a second factor: without one the account can read and can set a factor up, and every other write answers 403 `second_factor_required`. Session, reset and invitation tokens are stored as SHA-256 digests. Member and waitlist invitations end after 14 days. `/api/v1/stored-credentials` answers 410: the credential backup is removed.
 
 ## A2. Account — *spec 2.2, 2.1.8*
 

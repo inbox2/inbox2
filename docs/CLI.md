@@ -71,7 +71,10 @@ RPC methods (`sync/rpc.rs`): `list_accounts`, `list_folders`, `start_sync`,
 `get_effective_spaces`, `get_triage_labels`, `set_conversation_space`,
 `set_conversation_label`, `retriage_conversation`, `invite_for_attachment`,
 `detected_invite`, `respond_to_invite`, `add_invite_to_calendar`, `mx_action`, `mx_send`,
-`calendar_{create,update,delete,respond}_event`, and (2026-11-06, for the CLI's
+`calendar_{create,update,delete,respond}_event`, `oauth_connect_{start,finish}`,
+`revoke_account_grant`, the Google calendar management set (`calendar_create`,
+`calendar_update`, `calendar_delete`, `calendar_set_appearance`,
+`calendar_subscribe`, `calendar_unsubscribe`), and (2026-11-06, for the CLI's
 parity sections) `remove_external_account`, `{get,set}_open_tracking`,
 `get_message_opens`, `lore_entities`, `lore_entity`, the agentic-filter set
 (`detect_local_agents`, `set_local_agent_enabled`, `{list,upsert,delete}_local_rule(s)`,
@@ -386,10 +389,14 @@ half-blocks (`rich-pixels`), anything opens in its default app or copies to
 only when its `version` moves.
 
 **Accounts** (palette › Accounts). Adding Gmail/Microsoft is the desktop's flow,
-terminal-native: a stdlib loopback server on `127.0.0.1:0`, the consent URL from
-`/api/v1/auth/{google,microsoft}/authorize` opened in the browser (and printed to
-copy), the code exchanged through the Rails proxy, then `add_external_account` +
-`start_sync`. `INBOX2_API_ORIGIN` points it at a local API. Meta channels
+terminal-native: a stdlib loopback server on `127.0.0.1:0` and two calls to the
+engine host. `oauth_connect_start` makes the state and the PKCE verifier in Rust
+and returns the consent URL, which the CLI opens in the browser and prints.
+`oauth_connect_finish` takes the callback, exchanges the code through the Rails
+proxy with the verifier, stores the tokens and adds the account. The CLI process
+holds no token. `INBOX2_API_ORIGIN` points it at a local API. The CLI shows no
+data-use page before Google consent, and its Remove action does not call
+`revoke_account_grant`. Both exist in the desktop, iOS and Android apps. Meta channels
 (WhatsApp Business, Messenger, Instagram) take the desktop form's fields — app ID,
 app secret, System User token, the channel's asset ID (+ the WhatsApp Business
 account ID) — and go through `add_meta_account` (docs/Meta-Setup.md).

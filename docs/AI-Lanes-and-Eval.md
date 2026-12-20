@@ -68,6 +68,14 @@ Mechanics worth knowing:
   chosen variant and falls back to the other installed one, so deleting a model
   never silently kills the lane.
 
+### Lane strictness
+
+The on-device choice is strict. `generate_text_traced` and `lane_ready` (`bridge/agent.rs`) never call OpenAI when the lane is on-device, with or without a stored key. When the local model is missing or fails, the call returns the model's own error. Summaries, Lore mining and the Bridge then produce nothing for that item.
+
+- **Desktop.** `resolveGeneration` (`ui/web/src/lib/ai/lanePrefs.js`) maps `native` and `free` to on-device and `openai` to OpenAI. A person who never chose a lane has `auto`: OpenAI when a key is stored, otherwise on-device. The choice is recorded in `engine_settings` `ai_generation`, and `openai_allowed` refuses the key for the CLI host when it reads `on_device`.
+- **iOS and Android.** A chosen lane always stands. With no choice made, OpenAI is used only when a key is stored and no on-device model works on the phone (`AiTextLane.usesOpenAI` in `DataUse.swift`, `usesOpenAIForText` in `DataUse.kt`).
+- **Recipients list.** Settings shows who receives mail text, read from the stored settings: `MailRecipients.jsx` on desktop, `AiTextLane.recipients` on iOS, `aiRecipients` on Android.
+
 ## Prompt templates (`prompts.toml`)
 
 All LLM prompt texts live in `ui/desktop/core/src/bridge/prompts.toml`, embedded

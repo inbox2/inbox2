@@ -71,11 +71,12 @@ The setup wizard's Look step writes the same keys and `inbox2_setup_theme_picked
 | Setting | Key | Affects |
 |---|---|---|
 | Enable on-device AI (consent) | `inbox2_ai_consent`, model metadata `inbox2_ai_models` | tier-A classification, model downloads |
-| Generation lane | `inbox2_nlu_lane` (`auto` default, `native`, `free`, `openai`), pushed with `set_ai_config` | summaries, smart replies, compose |
+| Generation lane | `inbox2_nlu_lane` (`auto` default, `native`, `free`, `openai`), pushed with `set_ai_config` | summaries, smart replies, compose. A chosen on-device lane is strict: no text goes to OpenAI, with or without a stored key. `auto` uses OpenAI only when a key is stored (`resolveGeneration`). |
 | Free-model variant | `inbox2_nlu_free_model` (Qwen 2.5 1.5B default, Gemma 3 1B) | the free lane |
 | OpenAI key | secret `openai_api_key` | the openai lane |
 | Local agents enabled per CLI | `set_local_agent_enabled` → `local_agents` | the `run_agent` action |
-| MCP server on/off, agent access tier | `mcp_set_enabled` → `vector_settings.mcp_server_enabled`, `mcp_set_agent_access` | the loopback MCP listener |
+| MCP server on/off, agent access tier | `mcp_set_enabled` → `vector_settings.mcp_server_enabled` (seeded `'false'` on a new install), `mcp_set_agent_access` | the loopback MCP listener |
+| Where your mail text goes | read only, from the stored settings (`lib/mailRecipients.js`) | lists models on this device, OpenAI, Jev, connected agent apps and command-line agents, each on or off |
 
 **Triage and sync** (desktop, `TriageSyncSettings.jsx`)
 

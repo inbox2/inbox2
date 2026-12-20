@@ -215,7 +215,7 @@ The MX server uses Go's `log/slog` for structured logging:
 | `smtp.mail_from` | Info | client_ip, from |
 | `smtp.rcpt_to` | Info | client_ip, to, domain, org, duration_ms |
 | `smtp.rcpt_reject` | Warn | client_ip, to, domain, code, reason |
-| `smtp.data_accepted` | Info | client_ip, from, to, size_bytes, message_id, subject, domains, duration_ms |
+| `smtp.data_accepted` | Info | client_ip, from, to, size_bytes, message_id, domains, duration_ms |
 | `smtp.data_reject` | Warn | client_ip, from, code, reason |
 | `auth.result` | Info | client_ip, message_id, spf, dkim, dmarc, dmarc_policy, duration_ms |
 | `domain.lookup` | Debug | domain, found, org, status, cached, duration_ms |
@@ -227,8 +227,10 @@ Every timed operation includes `duration_ms`. Use `client_ip` + `message_id` to 
 ### Example JSON log line
 
 ```json
-{"time":"2026-05-24T15:30:00.123Z","level":"INFO","msg":"smtp.data_accepted","client_ip":"203.0.113.42","from":"sender@example.com","to":["support@acme.com"],"size_bytes":4096,"message_id":"<abc@example.com>","subject":"Hello World","domains":1,"duration_ms":12.5}
+{"time":"2026-05-24T15:30:00.123Z","level":"INFO","msg":"smtp.data_accepted","client_ip":"203.0.113.42","from":"sender@example.com","to":["support@acme.com"],"size_bytes":4096,"message_id":"<abc@example.com>","domains":1,"duration_ms":12.5}
 ```
+
+The log holds no mail subject. The acceptance line records the addresses, the size and the message id.
 
 ## Test harness
 

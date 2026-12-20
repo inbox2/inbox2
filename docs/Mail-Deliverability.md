@@ -215,8 +215,8 @@ DNS breaks.
 
 `SendQuota` (`api/app/services/send_quota.rb`) caps how much mail an org may
 push through **our own SMTP**. Two classes of external sending are
-deliberately unlimited: client-side channels (Gmail/O365/IMAP never touch
-this API), and orgs whose active default `DeliveryChannel` is a
+deliberately unlimited: client-side channels (Gmail/O365/IMAP send through
+their own provider from the device), and orgs whose active default `DeliveryChannel` is a
 customer-owned ESP (SendGrid/SES/Mailgun/Postmark/Messy/smtp_relay) — the
 quota checks `DeliveryChannel.active_for` and stands down, since those sends
 spend the customer's provider reputation, not our shared IP. The goal is that

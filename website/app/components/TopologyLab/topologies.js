@@ -51,9 +51,9 @@ export const KIND_STYLE = {
 /** Hover-popup copy, keyed by node id (shared across scenes). */
 export const NODE_DESC = {
   internet: "The public internet: senders and recipients out in the world.",
-  gmail: "A Gmail account, synced directly over its API. It stays client-side.",
+  gmail: "A Gmail account, synced over its API on your device.",
   o365: "An Office 365 or Outlook account, synced over Graph on your device.",
-  imap: "Any IMAP mailbox, synced directly. It never passes through inbox2.",
+  imap: "Any IMAP mailbox, synced directly from your device.",
   esp: "Your chosen email service provider (SES, SendGrid, Postmark…) sends the signed outbound mail.",
   mx: "MX inbound receiver: accepts mail for your domain, checks SPF, DKIM and DMARC, and queues it.",
   smtp: "SMTP outbound: DKIM-signs your mail and delivers it, directly or through an ESP.",

@@ -49,6 +49,20 @@ module the iOS `WKWebView` and the desktop iframe use. The only platform differe
 the host page's bridge: iOS uses `webkit.messageHandlers`, Android an
 `addJavascriptInterface` object (`AndroidBridge`).
 
+Since 2026-12-20 `processBody` strips active content before the body is shown
+(`stripActiveContent.js`): scripts, forms, frames, `base`, refresh tags, `on*` handlers and
+`javascript:` URLs. The body never leaves the injected document. Only a tapped main-frame
+link leaves it (`bodyNavigation`, tested in `BodyNavigationTest.kt`): `http(s)` opens the
+in-app browser, `mailto`, `tel` and `sms` go to the system. A main-frame request for
+another page gets an empty answer. If the view starts another page anyway, the app
+detaches the bridge, stops the load and shows the mail again.
+
+**Sign-in key in the Keystore.** The app keeps the 32-byte key for stored mailbox
+sign-ins in `SecureStore` (`CREDENTIAL_KEY`), wrapped by an Android Keystore key. It passes
+the key to the core on every start (`InboxEngine.newWithCredentialKey` in
+`EngineModel.kt`). The core moves a `.credential_key` file from an earlier version to that
+key once, then deletes the file (`adopt_host_key` in `core/src/sync/crypto.rs`).
+
 ---
 
 ## 2. Build & run
@@ -63,7 +77,7 @@ finds the Homebrew one), `cargo-ndk` + the Android Rust targets, and an AVD
 
 bin/android core      # build inbox2-core for Android (3 ABIs) + Kotlin bindings
 bin/android run       # boot emulator + build + install + launch
-bin/android seed      # copy the desktop inbox2.db + .credential_key (real mail, no OAuth)
+bin/android seed      # copy the desktop inbox2.db + .credential_key (real mail, no OAuth); the core moves the key file to the Keystore key on first start
 ```
 
 `bin/android` is the build/drive driver (the Android analog of the iOS XcodeBuildMCP /
@@ -242,6 +256,16 @@ exchange + email lookup, and `engine.addAccount(authMethod="xoauth2")`. IMAP use
 manual form → `addAccount(authMethod="plain")`. Requires the dev Rails server with the
 client IDs; the live consent round-trip is a manual verification step.
 
+The flow sends a PKCE challenge (S256) and the verifier. Google opens a disclosure step
+first (`GoogleDisclosure` in `AddAccountScreen.kt`): the data inbox2 uses, the data its
+servers receive, Google's Limited Use sentence and the privacy policy link. Google is
+asked for `gmail.modify`, `calendar.events`, `calendar.calendars`,
+`calendar.calendarlist`, `email` and `profile`. No contacts scope is requested for Google
+or Microsoft. When a permission is left unticked, the proxy answers `insufficient_scope`
+and no account is added. Remove account offers to end the Google access on all devices
+(`engine.revokeAccountGrant`, `SettingsSubScreens.kt`). The option to save logins to the
+inbox2 account is removed.
+
 ---
 
 ## 8. inbox2 mx mode (the API-backed team pool)
@@ -358,8 +382,10 @@ the **shared Rust core**, so Android only adds the UI + audio I/O + inference en
   downloaded Gemma `.task` via MediaPipe `LlmInference` (`com.google.mediapipe:tasks-genai`),
   wrapping the prompt in the **Gemma chat template** (`<start_of_turn>user…<end_of_turn>
   <start_of_turn>model`) exactly as iOS does — the `-it` model needs the turn markers.
-  `isAvailable()` is true once the model is on disk, else the core falls back to OpenAI —
-  the iOS fallback contract.
+  `isAvailable()` is true once the model is on disk. The on-device lane is strict: when the
+  person picked it, the core never calls a cloud provider. With no choice made, text goes
+  to OpenAI only when a key is stored and no on-device model works
+  (`usesOpenAIForText` in `engine/DataUse.kt`, tested in `DataUseTest.kt`).
 - **AI config**: the NLU generation config is one source of truth (`engine/BridgeConfig.kt`,
   iOS `VoiceEngineManager.bridgeConfig`), pushed to the engine at **app startup**
   (`RootTabs` `LaunchedEffect`, iOS `Inbox2App.task(id:)`), on Bridge open, and whenever

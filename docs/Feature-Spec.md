@@ -79,7 +79,7 @@ Every feature item in this specification MUST be covered by automated tests. The
 | 2.1.2 | *(Retired — email verification not required; trust is established via domain verification, 2.3.x.)* | — |
 | 2.1.3 | Login, logout, and password reset. | P0 |
 | 2.1.4 | Session management — view active sessions, sign out of all. | P0 |
-| 2.1.5 | Strong second factors: passkeys (WebAuthn) and TOTP authenticator apps. | P1 |
+| 2.1.5 | Strong second factors: passkeys (WebAuthn) and TOTP authenticator apps. Owners and admins of a team must have one. Each person gets 10 recovery codes. | P1 |
 | 2.1.6 | Social / SSO login (Google, Microsoft) as an *alternative* sign-in, not a dependency. | P1 |
 | 2.1.7 | SAML SSO for larger customers. | P2 |
 | 2.1.8 | Collect a billing/contact email separately from signup, so Inbox2 can reach the owner for billing and account notices. This must be an address Inbox2 does *not* host — a safeguard against the catch-22 where a billing failure on an Inbox2-hosted domain would block the very mail needed to fix it. Prompt at signup; warn if an Inbox2-hosted address is later used. | P0 |

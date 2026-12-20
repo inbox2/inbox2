@@ -872,6 +872,7 @@ over the air that day — install with `bin/ios-deploy-device` when it is).
 
 Still open from this audit (decided deferrals, in priority order). Each was checked against the code on
 2026-11-09; none has been closed since 2026-10-18.
+- **Closed 2026-12-20: `/api/v1/saas`, `AdminCredential` and `ui/admin-cli` are deleted. The signed Pushleft Admin page is the one operator surface (docs/SaaS.md). The text below is history.**
 - Ingress mTLS for `/api/v1/saas` (47.4). The operator plane is **closed** in prod, and should stay closed
   until the ingress does mTLS: `.pl.yaml` sets none of `SAAS_ALLOW_HEADER_AUTH`, `SAAS_IP_ALLOWLIST` and
   `TRUSTED_PROXIES`. **Do not set `SAAS_ALLOW_HEADER_AUTH` first.** It makes Rails trust the
@@ -958,6 +959,7 @@ Audit deferrals (section 47)
 - [x] 48.18 Operator plane: **`/saas` on a second port that is never routed publicly, reached through
   `pl tunnel`.** Replaces the ingress-mTLS plan of 47.4; prove the public route cannot reach the port before
   switching it on.
+  **Retired 2026-12-20:** `/api/v1/saas` is deleted. The `operator` role in `.pl.yaml` is a leftover to remove.
 - [ ] 48.19 Car barge-in: **CarPlay and Android Auto both** go through the session's speak. Android Auto on
   the emulator; CarPlay needs a drive by Waseem.
 - [x] 48.20 Open tracking: **a secret for reading opens** (the pixel carries its hash, so a recipient cannot

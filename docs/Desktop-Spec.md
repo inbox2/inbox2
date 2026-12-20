@@ -11,7 +11,7 @@ uv run docs/manual/build.py docs/desktop-spec docs/desktop-spec/inbox2-desktop-s
 |---|---|---|
 | Front | `00-front.md` | how to read, scope marks, conventions |
 | 1 Overview | `01-overview.md` | the three layers, processes, dev/prod identities, where things are |
-| 2 The Tauri shell | `02-shell.md` | windows, menu, plugins, capabilities, deep links, all 183 commands, events, macOS native pieces |
+| 2 The Tauri shell | `02-shell.md` | windows, menu, plugins, capabilities, deep links, the commands by area, events, macOS native pieces |
 | 3 The Rust core | `03-core.md` | crates, module layers, the run loop, workers, events |
 | 4 Data | `04-data.md` | the SQLite file, every table by area, the agent views, schema upgrades, secrets at rest |
 | 5 Sync | `05-sync.md` | local channels, write-back and outbox, cloud push, the MX mirror pass, sealed mail |

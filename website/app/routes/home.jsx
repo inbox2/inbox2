@@ -67,8 +67,8 @@ const WEB_POINTS = [
 ];
 
 const FEATURES = [
-  ["conversation", "On-device AI", "Mail sorted and summarised on your device", "Classification and summaries run on the device. Mail never leaves it.", "Every platform runs the same free model, and Apple devices use Apple Intelligence where it exists."],
-  ["whatsapp", "External channels", "Use the accounts you have", "They sync straight into a local SQLite file on your device and never touch our servers.", "Gmail and Microsoft 365 push new mail in real time without exposing your token."],
+  ["conversation", "On-device AI", "Mail sorted and summarised on your device", "Classification and summaries run on the device. The mail text stays on the device.", "Every platform runs the same free model, and Apple devices use Apple Intelligence where it exists."],
+  ["whatsapp", "External channels", "Use the accounts you have", "They sync straight into a local SQLite file on your device.", "Our servers receive your mailbox address and a change counter, so Gmail and Microsoft 365 mail reaches you at once."],
   ["search", "Search", "Search by meaning and by exact words", "Search combines meaning and exact words across all your mail, and AI agents get an audited interface to it.", "Every agent call is permissioned and logged."],
   ["explorer", "Command Center", "Your contacts in one graph", "Every contact, mailbox and thread appears in one graph you can search, scroll and open.", "Your device builds it from your own mail."],
   ["meeting", "Calendar", "Answer invites and join meetings in one tap", "Accept an emailed invite, see who else said yes, and join Meet, Teams or Zoom from the event.", "The calendar also handles working hours, out-of-office replies and counter-proposals."],

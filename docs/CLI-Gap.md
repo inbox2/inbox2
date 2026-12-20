@@ -56,7 +56,9 @@ Status: **yes** = at parity for the purpose; **partial** = present with a stated
 | MCP server toggle and access tier | no | |
 | Send to… (MCP client) | partial | token connections only; browser-OAuth servers must be added in the desktop |
 | Local WhatsApp | yes | macOS host: chats, messages, search, send text and files, open in WhatsApp, media previews |
-| Vault, cloud backup, E2EE unlock | no | the vault RPCs exist and are unused |
+| E2EE unlock | no | The credential vault and cloud backup were removed on 2026-12-20, on the desktop too. |
+| Google calendar management (create, rename, delete, colour, hide, subscribe) | no | The six `calendar_*` RPCs exist in `sync/rpc.rs`; the CLI does not call them. |
+| Revoke the Google grant on remove account | no | `revoke_account_grant` exists on the bus; the CLI does not call it. |
 | Open tracking badge per message | yes | `get_message_opens` |
 | Touch Strip, DropBlock, themes with backdrops | no | webview only |
 | Disk, console | no | web only on the desktop too |
@@ -65,7 +67,7 @@ Status: **yes** = at parity for the purpose; **partial** = present with a stated
 
 ## RPC the CLI never calls
 
-`list_folders`, `list_outbox`, `get_effective_spaces`, `get_triage_labels` (it reads SQLite instead), `get_sync_status`, `get_syncing_accounts`, `stop_sync`, `queue_writeback_action`, `detected_invite`, `vector_search_similar`, `mcp_presets` (listed in `docs/CLI.md` as used; it is not), `mx_sync`, `mx_forget`, `set_api_context`, `get/set/clear_secret`, `register_push`, `deregister_push`, `ingest_meta_event`, and every vault and cloud-backup method.
+`list_folders`, `list_outbox`, `get_effective_spaces`, `get_triage_labels` (it reads SQLite instead), `get_sync_status`, `get_syncing_accounts`, `stop_sync`, `queue_writeback_action`, `detected_invite`, `vector_search_similar`, `mcp_presets` (listed in `docs/CLI.md` as used; it is not), `mx_sync`, `mx_forget`, `set_api_context`, `get/set/clear_secret`, `register_push`, `deregister_push`, `ingest_meta_event`, `revoke_account_grant`, `calendar_create`, `calendar_update`, `calendar_delete`, `calendar_set_appearance`, `calendar_subscribe` and `calendar_unsubscribe`. The vault and cloud-backup methods are gone.
 
 ## Smaller mismatches found
 

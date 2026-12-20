@@ -70,14 +70,23 @@ The real action is **don't reuse dev/test secrets in prod**:
 
 ## 2. Google OAuth — leaving "Testing" mode — P0
 
-The Gmail adapter requests **restricted/sensitive** scopes
-(`api/app/controllers/api/v1/google_oauth_proxy_controller.rb`):
+A connected Gmail mailbox requests these scopes. The one definition is `GOOGLE_SCOPES` in
+`api/app/services/oauth_provider.rb`:
 
 ```
-gmail.modify   ← restricted
-calendar       ← sensitive
-contacts.readonly, email, profile
+gmail.modify            ← restricted
+calendar.events
+calendar.calendars
+calendar.calendarlist
+email, profile
 ```
+
+Google's class for the three calendar scopes is not verified here (2026-12-20). The Cloud Console scope picker shows it.
+No contacts scope is requested. The consent screen in the Cloud Console must list exactly these scopes.
+`spec/services/oauth_provider_spec.rb` fails when the list changes.
+
+A person can leave a scope unticked on Google's consent screen. The token proxy then refuses the
+connection with `insufficient_scope` and names the missing scopes. It returns no tokens.
 
 While the OAuth consent screen is in **Testing**, only the ≤100 explicitly-added
 test users can connect, and refresh tokens expire after 7 days. To serve real
@@ -93,7 +102,7 @@ users you must publish + verify:
 - **2.3 (P1, console/code):** Confirm the OAuth client is a **Desktop/Installed
   app** type — the redirect allow-list is loopback only
   (`http://localhost:<port>/oauth-callback`, `127.0.0.1`) in
-  `oauth_proxy_controller.rb`, plus the mobile deep link `inbox2://oauth-callback`.
+  `oauth_proxy_controller.rb`. No other redirect passes the proxy.
   No HTTPS web redirect is used for Gmail/MS, so no redirect URI registration is
   needed beyond confirming the client type.
 - **2.4 (P1):** Verify the production GCP project. The client ID's project number
@@ -101,17 +110,22 @@ users you must publish + verify:
   FCM). Decide whether prod uses this project or a clean one, and keep Pub/Sub +
   FCM in the same project as the OAuth client.
 
-> Scope reduction lowers the verification burden. If full Gmail write isn't needed
-> day one, `gmail.modify` → `gmail.readonly`/`gmail.labels` would drop you out of
-> the *restricted* tier (no CASA). Product decision — flag before submitting.
+- **2.5 (P0, env):** Three Google features stay off until the main verification is through.
+  Leave `APP_OAUTH_ENABLED`, `MAIL_IMPORT_GOOGLE_ENABLED` and `DISK_IMPORT_GOOGLE_ENABLED` unset.
+  Unset means off: the App-OAuth broker answers 404, and the Gmail import and the Drive import are refused.
+- **2.6 (P0, owner decision 2026-12-20):** The review runs on a new Google Cloud project with new OAuth clients.
+  The clients, the redirect URIs and the consent-screen scope list are set up there.
+
+> An earlier note here said `gmail.readonly` would avoid the restricted tier. That claim is removed (not verified 2026-12-20).
 
 ---
 
 ## 3. Microsoft / Office 365 OAuth — P1
 
 The Microsoft app is multi-tenant + personal accounts (`/common/`) with scopes
-`Mail.ReadWrite Mail.Send Calendars.ReadWrite Contacts.Read User.Read offline_access openid`
-(`microsoft_oauth_proxy_controller.rb`). It's registered as a **confidential
+`Mail.ReadWrite Mail.Send Calendars.ReadWrite User.Read offline_access openid`
+(`MICROSOFT_SCOPES` in `api/app/services/oauth_provider.rb`). No contacts permission is requested,
+so remove `Contacts.Read` from the app registration. It's registered as a **confidential
 client** (a client secret is used).
 
 - **3.1 (P1, console):** Complete **Microsoft Publisher Verification** (MPN) on the
@@ -136,8 +150,8 @@ Realtime delivery for local Gmail/Office365 channels. The webhook base is now
   and a **push subscription** delivering to
   `https://api.inbox2.com/api/v1/push/gmail?token=<verification-token>`, and grant
   `gmail-api-push@system.gserviceaccount.com` publish rights on the topic. Set
-  `GMAIL_PUBSUB_TOPIC` + `GMAIL_PUBSUB_VERIFICATION_TOKEN`. (TODO 45.6 wants this
-  in Terraform.)
+  `GMAIL_PUBSUB_TOPIC`, `GMAIL_PUBSUB_VERIFICATION_TOKEN` and `GMAIL_PUBSUB_SERVICE_ACCOUNT`.
+  The subscription must attach an OIDC token for that service account (`deploy/gcp-pubsub`).
   - **Gotcha (test→prod host swap):** the push-subscription endpoint is GCP infra,
     **not** in the repo or Terraform, so a `PUSH_WEBHOOK_BASE_URL` change does **not**
     update it. The prod cutover left subscription `gmail-push-to-rails` (project
@@ -154,13 +168,13 @@ Realtime delivery for local Gmail/Office365 channels. The webhook base is now
     ```
     (Microsoft is immune — its `notificationUrl` is supplied per-subscription by the
     client from `PUSH_WEBHOOK_BASE_URL`, so it follows the host automatically.)
-- **4.2 (P1, code):** `GmailPushVerifier` only checks the shared `?token=` today
-  and **accepts unverified requests when the token is unset** (see its TODO). For
-  prod, set the token and implement OIDC JWT verification (JWKS signature, `aud`,
-  service-account `email`).
-- **4.3 (P1, code):** Push gating — `User#push_enabled?` returns `true`
-  unconditionally. Wire it to the paid-plan / entitlement flip before launch if
-  push is a gated feature.
+- **4.2 (P1, code DONE, secrets open):** `GmailPushVerifier` checks the shared `?token=` and the OIDC token
+  (Google signature, expiry, issuer, audience, service-account email). In production it fails closed:
+  with `GMAIL_PUBSUB_VERIFICATION_TOKEN` or `GMAIL_PUBSUB_SERVICE_ACCOUNT` unset it refuses every push.
+  Set both values before the deploy, or Gmail push stops. `.pl.yaml` does not list
+  `GMAIL_PUBSUB_SERVICE_ACCOUNT` yet (2026-12-20).
+- **4.3 (P1, code DONE):** Push gating. `User#push_enabled?` is true when one of the person's
+  organizations is on a paid plan, or when `PUSH_FREE_FOR_ALL` is set.
 - **4.4 (P2):** Microsoft needs no console setup (the client supplies
   `notificationUrl`), but verify subscription renewal under the prod webhook host.
 
@@ -212,7 +226,7 @@ production sending/receiving domain:
   assumed not a launch feature. Split these into two env vars before enabling SSO.
 - **7.2 (code, DONE):** All client default hosts now point at **prod**
   (`api.inbox2.com`): `ui/ios/AppConfig.swift`, `ui/android/AppConfig.kt`, desktop
-  `oauth.rs` `DEFAULT_CLOUD_API_BASE`, `ui/admin-cli/config.py`, the Instagram
+  `oauth.rs` `DEFAULT_CLOUD_API_BASE`, the Instagram
   callback string in `AddAccountModal.jsx`, and the web dev proxy
   (`ui/web/vite.config.js`) + Pages build (`.env.pages`). Ship new desktop/mobile
   builds so the flipped defaults reach devices.

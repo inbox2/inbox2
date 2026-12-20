@@ -299,7 +299,7 @@ useMeetingReminders (30s tick, mounted beside useNewMessageNotifications)
 ```
 
 **Client-side by design.** MX events live in Postgres; local-channel events live
-only in the client's SQLite and never touch Rails. A server-side scheduler could
+only in the client's SQLite. Rails receives their busy times only. A server-side scheduler could
 only ever reach half the calendar, so one client tick reads both.
 
 ### The firing rule (`lib/meetingAlerts.js`)

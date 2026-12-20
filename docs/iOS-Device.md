@@ -148,9 +148,24 @@ xcrun devicectl device process launch --device "$DEV" com.inbox2.ios
 
 ## 4. Seed the store (skip re-auth)
 
-The engine opens `Documents/inbox2/inbox2.db` and decrypts stored OAuth/IMAP
-tokens with a 32-byte `Documents/inbox2/.credential_key` (plain file, **not** the
-Keychain — `crypto.rs CredentialEncryptor`). Copy both from the desktop store and
+The engine opens `Documents/inbox2/inbox2.db`. Since 2026-12-20 the key for stored
+OAuth/IMAP tokens is in the Keychain, this device only (`CredentialKey` in
+`Cloud/Keychain.swift`, passed with `newWithCredentialKey`). The phone keeps no key file.
+
+The seed still works, with these rules from the code:
+
+- The seed copies the desktop `inbox2.db` and the desktop `.credential_key` file.
+- On the next start the core re-encrypts each stored token with the Keychain key and
+  deletes the copied file (`adopt_host_key` in `core/src/sync/crypto.rs`).
+- A desktop store has a `.credential_key` file only for a debug build, `tauri dev`, or
+  Linux without a keyring. A release desktop build keeps its key in the OS keychain, and
+  the seed cannot read that key.
+- A seed without the key file shows the mail. Each account then asks for a new sign-in.
+- The data folder is excluded from iCloud and computer backups (`keepOnDevice`).
+- `bin/ios-deploy-device --seed` leaves a full copy of the database at
+  `/tmp/inbox2-seed.db`. Delete that file after the seed.
+
+Copy both files from the desktop store and
 the engine connects + syncs the real accounts with **no OAuth round-trip**. (Same
 mechanism as the simulator — see `memory/project_ios_real_data`; only the
 transport changes: `devicectl device copy to --domain-type appDataContainer`
@@ -198,14 +213,15 @@ Verify the files landed:
 xcrun devicectl device info files --device "$DEV" \
   --domain-type appDataContainer --domain-identifier com.inbox2.ios \
   --subdirectory Documents/inbox2
-# expect inbox2.db (~200 MB), .credential_key (32 bytes), and a growing -wal once running
+# expect inbox2.db (~200 MB) and a growing -wal once running; .credential_key (32 bytes) is there only until the first start
 ```
 
 Notes:
 - The data container **survives an update install** (§3 reinstall), so you only
   seed once — rebuilds keep the DB.
 - Without `.credential_key` the DB still loads (read-only UI works via optimistic
-  local state), but connect/sync/send fail because tokens can't be decrypted.
+  local state), but connect/sync/send fail because tokens can't be decrypted. The app
+  marks those accounts as needing sign-in (`lostSignIns` in `EngineModel.swift`).
 - The DB is WAL-mode; the Swift reader opens it read-write but SELECT-only so it
   coexists with the engine's writes.
 

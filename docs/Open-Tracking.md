@@ -11,8 +11,8 @@ customer-configured ESPs. Surfaced in every client (web, desktop, iOS, Android).
 
 A recipient's mail client fetches the pixel from the public internet — a client-side
 SQLite store can't receive that HTTP hit. So **open collection is always server-side**,
-even for otherwise-serverless local channels. This is the single deliberate deviation
-from the *"local channels never touch the API"* invariant, and it is unavoidable:
+even for local channels, whose mail is synced and stored on the device. It is one of the
+server touches of a connected mailbox ([Channels.md](Channels.md) lists them all), and it is unavoidable:
 
 - **MX**: pixel → Rails, opens stored in Postgres, served inline with the message.
 - **Local channels**: the client injects the pixel at send (send stays local), the

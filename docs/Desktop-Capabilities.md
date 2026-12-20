@@ -9,9 +9,9 @@ mobile app must re-implement or re-host rather than just call an API for.
 > **Scope.** This is *not* the MX/domain path (that lands in PostgreSQL via the
 > Rails API and is reachable from any client over HTTP — see the top-level
 > [CLAUDE.md](../CLAUDE.md) and the memory note `feedback_sync_architecture`).
-> Local channels never touch the API except to proxy OAuth refresh and to proxy
-> remote images. Everything else — sync, threading, storage, write-back, body
-> rendering, on-device AI — happens on the device.
+> Local channel mail is synced and stored on the device. The API receives a short
+> list of data for these channels: [Channels.md](Channels.md) has the list. Sync,
+> threading, storage, write-back, body rendering and on-device AI happen on the device.
 
 For the deep mechanics behind each capability, follow the cross-references; this doc
 deliberately stays at the "what must a client provide" altitude and tags each item
@@ -43,7 +43,7 @@ full architecture.
 | **One-sync-per-account slot** | `try_begin_sync` atomically claims; duplicate triggers coalesce. Adapter lock is held across I/O, map lock never is. | `engine/` |
 | **`InteractiveProvider`** | On-demand `fetch_message` (body + inline `cid:` images), `download_attachment`, `get_message_source`, `send_message`, `perform_action`. | `interactive.rs` |
 | **`CalendarAdapter`** | Google + Graph calendars on the same 60s poll tick. | `calendar.rs` |
-| **Encrypted credentials** | AES-256-GCM tokens at rest, keyed by an OS-stored `.credential_key`. | `crypto.rs` |
+| **Encrypted credentials** | AES-256-GCM tokens at rest. The key is in the OS keystore on release builds. Debug builds and Linux without a keyring use an owner-only key file. | `crypto.rs` |
 | **OAuth refresh** | `TokenManager` refreshes on 401 via the Rails OAuth proxy. **See §6 — this is the one piece that must change for mobile.** | `oauth.rs` |
 | **Cloud push** | Realtime Gmail Pub/Sub `users.watch` + Graph `/subscriptions` → content-free nudge over ActionCable; token never leaves device; 60s poll is the fallback. | `sync/push.rs`, [Cloud-Push.md](Cloud-Push.md) |
 | **Bus election (HOST/CLIENT)** | One engine across desktop + CLI; both open the same `inbox2.db`. **Mobile is single-process — this collapses to "always HOST".** | `sync::ipc` |

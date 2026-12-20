@@ -55,7 +55,6 @@ The native apps keep a local copy of your mail and share one sync engine, writte
 | [`ui/ios`](ui/ios) | iPhone and iPad app | SwiftUI on the Rust core | [iOS-App](docs/iOS-App.md) |
 | [`ui/android`](ui/android) | Android app | Jetpack Compose on the Rust core | [Android-App](docs/Android-App.md) |
 | [`ui/cli`](ui/cli) | TUI: the terminal app and the `inbox2` command | Python, Textual | [CLI](docs/CLI.md) |
-| [`ui/admin-cli`](ui/admin-cli) | Operator console for the hosted service | Python, Textual | [SaaS](docs/SaaS.md) |
 | [`api`](api) | API for hosted mail: domains, teams, calendars, rules and the sending API | Rails 8.1, PostgreSQL | [Reference-Implementation](docs/Reference-Implementation.md) |
 | [`mta`](mta) | Mail transport: the MX receiver and the outbound SMTP sender | Go, NATS JetStream | [MX-Inbound](docs/MX-Inbound.md) |
 | [`packages/email-body`](packages/email-body) | Email rendering for every app: quotes, signatures, remote content | JavaScript | [Email-Body-Collapsing](docs/Email-Body-Collapsing.md) |

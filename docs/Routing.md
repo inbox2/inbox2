@@ -198,4 +198,5 @@ something:
 
 - **MX** (this doc) — inbox2-hosted domains, synced against the Rails API / Postgres.
 - **External channels** (Gmail / Office365 / IMAP) — fully client-side SQLite via the SyncChannel
-  pattern; they **never touch the API** and are addressed by `accountKey`, not a domain slug.
+  pattern. Their mail is stored on the device, and the API holds no copy of it
+  ([Channels.md](Channels.md) lists the data the API receives). They are addressed by `accountKey`.

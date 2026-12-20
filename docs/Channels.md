@@ -7,12 +7,21 @@ provider-agnostic interface — the React UI never talks to a provider directly;
 reads the synced data straight from SQLite and reacts to events the engine emits.
 
 > Mail for a connected **domain** (the MX path) is a different system — it lands
-> in PostgreSQL via the API. Channels are the per-user **client-side** path:
-> fully offline, stored in the desktop app's SQLite, never touching the API
-> except to proxy OAuth (see [OAuth](#oauth--token-refresh)).
+> in PostgreSQL via the API. Channels are the per-user **client-side** path.
+> The device syncs the mail and stores it in its own SQLite.
+>
+> inbox2's servers receive these items for a connected mailbox, and no mail bodies:
+>
+> - The mailbox address and a change counter (Gmail `historyId`), for instant delivery ([Cloud-Push.md](Cloud-Push.md)).
+> - The Google or Microsoft sign-in tokens, in transit, when they are issued or renewed. The server does not store them (see [OAuth](#oauth--token-refresh)).
+> - Calendar busy times, start and end only, while the device is signed in to an inbox2 organization (`mx_tick` → `mx_push_busy`, [Calendar.md](Calendar.md) "External busy"). There is no switch for this upload.
+> - Picture addresses, when pictures load through the image proxy.
+> - Sender addresses and domains, for avatar and logo lookups (`/avatars`, `/brands`).
+> - On iPhone, the sender, subject and first line of a new message, for the lock-screen card ([Live-Activity.md](Live-Activity.md)).
+> - The token of a tracking pixel, when the person turns on open tracking ([Open-Tracking.md](Open-Tracking.md)).
 
-- Code: `ui/desktop/src-tauri/src/sync/`
-- Schema: `ui/desktop/src-tauri/migrations/001_create_schema.sql`
+- Code: `ui/desktop/core/src/sync/` (engine, adapters, store), `ui/desktop/src-tauri/src/sync/` (Tauri commands, bus RPC)
+- Schema: `ui/desktop/core/migrations/001_create_schema.sql`
 - Live e2e harness: `ui/desktop/src-tauri/src/bin/sync_check.rs` (see [Running the live e2e test](#running-the-live-e2e-test))
 
 ---
@@ -361,6 +370,36 @@ The **proxy is still required for first auth** (building the consent URL +
 exchanging the code). The frontend hands the engine the proxy base + JWT via
 `set_api_context` on boot.
 
+### First sign-in (`oauth_flow.rs`)
+
+The desktop and the CLI run the sign-in in Rust. The webview never holds a token.
+
+1. `start_oauth_connect` (bus RPC `oauth_connect_start`) binds the loopback listener and calls `SyncEngine::oauth_begin`. The engine makes the `state` and the PKCE verifier and keeps them for 10 minutes. It returns the consent URL from `/api/v1/auth/{google,microsoft}/authorize`.
+2. The system browser opens the consent URL. The callback arrives as `gmail-oauth-callback` or `microsoft-oauth-callback`.
+3. `finish_oauth_connect` (bus RPC `oauth_connect_finish`) passes the callback URL to `SyncEngine::oauth_finish`. The engine checks the `state`, which works once. It exchanges the code through the proxy with the verifier, reads the mailbox address, stores the tokens encrypted and adds the account.
+4. On a reconnect the engine compares the signed-in address with the `login_hint`. Another mailbox is refused.
+
+iOS and Android use their own `OAuthService`, which also sends PKCE.
+
+**Scopes.** One definition: `OauthProvider::GOOGLE_SCOPES` and `MICROSOFT_SCOPES` in `api/app/services/oauth_provider.rb`.
+
+| Provider | Scopes |
+|----------|--------|
+| Google | `gmail.modify`, `calendar.events`, `calendar.calendars`, `calendar.calendarlist`, `email`, `profile` |
+| Microsoft | `Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `User.Read`, `offline_access`, `openid` |
+
+Neither provider is asked for contacts. `spec/services/oauth_provider_spec.rb` fails when the Google list changes.
+
+**Partial grants.** The proxy compares Google's granted `scope` with the list after the code exchange. A missing scope answers `insufficient_scope` and returns no tokens (`reject_partial_grant!`). The client shows a message that names the scope, and the person can try again.
+
+**Disclosure before consent.** Each app shows a data-use page before the Google consent screen opens. The page states what inbox2 reads, what reaches its servers, Google's Limited Use sentence and a privacy policy link. Sources: `GoogleSignIn.jsx` (desktop), `DataUse.swift` (iOS), `DataUse.kt` (Android). The CLI has no such page.
+
+### Remove account and revoke
+
+`remove_external_account` stops sync and deletes the account's rows in one transaction (`store/accounts.rs` `delete_account`). That covers mail, the search index, embeddings, the attachment cache and credentials. It also covers Lore facts and mentions, agent runs and their scratch folders, audit rows, open-tracking tokens and opens, draft references and unsubscribe records. The store opens with `PRAGMA secure_delete=ON`, so SQLite overwrites deleted pages.
+
+Removal alone leaves the Google grant in place. `revoke_account_grant` ends the grant at Google and answers `revoked` or `not_supported`. One revoke ends the grant on every device, so the remove dialog asks first ("Also end inbox2's access to this Google account on all your devices"). The UI calls revoke before the removal. Microsoft, IMAP and Meta accounts answer `not_supported`: the stored tokens are deleted and the grant stays at the provider.
+
 Failure classification (both paths): a **4xx** (`invalid_grant` = revoked/expired
 refresh token) → `SyncError::TokenRefresh` → the engine flags the account
 `needs_reauth` (sticky; UI alerts and offers Reconnect). The alert is
@@ -424,13 +463,15 @@ These are the non-obvious behaviors that were hard-won; don't regress them.
   `smtp_use_tls`; when the add-account form leaves them blank they're derived
   from the IMAP host (`imap.x` → `smtp.x`, implicit TLS on 465). Gmail/Microsoft
   leave these `NULL` and send via their APIs.
+- **Gmail "delete for good" moves to Trash.** `ActionType::Delete` calls `messages.trash` for Gmail, the same call as `Trash` (`gmail_mail.rs` `apply_action`). `messages.delete` needs the full `mail.google.com` scope, which inbox2 does not request. Gmail empties its Trash after 30 days.
+- **Google event changes mail the guests.** Event create, update and delete send `sendUpdates=all` (`calendar.rs`). The reschedule call takes `all` or `none` from the caller.
 - **Calendar deltaLink seeding.** Microsoft full calendar sync uses
   `calendarView` (expands recurrences); afterward it issues a throwaway
   `events/delta?$top=1` just to obtain the first `deltaLink` for future syncs.
 - **Cloud push (Gmail/Office365).** Realtime delivery is implemented via Rails-backed
   Gmail Pub/Sub `users.watch` + Microsoft Graph `/subscriptions` — the client creates the
   provider subscription pointing at our backend, which fans a content-free "go sync" signal
-  back over ActionCable. The OAuth token never leaves the device. See
+  back over ActionCable. The backend learns the mailbox address and the change counter. The device creates the subscription with its own token. See
   [Cloud-Push.md](Cloud-Push.md). The adapters' `push` capability stays `false` (that flag
   drives IMAP IDLE); cloud push uses separate `create/renew/delete_push_subscription`
   methods, and **60s polling remains the fallback** when push is off or unconfigured.

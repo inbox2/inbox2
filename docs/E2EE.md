@@ -9,55 +9,18 @@
 > on-device search, mobile client decryption wiring, outbound-attachment upload encryption,
 > deploy wiring for the triage worker + MX spool/S3/delivery-key env).
 >
-> **Note:** a **sibling** feature — the **credential vault** — reuses the same
-> double-envelope wrapping pattern and is also implemented. See
-> ["Credential vault" below](#credential-vault-implemented).
+> **Note:** the credential vault, a sibling feature that reused this wrapping
+> pattern, was removed on 2026-12-20. See
+> ["Credential vault" below](#credential-vault-removed-2026-12-20).
 
-## Credential vault (IMPLEMENTED)
+## Credential vault (removed 2026-12-20)
 
-Zero-knowledge cloud backup of **external-mailbox channel credentials** (Gmail/Microsoft OAuth
-tokens, IMAP passwords, Meta BYOK secrets), so a user signing into their inbox2 account on a new
-device pulls + decrypts them locally and **skips re-OAuth**. This is separate from message sealing
-(which protects MX-pooled *mail*); the vault protects the *credentials* the offline sync engine
-holds. It is opt-in and built on the same wrapping idea this doc describes.
+The vault was a cloud backup of connected-mailbox credentials. It is removed as a feature (owner decision D7). Message sealing is unchanged.
 
-**Crypto (double envelope).** A random 32-byte **DEK** encrypts each account's credential bundle
-(account config + tokens) with AES-256-GCM. The DEK is wrapped twice: once under the device's
-OS-keychain key (transparent same-device unlock at boot) and once under `KEK = Argon2id(inbox2
-password, salt)` (cross-device restore). The server stores both opaque wrapped copies + salt +
-Argon params + the per-account ciphertext, and can unwrap **neither**.
-
-**The vault secret is the user's inbox2 account password** (not a separate generated recovery
-passphrase as message-sealing uses). Honest trade: the password transits to Rails at login
-(bcrypt-verified, never stored) — an honest server never retains it; a malicious one could capture
-it at login. Accepted because the stakes are low (tokens are re-obtainable via OAuth). Lost password
-+ no still-logged-in device → reconnect via OAuth (no permanent loss).
-
-**Password change → full rotation.** Changing the inbox2 password re-encrypts every backed-up
-credential under a **fresh** DEK (`rotate_vault`), so an exposed old password can't derive the new
-key.
-
-**Identity binding.** The vault is bound to one inbox2 `user_id`; sign-out / account switch calls
-`clear_vault_session` (drops the in-memory DEK + local state + per-account flags) so identity A's
-tokens never upload into identity B's vault. One vault per user; orgs/domains don't affect it.
-
-**Where it lives.**
-- **Rails** (zero-knowledge blob store): `credential_vaults` (wrapped DEK copies + Argon params,
-  one per user) + `stored_credentials` (per-account ciphertext blob + plaintext `provider`/
-  `external_email` metadata only, for the management card). `Api::V1::StoredCredentialsController`
-  (`/stored-credentials` + `/stored-credentials/vault`), Alba serializers that never expose the
-  blob in list views.
-- **Rust core** (`ui/desktop/core/src/sync/`): `vault.rs` (crypto), `store/vault.rs` (local
-  `vault_state` + per-account `cloud_backup_enabled`/`backup_dirty`), `vault_sync.rs` (engine
-  orchestration: enable/unlock/rotate/restore + the backup drain). FFI surface in `ffi.rs`
-  (`enable_cloud_backup`, `unlock_vault`, `rotate_vault`, `restore_from_cloud`,
-  `clear_vault_session`, …; `add_account`/`add_meta_account` gain a `cloud_backup` flag).
-- **Clients**: Tauri commands (`commands/vault.rs` + `rpc.rs`); web add-account "Save this login"
-  toggle (gated on an MX session) + the `/console` "Saved logins" management card; iOS/Android
-  wire the same FFI.
-
-Token refreshes mark the credential backup-dirty so the rotated token re-uploads on the next engine
-drain; removing a channel deletes its cloud blob.
+- **Clients.** The core modules `vault.rs`, `store/vault.rs` and `vault_sync.rs` are deleted. So are the Tauri commands in `commands/vault.rs`, the "Save this login" switch and the "Saved logins" card. A no-op `clear_vault_session` command is still registered for older web builds.
+- **Server.** Every `/stored-credentials` route answers 410 (`StoredCredentialsController#gone`). The `PurgeCredentialVault` migration ran `PurgeCredentialVaultJob`, which deleted every stored blob and wrapped key.
+- **Schema.** The empty `credential_vaults` and `stored_credentials` tables remain. No migration drops them yet.
+- **Effect.** A person who signs in on a new device connects each mailbox again.
 
 ## What we are building (and the claim we make)
 

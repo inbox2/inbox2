@@ -12,7 +12,7 @@ appendix: true
 - MX sync has had no long soak on a second person's device. The header/body AAD wire fix for sealed mail is still open (`docs/MX-Sync.md`, `docs/E2EE.md`).
 - SQLCipher for the local database is not built; OS disk encryption is the protection (`docs/MX-Sync.md`).
 - Sending while offline is out of scope (`docs/MX-Sync.md`).
-- The `desktop-rust` CI job, where it runs at all, tests the shell and not the core (chapter 11).
+- The `desktop-rust` CI job runs from `src-tauri` without `--workspace`. Whether it covers the core is unverified (chapter 11).
 
 ## Calendar and invites
 
@@ -21,9 +21,16 @@ appendix: true
 - Google and Microsoft events cannot be opened in the web editor.
 - Drag "All events" to another day and "this and following" on a drag are not handled.
 - Sealed domains skip invite parsing.
+- Google calendar management is desktop only. iOS, Android and the CLI have no screen for it. Microsoft and IMAP calendars cannot be managed.
 - Out of office: one period, plain-text reply, no auto-reply for local channels.
 - No room booking, no federated free/busy; counter-proposals have no expiry (`docs/Calendar.md`).
 - Invites: target calendar not selectable; `DURATION` not parsed; no all-day detected meetings; the MX banner has no "Around this time" (`docs/Meeting-Invites.md`).
+
+## Accounts and sign-in
+
+- No backup of mailbox sign-ins. A new device needs a new sign-in for each mailbox.
+- Revoke on remove exists for Google only. Microsoft has no endpoint that ends one grant.
+- `start_gmail_oauth`, `start_microsoft_oauth` and the no-op `clear_vault_session` are still registered and have no use left.
 
 ## Tray and notifications
 
@@ -32,7 +39,7 @@ appendix: true
 
 ## AI and agents
 
-- Agentic filters: `auto_reply` sending deferred; no concurrency pool; no OS sandbox for `full_auto` (`docs/Agentic-Filters.md`).
+- Agentic filters: `auto_reply` sending deferred; no concurrency pool; no OS sandbox for `full_auto`; the `allowlist` mode works with Claude Code only (`docs/Agentic-Filters.md`).
 - MCP server: sqlite-vec ANN, attachment ingestion, an approval-workflow UI, event notifications, scheduled workflows (`docs/Vector-MCP.md`).
 - MCP client: the external reference (`TUL-412`) is not stored; no model-filled arguments; no 2024-11-05 SSE or 2026-07-28 client transport (`docs/MCP-Client.md`).
 - Lore: per-member "done" on shared MX inboxes, hand-editing of entities and facts, and signature-block mining are missing. MX outbound is mined only by backfill (`docs/plans/lore.md`, `docs/Ontology.md`).

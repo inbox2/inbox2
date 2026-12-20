@@ -83,7 +83,11 @@ Exposed via `tauri::generate_handler!` in `lib.rs`:
 | Command | Description |
 |---------|-------------|
 | `add_external_account` | Register a new IMAP/Gmail/Microsoft account |
-| `remove_external_account` | Disconnect and remove an account |
+| `remove_external_account` | Remove an account and every local record made from it |
+| `revoke_account_grant` | End the Google grant of an account at Google. The UI calls it before the remove, when the person ticks the choice. Other providers answer `not_supported`. |
+| `start_oauth_connect` | Start a Gmail or Microsoft sign-in. Rust makes the state and the PKCE verifier, binds the loopback listener and returns the consent URL. |
+| `finish_oauth_connect` | Check the state, exchange the code, store the tokens and add the account. The webview gets the account only. |
+| `calendar_create`, `calendar_update`, `calendar_delete`, `calendar_set_appearance`, `calendar_subscribe`, `calendar_unsubscribe` | Manage the calendars of a Google account ([Channels.md](Channels.md), [Calendar.md](Calendar.md)) |
 | `list_external_accounts` | List all configured accounts with status |
 | `start_sync` | Begin syncing an account |
 | `stop_sync` | Stop syncing an account |
@@ -104,6 +108,32 @@ Exposed via `tauri::generate_handler!` in `lib.rs`:
 - `core:window:allow-minimize`, `core:window:allow-toggle-maximize` — the chrome bar's window controls on Windows/Linux
 - `sql:default` — SQLite plugin
 - `opener:default` — open URLs in default browser
+
+### Content security policy
+
+`tauri.conf.json` sets `app.security.csp` since 2026-12-20. The policy allows the app's own bundle and the sources the app uses:
+
+- Scripts: the bundle, WebAssembly, and the Turnstile host.
+- Connections: the IPC bridge, `api.inbox2.com` over HTTPS and WSS, and the object store.
+- Pictures: the bundle, `data:`, `blob:`, HTTPS, and the two local media protocols (`wamedia`, `discordmedia`).
+- `object-src` is `'none'`. `base-uri` and `form-action` are `'self'`.
+
+`tauri.dev.conf.json` overrides three directives and adds `http://localhost:*` and `ws://localhost:*` for a local API. A new remote source needs a line in the policy, or the webview refuses it.
+
+### Link router
+
+The `email-link-router` plugin in `lib.rs` (`route_navigation`) decides every navigation of the main webview:
+
+- The app's own pages stay inside. The host is compared whole, so a look-alike host counts as outside.
+- `http`, `https`, `mailto` and `tel` links open outside the app.
+- Every other scheme is refused and logged by scheme name only.
+
+### Sign-in secrets and the webview
+
+- The Gmail and Microsoft sign-in runs in the core (`core/src/sync/oauth_flow.rs`) with PKCE. No token crosses the IPC boundary.
+- The `get_account_credentials` command is removed.
+- The credential vault (cloud backup of logins) is removed. `clear_vault_session` remains registered as a no-op. No caller was found in `ui/web/src` on 2026-12-20.
+- The realtime socket URL carries no credential. The client asks `POST /cable-tickets` for a one-time ticket and sends it as a WebSocket subprotocol (`lib/cable.js`, `core/src/disk/live.rs`).
 
 ## Running
 
@@ -463,4 +493,4 @@ thread's provider type, not the route's org.
 
 ## Log file
 
-`tauri_plugin_log` writes the Rust log and the webview's `lib/log.js` lines to one file, rotated at 10 MB: `~/Library/Logs/com.inbox2.desktop/Inbox2.log` on macOS, the platform's log folder elsewhere (`app_log_dir`). Settings › About has **Show log file** (`reveal_log_file` in `commands.rs`), which selects the newest log in the file manager so a person can send it to support.
+`tauri_plugin_log` writes the Rust log and the webview's `lib/log.js` lines to one file, rotated at 10 MB: `~/Library/Logs/com.inbox2.desktop/Inbox2.log` on macOS, the platform's log folder elsewhere (`app_log_dir`). Settings › About has **Show log file** (`reveal_log_file` in `commands.rs`), which selects the newest log in the file manager so a person can send it to support. A deep-link URL is logged without its query and fragment, so a sign-in code never enters the log (`deep_link_for_log` in `setup.rs`).

@@ -8,7 +8,7 @@ Client-side rules that triage incoming **local-channel** mail through an escalat
 >
 > **This replaces the "webhook" dispatch idea.** Earlier drafts had a separate webhook/external-automation action. That's gone: if a user wants "send this to my automation," the agent does it (it can call any API as part of its task). One concept, called *agents*.
 
-> **Scope: local channels only.** Operates exclusively on external mailbox channels (Gmail / Office365 / IMAP), which are fully offline and client-side (SQLite, the Rust sync engine). It does **not** touch MX/domain pool mail or the Rails API — that path has its own server-side `Rule`/`RuleExecutor` engine, out of scope here. The on-device LLM and the CLI agents live only in the desktop client.
+> **Scope: local channels only.** Operates exclusively on external mailbox channels (Gmail / Office365 / IMAP), which the device syncs and stores itself (SQLite, the Rust sync engine). It does **not** touch MX/domain pool mail or the Rails API — that path has its own server-side `Rule`/`RuleExecutor` engine, out of scope here. The on-device LLM and the CLI agents live only in the desktop client.
 
 ## Motivating example
 
@@ -78,16 +78,16 @@ Detection: binary on `PATH` + `--version`. `<pre>` = the harness preamble file (
 
 | Agent | Binary | `full_auto` invocation | `allowlist` invocation | Output (audit only) |
 |---|---|---|---|---|
-| **Claude Code** | `claude` | `claude -p --output-format json --dangerously-skip-permissions --append-system-prompt-file <pre> "<task>"` | `claude -p --output-format json --permission-mode dontAsk --allowedTools "Read,Write,Edit,Bash" --append-system-prompt-file <pre> "<task>"` | stdout JSON: `.result`, `.total_cost_usd`, `.session_id`, `.is_error` |
-| **Codex** | `codex` | `codex exec --json --cd <scratch> --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox "<task>"` | `codex exec --json --cd <scratch> --skip-git-repo-check --sandbox workspace-write --ask-for-approval never "<task>"` | JSONL events; final `item.completed`→`agent_message`; `turn.completed.usage` |
-| **OpenCode** | `opencode` | `opencode run --format json --dir <scratch> --dangerously-skip-permissions "<task>"` | *(no clean per-call allowlist — runs without skip; aborts on first ungranted permission)* | JSON events |
-| **Gemini** | `gemini` | `gemini -p "<task>" --output-format json --yolo` (child cwd = `<scratch>`, `--include-directories <scratch>`) | `--approval-mode auto_edit` *(may stall on shell → timeout enforced)* | JSON: `{response, stats, error}`; exit `0/1/42/53` |
+| **Claude Code** | `claude` | `claude -p --output-format json --dangerously-skip-permissions --append-system-prompt-file <pre> "<task>"` | `claude -p --output-format json --permission-mode dontAsk --allowedTools "Read,Write,Edit" --disallowedTools "Bash" --append-system-prompt-file <pre> "<task>"` | stdout JSON: `.result`, `.total_cost_usd`, `.session_id`, `.is_error` |
+| **Codex** | `codex` | `codex exec --json --cd <scratch> --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox "<task>"` | *(refused: Codex keeps its shell inside the sandbox)* | JSONL events; final `item.completed`→`agent_message`; `turn.completed.usage` |
+| **OpenCode** | `opencode` | `opencode run --format json --dir <scratch> --dangerously-skip-permissions "<task>"` | *(refused: no per-call tool list)* | JSON events |
+| **Gemini** | `gemini` | `gemini -p "<task>" --output-format json --yolo` (child cwd = `<scratch>`, `--include-directories <scratch>`) | *(refused: no proven flag removes the shell)* | JSON: `{response, stats, error}`; exit `0/1/42/53` |
 
 **Per-agent caveats baked into the adapters:**
 - **Codex** requires `--skip-git-repo-check` (the scratch dir is not a git repo) and `--cd <scratch>`. `--full-auto` is deprecated; use the explicit flags above.
 - **Claude Code**: by default `claude -p` uses the user's existing login (keychain OAuth) and loads `~/.claude` + any `CLAUDE.md` in cwd. The scratch dir has no `CLAUDE.md`, so cwd interference is minimal; `~/.claude` hooks could still fire. An optional `--bare` flag skips all that for determinism **but** then requires `ANTHROPIC_API_KEY`/`apiKeyHelper` (it skips the keychain). Default: **no `--bare`** (use the user's subscription login); expose `--bare` as an advanced toggle. Note: from **2026-06-15**, subscription `claude -p` draws from a separate monthly Agent SDK credit.
-- **OpenCode** has no clean per-invocation allowlist (a permission prompt aborts the run); `supports_allowlist() == false`. Its `allowlist` mode runs without the skip flag and may simply fail — surfaced as a failed run.
-- **Gemini** only *guarantees* no-stall with `--yolo`; `auto_edit` can hang on shell tools, so the timeout (§3.3) is the backstop. `supports_allowlist() == true` but flagged "best-effort."
+- **The `allowlist` posture grants no shell.** Claude Code runs with `Read,Write,Edit` and `--disallowedTools Bash`. It is the only agent with `supports_allowlist() == true`.
+- **Codex, OpenCode and Gemini refuse `allowlist`.** None can give up its shell, so `supports_allowlist() == false` for all three. `adapters::check_posture` refuses the pairing when a rule is saved, when a run is queued and when it starts. The error reads "<Agent> cannot run with restricted tools. Use approval-first for this agent."
 - **Every** spawn is wrapped in a hard timeout + kill (Cursor/Q-class "wait forever" bugs exist across the ecosystem). Piped stdin to Claude is capped at 10MB — another reason we pass the email **on disk**, not via stdin.
 
 ### 2.3 Shipping set & future agents
@@ -140,11 +140,11 @@ The permission mode is a **field on the rule's action**, chosen in the create-ru
 
 | Mode | Meaning | Maps to |
 |---|---|---|
-| `allowlist` | Restricted tools / sandboxed. Safest; may be too limited for tasks that call external APIs. | Claude `dontAsk`+allowlist · Codex `--sandbox workspace-write` · OpenCode/Gemini best-effort |
+| `allowlist` | Restricted tools, no shell. Safest; may be too limited for tasks that call external APIs. | Claude `dontAsk` + `Read,Write,Edit`, `Bash` disallowed. Codex, OpenCode and Gemini are refused. |
 | `approval_first` | Full access, but the **first** firing of the rule needs one human approval (existing `agent_approvals` queue); later firings run unattended. | full-access flags, gated on first run |
 | `full_auto` | Full access, no gate, fires immediately. Max power, max injection exposure. | full-access flags |
 
-The popup shows the tradeoff inline (power ↔ injection exposure) and **disables `allowlist` for agents whose `supports_allowlist()` is false** (OpenCode), labelling Gemini's as best-effort.
+The popup shows the tradeoff inline (power ↔ injection exposure) and **disables `allowlist` for agents whose `supports_allowlist()` is false** (Codex, OpenCode, Gemini).
 
 ---
 
@@ -337,7 +337,7 @@ The build ships with tests, not a phased rollout:
 
 **Rust (`cargo test --lib` / a new `tests/agent_runs.rs`):**
 - **Adapter command construction** — for each of the 4 adapters and each permission mode, assert the exact argv, cwd, and that no interactive flag is present (table-driven; no binaries needed).
-- **`supports_allowlist`** matrix — Claude/Codex true, OpenCode false, Gemini best-effort.
+- **`supports_allowlist`** matrix: Claude Code true; Codex, OpenCode and Gemini false. `allowlist_grants_no_shell_tool` and `allowlist_is_refused_for_agents_that_keep_their_shell` cover it.
 - **Harness materialization** — given a fixture message, assert the scratch dir contains `email.eml`, `body.txt`, `attachments/*`, `context.json`, `task.md`, and that the preamble carries the untrusted-content + `result.json` contract.
 - **Result parsing** — `result.json` present+`ok` → succeeded; missing / `error` / bad-exit / timeout → the right failure status.
 - **Runner queue** — pending→running→succeeded/failed transitions, retry increment + cap, `approval_first` → `awaiting_approval` until resolved (driven by a stub adapter that runs a trivial local command like `/bin/sh -c 'echo … > result.json'`, so no real LLM is needed).
@@ -345,7 +345,7 @@ The build ships with tests, not a phased rollout:
 
 **JS (`npx vitest run --project unit`):**
 - `detectLocalAgents`/`setLocalAgentEnabled`/`testRunAgent` invoke wrappers (mock `@tauri-apps/api/core`).
-- Create-rule popup: prefill from a fixture message; `allowlist` disabled for OpenCode; required-field validation; emitted rule payload shape.
+- Create-rule popup: prefill from a fixture message; `allowlist` disabled for Codex, OpenCode and Gemini; required-field validation; emitted rule payload shape.
 - "Agent runs" panel: renders status chips, retry calls the command, empty state.
 
 **Live smoke (manual, documented):** the settings "Test run" button against a real installed agent with a throwaway task that writes `result.json`.

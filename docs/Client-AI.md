@@ -8,6 +8,8 @@
 
 On-device AI for email classification, summarization, and smart replies. All inference here runs locally — no email content leaves the user's machine.
 
+> An on-device generation lane is strict since 2026-12-20. It never calls OpenAI, with or without a stored key. A missing or failing local model returns its own error. See [AI-Lanes-and-Eval.md](AI-Lanes-and-Eval.md) "Lane strictness".
+
 > Thread **triage** (label, priority, Space) is not part of this stack: since
 > 2026-09-19 it is Jev (TypeSafe's hosted model), called with the user's own key,
 > so a triaged thread's text does go to TypeSafe. See [Triage.md](Triage.md).

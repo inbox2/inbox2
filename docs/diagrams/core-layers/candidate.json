@@ -111,7 +111,7 @@
    "id": "store",
    "type": "database",
    "label": "SyncStore  (sync/store/*)",
-   "sublabel": "accounts, messages, folders, queue, calendar, secrets, vault, tracking, ai_triage, lore, meta, rules, mx",
+   "sublabel": "accounts, messages, folders, queue, calendar, secrets, tracking, ai_triage, lore, meta, rules, mx",
    "pos": [
     40,
     320
