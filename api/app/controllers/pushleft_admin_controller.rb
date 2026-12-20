@@ -1,7 +1,7 @@
 # Pushleft App admin, protocol version 1: the operator back office of this
 # installation, called by the Pushleft console on behalf of a signed-in person
-# (docs/SaaS.md). Every write goes through the models, services and jobs that
-# /api/v1/saas calls, and lands in the same SaasAuditLog.
+# (docs/SaaS.md). Every write goes through the app's own models, services and jobs,
+# and lands in SaasAuditLog.
 #
 # Off unless PUSHLEFT_ADMIN_JWKS (a JSON Web Key Set, public keys only) and
 # PUSHLEFT_ADMIN_AUDIENCE are set: without them every path under the prefix
@@ -336,7 +336,7 @@ class PushleftAdminController < ActionController::API
     }
   end
 
-  # The counts of the operator dashboard (/api/v1/saas/dashboard), as tiles.
+  # The counts of the operator dashboard, as tiles.
   def overview
     metrics = ::Saas::DashboardMetrics.new.call
     orgs, users, mail = metrics.values_at(:organizations, :users, :mail)
@@ -400,8 +400,8 @@ class PushleftAdminController < ActionController::API
     render json: item(res, find_record(res))
   end
 
-  # Only an organization takes an update. Each field is the write of its own
-  # /api/v1/saas endpoint, with that endpoint's audit action.
+  # Only an organization takes an update. Each field is its own
+  # write, with its own audit action.
   def update
     res = find_resource("update")
     record = find_record(res)
@@ -436,7 +436,6 @@ class PushleftAdminController < ActionController::API
     end
     input = coerce(action[:input] || [], body_object("input"), complete: true)
 
-    reveal = nil
     gone = false
     message =
       case action[:name]
@@ -461,7 +460,7 @@ class PushleftAdminController < ActionController::API
         gone = true
         "#{snapshot[:name]} was deleted with all of its data"
       when "reset_password"
-        # ponytail: mailed only, as /api/v1/saas does. Returning the link as a
+        # ponytail: mailed only. Returning the link as a
         # `reveal` would let every Owner and Admin of the Pushleft organization
         # sign in as any user. PasswordResetService would have to return its URL.
         PasswordResetService.call(record) or refuse!(409, "conflict", "This user has no email address")
@@ -494,11 +493,12 @@ class PushleftAdminController < ActionController::API
         record.generate_invite_token!(invited_by: @claims["sub"])
         WaitlistMailerService.send_invite(record)
         audit!(SaasAuditLog::ACTION_WAITLIST_INVITE, target: record, metadata: { email: record.email })
-        reveal = { label: "Invitation link", value: WaitlistMailerService.invite_url(record.invite_token) }
+        # Mailed only, like the reset link: a returned link would let the operator
+        # sign up as the invited person.
         "An invitation was mailed to #{record.email}"
       end
 
-    render json: { item: (item(res, record.reload) unless gone), message: message, reveal: reveal }.compact
+    render json: { item: (item(res, record.reload) unless gone), message: message }.compact
   end
 
   def not_found
@@ -556,10 +556,10 @@ class PushleftAdminController < ActionController::API
     request.get_header("REQUEST_URI").presence || request.original_fullpath
   end
 
-  # The operator is a person in Pushleft, not an AdminCredential: their email
+  # The operator is a person in Pushleft: their email
   # and the request id go into the row's metadata.
   def audit!(action, target: nil, metadata: {})
-    SaasAuditLog.record!(admin: nil, action: action, target: target, ip: request.remote_ip,
+    SaasAuditLog.record!(action: action, target: target, ip: request.remote_ip,
                          metadata: metadata.merge(operator: @claims["sub"], request_id: @claims["jti"]))
   end
 
@@ -762,7 +762,7 @@ class PushleftAdminController < ActionController::API
     nil
   end
 
-  # Takes `user` out of `organizations` as /api/v1/saas does: the mail and the
+  # Takes `user` out of `organizations`: the mail and the
   # old address go the way the operator chose, then every session is revoked.
   def offboard(user, organizations, input)
     reroute = input["alias_handling"] == MailboxAlias::MODE_REROUTE

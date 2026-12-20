@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe "Api::V1::Auth", type: :request do
   # Spec 2.1.1, A1.1 — Signup
   describe "POST /api/v1/auth/signup" do
-    let(:valid_params) { { username: "testuser", password: "password123", password_confirmation: "password123", billing_email: "test@external.com" } }
+    let(:valid_params) { { username: "testuser", password: "password12345", password_confirmation: "password12345", billing_email: "test@external.com" } }
 
     context "positive" do
       it "creates an account and returns a session token" do
@@ -85,11 +85,11 @@ RSpec.describe "Api::V1::Auth", type: :request do
 
   # Spec 2.1.3, A1.2 — Login
   describe "POST /api/v1/auth/login" do
-    let!(:user) { create(:user, username: "loginuser", password: "secret123") }
+    let!(:user) { create(:user, username: "loginuser", password: "secret-123456") }
 
     context "positive" do
       it "returns a session token on valid credentials" do
-        post "/api/v1/auth/login", params: { username: "loginuser", password: "secret123" }
+        post "/api/v1/auth/login", params: { username: "loginuser", password: "secret-123456" }
         expect(response).to have_http_status(:ok)
         body = response.parsed_body
         expect(body["token"]).to be_present
@@ -97,7 +97,7 @@ RSpec.describe "Api::V1::Auth", type: :request do
       end
 
       it "also sets the HttpOnly session cookie (web SPA auth)" do
-        post "/api/v1/auth/login", params: { username: "loginuser", password: "secret123" }
+        post "/api/v1/auth/login", params: { username: "loginuser", password: "secret-123456" }
         set_cookie = response.headers["Set-Cookie"]
         expect(set_cookie).to include("inbox2_session=")
         expect(set_cookie).to match(/httponly/i)
@@ -105,7 +105,7 @@ RSpec.describe "Api::V1::Auth", type: :request do
       end
 
       it "authenticates a subsequent request via the cookie alone (no Authorization header)" do
-        post "/api/v1/auth/login", params: { username: "loginuser", password: "secret123" }
+        post "/api/v1/auth/login", params: { username: "loginuser", password: "secret-123456" }
         # Browser carries the cookie back; rack-test threads response cookies into
         # the next request's jar automatically.
         get "/api/v1/account"
@@ -121,7 +121,7 @@ RSpec.describe "Api::V1::Auth", type: :request do
       end
 
       it "rejects nonexistent user" do
-        post "/api/v1/auth/login", params: { username: "noone", password: "secret123" }
+        post "/api/v1/auth/login", params: { username: "noone", password: "secret-123456" }
         expect(response).to have_http_status(:unauthorized)
       end
     end
@@ -155,10 +155,10 @@ RSpec.describe "Api::V1::Auth", type: :request do
   # C3: a write that authenticates by the session cookie must come from a web
   # origin on the CORS list. SameSite=Lax alone lets any same-site host through.
   describe "Origin check on cookie-authenticated writes" do
-    let!(:user) { create(:user, username: "cookieuser", password: "secret123") }
+    let!(:user) { create(:user, username: "cookieuser", password: "secret-123456") }
     let(:app_origin) { Rails.configuration.x.allowed_origins.first }
 
-    before { post "/api/v1/auth/login", params: { username: "cookieuser", password: "secret123" } }
+    before { post "/api/v1/auth/login", params: { username: "cookieuser", password: "secret-123456" } }
 
     it "refuses a cookie POST from a foreign origin" do
       expect { post "/api/v1/auth/logout", headers: { "Origin" => "https://visit.lantern.example" } }
@@ -187,7 +187,7 @@ RSpec.describe "Api::V1::Auth", type: :request do
     end
 
     it "leaves a login alone, stale cookie or not: it asks for no session" do
-      post "/api/v1/auth/login", params: { username: "cookieuser", password: "secret123" },
+      post "/api/v1/auth/login", params: { username: "cookieuser", password: "secret-123456" },
                                  headers: { "Origin" => "https://visit.lantern.example" }
       expect(response).to have_http_status(:ok)
     end

@@ -37,6 +37,12 @@ class OauthGrant < ApplicationRecord
 
   scope :stale, -> { where(expires_at: ...Time.current) }
 
+  # Flows nobody finished: deleted with the provider tokens an authorized but
+  # unredeemed one still holds. Hourly (config/recurring.yml).
+  def self.purge_stale!
+    stale.where.not(status: STATUS_CONSUMED).delete_all
+  end
+
   def expired? = expires_at.past?
   def pending? = status == STATUS_PENDING && !expired?
   def redeemable? = status == STATUS_AUTHORIZED && !expired?

@@ -268,7 +268,7 @@ RSpec.describe "Pushleft admin", type: :request do
       line = lines.grep(/\[PushleftAdmin\] write/).sole
       expect(line).to include('sub="ana@ops.example"', 'role="admin"', 'jti="req_123"',
                               "POST #{prefix}#{path} status=200")
-      expect(last_audit).to have_attributes(action: SaasAuditLog::ACTION_ORG_SUSPEND, admin_credential_id: nil,
+      expect(last_audit).to have_attributes(action: SaasAuditLog::ACTION_ORG_SUSPEND,
                                             target_key: org.key)
       expect(last_audit.metadata).to include("operator" => "ana@ops.example", "request_id" => "req_123",
                                              "reason" => "Unpaid")
@@ -390,10 +390,10 @@ RSpec.describe "Pushleft admin", type: :request do
     end
 
     it "sets the last sign-in when a session is created" do
-      user = create(:user, password: "password123")
+      user = create(:user, password: "password12345")
       expect(user.last_sign_in_at).to be_nil
 
-      post "/api/v1/auth/login", params: { username: user.username, password: "password123" }, as: :json
+      post "/api/v1/auth/login", params: { username: user.username, password: "password12345" }, as: :json
       expect(response).to have_http_status(:ok)
       expect(user.reload.last_sign_in_at).to be_within(5.seconds).of(Time.current)
     end
@@ -909,7 +909,7 @@ RSpec.describe "Pushleft admin", type: :request do
       expect(call("GET", "/waitlist?q=#{pending.email}")["items"].map { |i| i["id"] }).to eq([ pending.key ])
     end
 
-    it "invite mails the link and reveals it once" do
+    it "invite mails the link and does not return it" do
       signup = create(:waitlist_signup, email: "pat@bakery.test")
 
       body = nil
@@ -918,8 +918,8 @@ RSpec.describe "Pushleft admin", type: :request do
       signup.reload
       expect(signup).to have_attributes(status: WaitlistSignup::STATUS_INVITED, invited_by: "ops@example.com")
       expect(body["message"]).to eq("An invitation was mailed to pat@bakery.test")
-      expect(body["reveal"]["label"]).to eq("Invitation link")
-      expect(body["reveal"]["value"]).to end_with("/signup?invite=#{signup.invite_token}")
+      expect(body).not_to have_key("reveal")
+      expect(response.body).not_to include(signup.invite_token)
       expect(body["item"]["values"]).to include("status" => "invited", "invited_by" => "ops@example.com")
       expect(last_audit).to have_attributes(action: SaasAuditLog::ACTION_WAITLIST_INVITE, target_key: signup.key)
       expect(last_audit.metadata).to include("email" => "pat@bakery.test", "operator" => "ops@example.com")

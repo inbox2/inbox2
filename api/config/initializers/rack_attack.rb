@@ -9,6 +9,22 @@ Rack::Attack.throttle("auth/login", limit: 5, period: 300) do |req|
   req.ip if req.path == "/api/v1/auth/login" && req.post?
 end
 
+# Per account as well as per address (C10): a guess spread over many addresses
+# still stops. Keyed on the name as typed, whether or not it is an account, so
+# the answer says nothing about that.
+LOGIN_ACCOUNT_LIMIT = 10
+LOGIN_ACCOUNT_PERIOD = 15 * 60
+Rack::Attack.throttle("auth/login-account", limit: LOGIN_ACCOUNT_LIMIT, period: LOGIN_ACCOUNT_PERIOD) do |req|
+  next unless req.path == "/api/v1/auth/login" && req.post?
+
+  name = req.params["username"]
+  if name.nil? && req.media_type == "application/json"
+    name = (JSON.parse(req.body.read)["username"] rescue nil)
+    req.body.rewind
+  end
+  name.to_s.strip.downcase.presence
+end
+
 Rack::Attack.throttle("auth/signup", limit: 3, period: 3600) do |req|
   req.ip if req.path == "/api/v1/auth/signup" && req.post?
 end
@@ -25,12 +41,6 @@ Rack::Attack.throttle("auth/token-redeem", limit: 10, period: 3600) do |req|
                      /api/v1/auth/app-oauth/refresh].include?(req.path)
     req.ip
   end
-end
-
-# The platform operator plane (docs/SaaS.md): a handful of operators, never a
-# burst — anything faster is a scan.
-Rack::Attack.throttle("saas", limit: 60, period: 60) do |req|
-  req.ip if req.path&.start_with?("/api/v1/saas/")
 end
 
 # Open-tracking capability poll (unauthenticated by design) and the custom

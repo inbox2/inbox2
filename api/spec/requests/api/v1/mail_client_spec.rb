@@ -39,7 +39,7 @@ RSpec.describe "Mail client API", type: :request do
       get "#{base}/session", headers: basic("bob@acme.test", password.raw_token)
       expect(response).to have_http_status(:unauthorized)
 
-      get "#{base}/session", headers: basic("jane@acme.test", "password123")
+      get "#{base}/session", headers: basic("jane@acme.test", "password12345")
       expect(response).to have_http_status(:unauthorized)
     end
 

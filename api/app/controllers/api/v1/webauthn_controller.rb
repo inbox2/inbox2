@@ -91,7 +91,7 @@ module Api
         stored.update!(sign_count: webauthn_credential.sign_count)
 
         # Create session
-        api_session = create_session_for(stored.user)
+        api_session = create_session_for(stored.user, reauthenticated: true)
         render json: { token: api_session.raw_token, user: UserSerializer.new(stored.user).to_h }
       rescue WebAuthn::Error => e
         render json: ErrorSerializer.serialize(e.message, status: 422), status: :unprocessable_content

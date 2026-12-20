@@ -4,10 +4,7 @@
 #   records, meta = paginate(scope, default_per_page: 25, max_per_page: 100)
 #   render json: { items: records.map { ... }, meta: meta }
 #
-# Lives in a concern so the tenant-scoped Api::V1::BaseController and the
-# independent Api::V1::Saas::BaseController share one implementation (pagination
-# has nothing to do with tenancy, so the SaaS base can include it without
-# inheriting the tenant-scoping chokepoint).
+# Lives in a concern: pagination has nothing to do with tenancy.
 module Paginatable
   extend ActiveSupport::Concern
 

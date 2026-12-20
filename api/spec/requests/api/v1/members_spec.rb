@@ -188,7 +188,7 @@ RSpec.describe "Api::V1::Members", type: :request do
 
   # --- Spec 5.1.1, A4.3 — Accept invite ---
   describe "POST /api/v1/members/accept-invite" do
-    let(:invited_user) { create(:user, username: "invited_abc123", password: "temporary") }
+    let(:invited_user) { create(:user, username: "invited_abc123", password: "temporary-pass") }
     let!(:invite_membership) { create(:membership, user: invited_user, organization: org, role: "member", status: "invited") }
     let!(:invite_token) { invite_membership.mint_invite_token! }
 
@@ -213,7 +213,7 @@ RSpec.describe "Api::V1::Members", type: :request do
         post "/api/v1/members/accept-invite", params: {
           invite_id: invite_membership.key,
           username: "squatter",
-          password: "password123"
+          password: "password12345"
         }
         expect(response).to have_http_status(:not_found)
         expect(invite_membership.reload.status).to eq("invited")
@@ -224,7 +224,7 @@ RSpec.describe "Api::V1::Members", type: :request do
         post "/api/v1/members/accept-invite", params: {
           invite_id: "mbr_nonexistent",
           username: "someone",
-          password: "password123"
+          password: "password12345"
         }
         expect(response).to have_http_status(:not_found)
       end
@@ -234,7 +234,7 @@ RSpec.describe "Api::V1::Members", type: :request do
         post "/api/v1/members/accept-invite", params: {
           invite_id: invite_token,
           username: "latecomer",
-          password: "password123"
+          password: "password12345"
         }
         expect(response).to have_http_status(:not_found)
       end
@@ -243,7 +243,7 @@ RSpec.describe "Api::V1::Members", type: :request do
         post "/api/v1/members/accept-invite", params: {
           invite_id: invite_token,
           username: "ab",
-          password: "password123"
+          password: "password12345"
         }
         expect(response).to have_http_status(:unprocessable_content)
       end
@@ -478,7 +478,7 @@ RSpec.describe "Api::V1::Members", type: :request do
     context "positive" do
       it "activates the membership and returns a session token" do
         post "/api/v1/members/accept-invite",
-             params: { invite_id: invite_token, username: "new_invitee", password: "secret123" }
+             params: { invite_id: invite_token, username: "new_invitee", password: "secret-123456" }
         expect(response).to have_http_status(:ok)
         body = response.parsed_body
         expect(body["token"]).to be_present
@@ -490,20 +490,20 @@ RSpec.describe "Api::V1::Members", type: :request do
     context "negative" do
       it "returns 404 for an unknown invite id" do
         post "/api/v1/members/accept-invite",
-             params: { invite_id: "mbr_missing", username: "someuser", password: "secret123" }
+             params: { invite_id: "mbr_missing", username: "someuser", password: "secret-123456" }
         expect(response).to have_http_status(:not_found)
       end
 
       it "returns 404 when the membership is no longer in the invited state" do
         invited_membership.update!(status: Membership::STATUS_ACTIVE)
         post "/api/v1/members/accept-invite",
-             params: { invite_id: invite_token, username: "someuser", password: "secret123" }
+             params: { invite_id: invite_token, username: "someuser", password: "secret-123456" }
         expect(response).to have_http_status(:not_found)
       end
 
       it "returns 422 for an invalid username" do
         post "/api/v1/members/accept-invite",
-             params: { invite_id: invite_token, username: "ab", password: "secret123" }
+             params: { invite_id: invite_token, username: "ab", password: "secret-123456" }
         expect(response).to have_http_status(:unprocessable_content)
       end
     end
@@ -527,7 +527,7 @@ RSpec.describe "Api::V1::Members", type: :request do
       end
 
       it "lets the authenticated owner of a claimed account accept the invite" do
-        victim = create(:user, username: "realuser", password: "realpass123")
+        victim = create(:user, username: "realuser", password: "realpassword123")
         victim.sessions.create!(last_active_at: Time.current)
         their_invite = create(:membership, user: victim, organization: org,
                                            role: Membership::ROLE_MEMBER, status: Membership::STATUS_INVITED)

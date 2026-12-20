@@ -13,7 +13,8 @@ module ImageAssets
   UPLOAD_IMAGE_TYPES = %w[image/png image/jpeg image/gif image/webp].freeze
   # Safe to serve INLINE (binary formats that browsers won't execute). SVG is
   # deliberately excluded — it renders as an active document.
-  INLINE_IMAGE_TYPES = (UPLOAD_IMAGE_TYPES + %w[image/x-icon image/vnd.microsoft.icon]).freeze
+  # AVIF and BMP reach us through the image proxy (mail images): raster too.
+  INLINE_IMAGE_TYPES = (UPLOAD_IMAGE_TYPES + %w[image/x-icon image/vnd.microsoft.icon image/avif image/bmp]).freeze
   MAX_IMAGE_BYTES = 2.megabytes
 
   private

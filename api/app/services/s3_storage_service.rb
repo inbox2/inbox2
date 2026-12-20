@@ -69,6 +69,17 @@ class S3StorageService
     @client.delete_object(bucket: bucket, key: key)
   end
 
+  # Delete every object under a prefix (an organization's "org_x/"). A blank
+  # prefix would be the whole bucket: refused.
+  def delete_prefix(prefix)
+    raise ArgumentError, "prefix required" if prefix.blank?
+
+    @client.list_objects_v2(bucket: bucket, prefix: prefix).each_page do |page|
+      keys = page.contents.map { |object| { key: object.key } }
+      @client.delete_objects(bucket: bucket, delete: { objects: keys, quiet: true }) if keys.any?
+    end
+  end
+
   # Check if an object exists.
   def exists?(key)
     @client.head_object(bucket: bucket, key: key)

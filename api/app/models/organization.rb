@@ -48,9 +48,10 @@ class Organization < ApplicationRecord
   # Disk rows go before memberships: a C:\ root blocks its custodian's
   # deletion, and the node/share foreign keys cascade or nullify the rest
   # (versions go with their nodes, upload parts with their uploads). Stored
-  # objects stay behind for the reconcile job to report.
+  # objects are deleted afterwards by PurgeStoragePrefixJob.
   has_many :disk_imports, class_name: "Disk::Import", dependent: :delete_all # items cascade
-  has_many :disk_import_connections, class_name: "Disk::ImportConnection", dependent: :delete_all
+  # destroy, not delete_all: each grant is revoked at its provider on the way out.
+  has_many :disk_import_connections, class_name: "Disk::ImportConnection", dependent: :destroy
   has_many :disk_uploads, class_name: "Disk::Upload", dependent: :delete_all
   has_many :disk_events, class_name: "Disk::Event", dependent: :delete_all
   has_many :disk_nodes, class_name: "Disk::Node", dependent: :delete_all
@@ -105,6 +106,9 @@ class Organization < ApplicationRecord
   has_one :saml_config, dependent: :destroy
   has_many :saml_identities, dependent: :destroy
   has_one :mailbox_graph_snapshot, dependent: :destroy
+
+  # The rows are gone; the attachment and Disk objects under the org's prefix follow.
+  after_destroy_commit { PurgeStoragePrefixJob.perform_later(key) }
 
   validate :mail_clients_need_a_paid_plan
 

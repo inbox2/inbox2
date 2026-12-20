@@ -51,6 +51,24 @@ RSpec.describe "Api::V1::ImageProxy", type: :request do
         expect(response.headers["Content-Security-Policy"]).to eq("default-src 'none'; sandbox")
       end
 
+      it "passes AVIF and BMP, which are raster" do
+        %w[image/avif image/bmp].each do |type|
+          stub_fetch(http_ok(content_type: type))
+          get "/api/v1/image-proxy", params: { url: remote }, headers: headers
+
+          expect(response).to have_http_status(:ok), type
+          expect(response.media_type).to eq(type)
+        end
+      end
+
+      it "keeps its own caching, not the API's no-store" do
+        stub_fetch(http_ok(content_type: "image/png"))
+        get "/api/v1/image-proxy", params: { url: remote }, headers: headers
+
+        expect(response.headers["Cache-Control"]).to include("max-age=86400", "private")
+        expect(response.headers["Cache-Control"]).not_to include("no-store")
+      end
+
       it "refuses an SVG, which is an active document" do
         stub_fetch(http_ok(content_type: "image/svg+xml", body: "<svg onload='x()'/>"))
         get "/api/v1/image-proxy", params: { url: remote }, headers: headers

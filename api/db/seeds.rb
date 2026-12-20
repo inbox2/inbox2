@@ -20,7 +20,8 @@ end
 
 puts "Seeding demo account..."
 owner = User.find_or_create_by!(username: "demo") do |u|
-  u.password = "password123"
+  # The demo sign-in is shorter than User::PASSWORD_MIN_LENGTH on purpose: set as a digest.
+  u.password_digest = BCrypt::Password.create("password123")
   u.display_name = "Vince Kaminski"
   u.billing_email = "vince@external-email.com"
   u.default_timezone = "America/Chicago"
@@ -68,7 +69,8 @@ members_data = [
 members = {}
 members_data.each do |data|
   user = User.find_or_create_by!(username: data[:username]) do |u|
-    u.password = "password123"
+    # The demo sign-in is shorter than User::PASSWORD_MIN_LENGTH on purpose: set as a digest.
+    u.password_digest = BCrypt::Password.create("password123")
     u.display_name = data[:display_name]
     u.billing_email = data[:email]
   end

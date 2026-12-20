@@ -61,7 +61,7 @@ module Api
           expires_at: params[:expires_at]
         )
 
-        session = create_session_for(user)
+        session = create_session_for(user, reauthenticated: true)
         render json: {
           token: session.raw_token,
           user: UserSerializer.new(user).to_h,

@@ -347,9 +347,10 @@ RSpec.describe "Disk sealed scopes", type: :request do
       expect(frozen?).to be(true)
     end
 
-    it "on SaaS ops disabling the user", :saas do
-      post "/api/v1/saas/users/#{member_user.key}/disable", headers: saas_headers(create(:admin_credential))
-      expect(response).to have_http_status(:ok)
+    it "on an operator disabling the user" do
+      # What the signed admin surface's "disable" action does.
+      Membership.where(user: member_user).update_all(status: Membership::STATUS_DISABLED)
+      Disk::KeyGrant.freeze_holders!(Membership.where(user: member_user).select(:id))
       expect(frozen?).to be(true)
     end
 

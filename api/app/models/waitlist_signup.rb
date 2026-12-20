@@ -85,10 +85,13 @@ class WaitlistSignup < ApplicationRecord
     )
   end
 
+  # An invitation link works this long. Inviting again mints a new one.
+  INVITE_TTL = 14.days
+
   def self.find_redeemable_by_token(token)
     return nil if token.blank?
 
-    invited.find_by(invite_token: token)
+    invited.where(invited_at: INVITE_TTL.ago..).find_by(invite_token: token)
   end
 
   # Whether direct signups are gated behind an invite. Flipped off (open signups)

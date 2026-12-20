@@ -84,7 +84,11 @@ Rails.application.routes.draw do
       get "waitlist/invite", to: "waitlist#invite_lookup"
 
       # A2. Account — spec 2.2
+      # Single-use ticket for the WebSocket (app/channels/application_cable/connection.rb).
+      post "cable-tickets", to: "cable_tickets#create"
+
       get "account", to: "accounts#show"
+      delete "account", to: "accounts#destroy"
       patch "account", to: "accounts#update"
       put "account/billing-email", to: "accounts#update_billing_email"
       put "account/password", to: "accounts#update_password"
@@ -660,17 +664,8 @@ Rails.application.routes.draw do
       put "user-key", to: "user_keys#upsert"
       post "user-key/recovery-email", to: "user_keys#send_recovery_email"
 
-      # Zero-knowledge cloud backup of channel credentials — see docs/E2EE.md.
-      # Vault + upsert routes are declared before the resource so /stored-credentials/vault
-      # isn't captured by the :id member route.
-      put "stored-credentials", to: "stored_credentials#upsert"
-      get "stored-credentials/vault", to: "stored_credentials#vault"
-      put "stored-credentials/vault", to: "stored_credentials#upsert_vault"
-      delete "stored-credentials/vault", to: "stored_credentials#destroy_vault"
-      resources :stored_credentials,
-        controller: "stored_credentials",
-        path: "stored-credentials",
-        only: %i[index show destroy]
+      # The retired credential vault (owner decision D7): every route is 410 Gone.
+      match "stored-credentials(/*rest)", to: "stored_credentials#gone", via: %i[get put post patch delete]
 
       # Open-tracking opens poll for local channels (unauthenticated; token
       # capabilities). See docs/Open-Tracking.md.
@@ -753,42 +748,6 @@ Rails.application.routes.draw do
         delete "users/:user_id/assign", to: "admin_users#unassign"
         patch  "users/:user_id/status", to: "admin_users#update_status"
         delete "users/:user_id",        to: "admin_users#destroy"
-      end
-
-      # Platform SaaS (SaaS operations). Cross-tenant. In production this exists
-      # only on the `operator` role, which has no public route: `pl tunnel` is the
-      # way in. See docs/SaaS.md. The request can't influence this check.
-      namespace :saas, constraints: ->(_req) { Rails.env.local? || ENV["SAAS_OPERATOR_PLANE"] == "1" } do
-        get "dashboard", to: "dashboard#show"
-        get "search", to: "search#index"
-
-        resources :organizations, only: %i[index show create update] do
-          member do
-            post   :suspend
-            post   :unsuspend
-            delete :wipe
-            get    :usage
-            post   :plan
-            post   :mailbox_limit
-            post   :disk_quota
-          end
-          resources :members, only: %i[index create destroy]
-        end
-
-        resources :users, only: %i[index show] do
-          member do
-            post   :reset_password
-            post   :disable
-            post   :enable
-            delete :offboard
-          end
-        end
-
-        resources :waitlist_signups, only: %i[index show] do
-          member do
-            post :invite
-          end
-        end
       end
     end
   end

@@ -45,7 +45,7 @@ RSpec.describe "Api::V1::Totp", type: :request do
       user.update!(totp_secret: secret, totp_enabled: true)
       code = ROTP::TOTP.new(secret).now
 
-      delete "/api/v1/auth/2fa/totp", params: { password: "password123", code: code }, headers: headers
+      delete "/api/v1/auth/2fa/totp", params: { password: "password12345", code: code }, headers: headers
       expect(response).to have_http_status(:ok)
       expect(user.reload.totp_enabled).to eq(false)
       expect(user.totp_secret).to be_nil
@@ -60,7 +60,7 @@ RSpec.describe "Api::V1::Totp", type: :request do
 
     it "rejects disable with a wrong code" do
       user.update!(totp_secret: ROTP::Base32.random, totp_enabled: true)
-      delete "/api/v1/auth/2fa/totp", params: { password: "password123", code: "000000" }, headers: headers
+      delete "/api/v1/auth/2fa/totp", params: { password: "password12345", code: "000000" }, headers: headers
       expect(response).to have_http_status(:unprocessable_content)
       expect(user.reload.totp_enabled).to eq(true)
     end

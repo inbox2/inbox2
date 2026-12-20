@@ -111,11 +111,14 @@ class ApplicationController < ActionController::Base # nosemgrep: ruby.lang.secu
   # The web/native session that authenticated this request, or nil for API keys.
   attr_reader :current_session
 
-  def create_session_for(user)
+  # reauthenticated: the sign-in itself proved who this is without a password
+  # (provider, SSO or passkey). Account deletion accepts a recent one as proof.
+  def create_session_for(user, reauthenticated: false)
     session = user.sessions.create!(
       ip_address: request.remote_ip,
       user_agent: request.user_agent,
-      last_active_at: Time.current
+      last_active_at: Time.current,
+      reauthenticated_at: (Time.current if reauthenticated)
     )
     # The Pushleft Admin page lists people on this, newest first.
     user.update_column(:last_sign_in_at, Time.current)

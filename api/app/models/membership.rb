@@ -61,6 +61,8 @@ class Membership < ApplicationRecord
   has_many :blocked_times, dependent: :destroy
   has_many :external_busy_blocks, dependent: :delete_all
   has_many :conferencing_connections, dependent: :destroy
+  # The database cascades these too; destroy runs each grant's revoke at its provider.
+  has_many :disk_import_connections, class_name: "Disk::ImportConnection", dependent: :destroy
   has_many :signatures, dependent: :destroy # nullified, a personal one would turn team-wide
   has_many :templates, dependent: :nullify
   has_many :views, dependent: :nullify
@@ -106,17 +108,22 @@ class Membership < ApplicationRecord
 
   def mint_invite_token!
     raw = SecureRandom.urlsafe_base64(32)
-    update!(invite_token_digest: self.class.digest_invite_token(raw))
+    update!(invite_token_digest: self.class.digest_invite_token(raw), invite_token_sent_at: Time.current)
     self.invite_token = raw
   end
 
   def self.digest_invite_token(raw) = Digest::SHA256.hexdigest(raw.to_s)
 
-  # The still-pending membership this raw token was minted for, or nil.
+  # An invite link works this long. A resend mints a new token and a new term.
+  INVITE_TTL = 14.days
+
+  # The still-pending, unexpired membership this raw token was minted for, or nil.
+  # Tokens minted before invite_token_sent_at existed count from the row's last change.
   def self.find_by_invite_token(raw)
     return nil if raw.blank?
 
-    invited.find_by(invite_token_digest: digest_invite_token(raw))
+    invited.where("COALESCE(invite_token_sent_at, updated_at) > ?", INVITE_TTL.ago)
+      .find_by(invite_token_digest: digest_invite_token(raw))
   end
 
   # ── Domain access ────────────────────────────────────────────────────────

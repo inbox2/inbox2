@@ -7,6 +7,7 @@ module Api
       rescue_from(Forbidden) { render json: ErrorSerializer.serialize("Forbidden", status: 403), status: :forbidden }
 
       before_action :authenticate_user!
+      before_action :forbid_caching
       before_action :enforce_api_key_scope!
       before_action { Current.membership_resolver = -> { current_membership if current_user } }
       after_action :broadcast_sync_hint
@@ -21,6 +22,13 @@ module Api
       SYNC_MAIL_CONTROLLERS = %w[conversations messages notes assignment attachments].freeze
 
       private
+
+      # What a signed-in person reads is kept by no browser and no proxy (C15).
+      # Set before the action, so a refusal or an error carries it too; an
+      # action that calls expires_in (the image proxy) takes it off again.
+      def forbid_caching
+        no_store if @current_user
+      end
 
       # The App-OAuth broker (docs/App-OAuth.md) is off unless APP_OAUTH_ENABLED
       # is set: its controllers answer 404 as if they were not there.

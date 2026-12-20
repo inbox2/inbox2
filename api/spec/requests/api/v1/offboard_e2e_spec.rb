@@ -6,7 +6,7 @@ require "rails_helper"
 # address keeps receiving and the chosen successor gains access even outside
 # their domain scope; the departed member's session loses the org entirely.
 RSpec.describe "E2E: offboarding consequences", type: :request do
-  def login(username, password = "password123")
+  def login(username, password = "password12345")
     post "/api/v1/auth/login", params: { username: username, password: password }
     expect(response).to have_http_status(:ok)
     { "Authorization" => "Bearer #{response.parsed_body['token']}" }

@@ -21,5 +21,8 @@ class ConferencingConnection < ApplicationRecord
   validates :provider, inclusion: { in: OauthProvider::PROVIDERS }, uniqueness: { scope: :membership_id }
   validates :refresh_token, presence: true
 
+  # The grant ends at the provider too, not only here (OauthProvider.revoke).
+  before_destroy { OauthProvider.revoke(provider, refresh_token: refresh_token) }
+
   def scopes = SCOPES.fetch(provider)
 end

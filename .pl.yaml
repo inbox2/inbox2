@@ -27,7 +27,7 @@ env:
   RAILS_LOG_TO_STDOUT: "true"
   API_PUBLIC_URL: https://api.inbox2.com
   APP_URL: https://api.inbox2.com
-  CABLE_ALLOWED_ORIGINS: https://mail.inbox2.com,https://disk.inbox2.com,https://console.inbox2.com,http://localhost:1420,tauri://localhost,http://tauri.localhost,http://localhost:4173
+  CABLE_ALLOWED_ORIGINS: https://mail.inbox2.com,https://disk.inbox2.com,https://console.inbox2.com,tauri://localhost,http://tauri.localhost
   DISK_APP_URL: https://disk.inbox2.com
   DISK_S3_BUCKET: inbox2
   DISK_S3_ENDPOINT: https://a2f39a0ff6f3ad71588b9314b563242a.eu.r2.cloudflarestorage.com
@@ -169,15 +169,14 @@ roles:
       domains: [api.inbox2.com, visit.inbox2.com]
       max_body: 64MiB
       timeout: 3600
-  # The operator plane: /api/v1/saas is routed only here, and this role has no
-  # public route. The way in is `pl tunnel operator 4000 --production` (docs/SaaS.md).
+  # Leftover of the retired /api/v1/saas operator plane (gone 2026-12-20): this
+  # role serves nothing the api role does not. Remove it with the next deploy change.
   operator:
     kind: private
     command: inbox2-run bundle exec puma -C config/puma.rb
     port: 4000
     health: /up
     startup_timeout: 180
-    env: { SAAS_OPERATOR_PLANE: "1", SAAS_ALLOW_HEADER_AUTH: "1" }
     resources: { cpu: 0.25, memory: 1GiB }
     databases: [inbox2]
     secrets: *app_secrets

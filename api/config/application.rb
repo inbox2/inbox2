@@ -27,6 +27,15 @@ module Api
     # Standard Rails (not API-only) for Action Cable. JSON-only by policy (spec 16.1.3).
     # We do NOT set api_only = true so Action Cable works.
 
+    # Every response the app answers is data, never a page (C15): nothing in it
+    # may load, run or be framed, and no address of ours leaks as a referrer.
+    # nosniff is a Rails default already. The app serves no HTML page of its own
+    # (consent and /link pages are the web app's); one that does needs its own policy.
+    config.action_dispatch.default_headers.merge!(
+      "Referrer-Policy" => "no-referrer",
+      "Content-Security-Policy" => "default-src 'none'; frame-ancestors 'none'"
+    )
+
     # Don't generate system test files
     config.generators.system_tests = nil
 

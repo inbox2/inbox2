@@ -9,7 +9,7 @@ require "rails_helper"
 RSpec.describe "E2E: per-domain pool access", type: :request do
   # Real login (POST /auth/login) → bearer token. Proves the auth endpoint and
   # gives each actor its own credentials, exactly like the clients.
-  def login(username, password = "password123")
+  def login(username, password = "password12345")
     post "/api/v1/auth/login", params: { username: username, password: password }
     expect(response).to have_http_status(:ok), "login failed for #{username}: #{response.body}"
     { "Authorization" => "Bearer #{response.parsed_body['token']}" }

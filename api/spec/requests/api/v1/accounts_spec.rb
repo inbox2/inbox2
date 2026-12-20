@@ -312,7 +312,7 @@ RSpec.describe "Api::V1::Accounts", type: :request do
     context "positive" do
       it "changes the password when the current password is correct" do
         put "/api/v1/account/password",
-            params: { current_password: "password123", password: "newpassword456" }, headers: headers
+            params: { current_password: "password12345", password: "newpassword456" }, headers: headers
         expect(response).to have_http_status(:no_content)
         expect(user.reload.authenticate("newpassword456")).to be_truthy
       end
@@ -322,7 +322,7 @@ RSpec.describe "Api::V1::Accounts", type: :request do
         other = create(:session, user: user)
         device = user.api_keys.create!(name: "phone", device_platform: "ios")
         put "/api/v1/account/password",
-            params: { current_password: "password123", password: "newpassword456" }, headers: headers
+            params: { current_password: "password12345", password: "newpassword456" }, headers: headers
 
         expect(Session.exists?(other.id)).to be(false)
         expect(ApiKey.exists?(device.id)).to be(true)
@@ -336,18 +336,18 @@ RSpec.describe "Api::V1::Accounts", type: :request do
         put "/api/v1/account/password",
             params: { current_password: "wrong", password: "newpassword456" }, headers: headers
         expect(response).to have_http_status(:unprocessable_content)
-        expect(user.reload.authenticate("password123")).to be_truthy
+        expect(user.reload.authenticate("password12345")).to be_truthy
       end
 
       it "rejects a new password below the minimum length" do
         put "/api/v1/account/password",
-            params: { current_password: "password123", password: "short" }, headers: headers
+            params: { current_password: "password12345", password: "short" }, headers: headers
         expect(response).to have_http_status(:unprocessable_content)
-        expect(user.reload.authenticate("password123")).to be_truthy
+        expect(user.reload.authenticate("password12345")).to be_truthy
       end
 
       it "requires authentication" do
-        put "/api/v1/account/password", params: { current_password: "password123", password: "newpassword456" }
+        put "/api/v1/account/password", params: { current_password: "password12345", password: "newpassword456" }
         expect(response).to have_http_status(:unauthorized)
       end
     end

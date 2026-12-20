@@ -17,6 +17,8 @@ module Disk
     validates :provider, inclusion: { in: Disk::ImportSource::PROVIDERS }
     validates :reach, inclusion: { in: REACHES }
 
+    before_destroy :revoke_at_provider
+
     def org? = reach == REACH_ORG
     def tenant_key = tenant.presence || "connection:#{id}"
 
@@ -35,6 +37,20 @@ module Disk
 
     def store_access!(token, expires_in)
       update!(access_token: token, access_expires_at: (expires_in || 3600).to_i.seconds.from_now)
+    end
+
+    private
+
+    # The grant ends at the provider too (OauthProvider.revoke). Dropbox revokes
+    # by access token, so a stale one is refreshed first. Never blocks the delete.
+    def revoke_at_provider
+      access = access_token
+      if provider == OauthProvider::DROPBOX && !access_token_fresh? && refresh_token.present?
+        access = OauthProvider.refresh_tokens(provider, refresh_token, client: Disk::ImportSource.client(provider))["access_token"]
+      end
+      OauthProvider.revoke(provider, refresh_token: refresh_token, access_token: access)
+    rescue StandardError => e
+      Rails.logger.warn("[Disk import] #{provider} revoke failed: #{e.class}")
     end
   end
 end

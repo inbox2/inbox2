@@ -37,14 +37,19 @@ module Api
             status: :bad_request
         end
 
+        # Claim first, then mint: a second request with the same code gets no key.
+        # A failed mint rolls the claim back.
         key = nil
         DeviceLinkRequest.transaction do
           key = req.user.api_keys.create!(
             name: req.device_name,
             scopes: ApiKey::SCOPES,
             device_platform: req.platform
-          )
-          req.consume!
+          ) if req.claim!
+        end
+        unless key
+          return render json: ErrorSerializer.serialize("Invalid or expired device link code", status: 400),
+            status: :bad_request
         end
 
         render json: {

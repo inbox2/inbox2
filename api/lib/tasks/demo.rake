@@ -873,7 +873,8 @@ namespace :demo do
 
     # ── Org, domain, plan ────────────────────────────────────────────────────
     owner = User.find_or_create_by!(username: "sam") do |u|
-      u.password = "password123"
+      # The demo sign-in is shorter than User::PASSWORD_MIN_LENGTH on purpose: set as a digest.
+      u.password_digest = BCrypt::Password.create("password123")
       u.display_name = "Sam Brightfold"
       u.billing_email = "sam@brightfold.co"
       u.default_timezone = "Europe/London"
@@ -908,7 +909,8 @@ namespace :demo do
     members = {}
     TEAM.each do |username, display, role, title, local_part|
       user = User.find_or_create_by!(username: username) do |u|
-        u.password = "password123"
+        # The demo sign-in is shorter than User::PASSWORD_MIN_LENGTH on purpose: set as a digest.
+        u.password_digest = BCrypt::Password.create("password123")
         u.display_name = display
         u.billing_email = "#{username}@brightfold.co"
         u.default_timezone = "Europe/London"

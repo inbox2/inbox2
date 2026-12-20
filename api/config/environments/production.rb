@@ -28,7 +28,7 @@ Rails.application.configure do
   config.force_ssl = true
 
   # Trust the ingress / edge proxy hops so request.remote_ip resolves to the real
-  # client (needed for the SaaS IP allowlist; see Saas::BaseController).
+  # client (rate limits and audit rows key on it).
   # TRUSTED_PROXIES is a comma-separated CIDR list of the ingress + Cloudflare ranges.
   if (proxies = ENV["TRUSTED_PROXIES"]).present?
     require "ipaddr"
@@ -65,6 +65,10 @@ Rails.application.configure do
   # Replace the default in-process and non-durable queuing backend for Active Job.
   config.active_job.queue_adapter = :solid_queue
   config.solid_queue.connects_to = { database: { writing: :queue } }
+  # Finished job rows (their arguments can name mail) are cleared after a day by
+  # the hourly clear_solid_queue_finished_jobs entry in config/recurring.yml;
+  # failed ones after 7 days by clear_solid_queue_failed_jobs.
+  config.solid_queue.clear_finished_jobs_after = 1.day
 
   # Enable locale fallbacks for I18n (makes lookups for any locale fall back to
   # the I18n.default_locale when a translation cannot be found).

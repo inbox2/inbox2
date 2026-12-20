@@ -26,7 +26,7 @@ RSpec.describe "Api::V1::Webauthn", type: :request do
       end
 
       it "allows it with the password" do
-        post "/api/v1/auth/webauthn/registration-options", params: { password: "password123" }, headers: headers
+        post "/api/v1/auth/webauthn/registration-options", params: { password: "password12345" }, headers: headers
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body["challenge"]).to be_present
       end
@@ -153,7 +153,7 @@ RSpec.describe "Api::V1::Webauthn", type: :request do
     end
 
     def login(extra = {})
-      post "/api/v1/auth/login", params: { username: user.username, password: "password123" }.merge(extra)
+      post "/api/v1/auth/login", params: { username: user.username, password: "password12345" }.merge(extra)
     end
 
     it "refuses with a single passkey and no other second factor" do
@@ -195,7 +195,7 @@ RSpec.describe "Api::V1::Webauthn", type: :request do
       expect(response).to have_http_status(:unauthorized)
       expect(user.reload.passkey_required).to be(true)
 
-      put "/api/v1/auth/webauthn/requirement", params: { required: false, password: "password123" }, headers: headers
+      put "/api/v1/auth/webauthn/requirement", params: { required: false, password: "password12345" }, headers: headers
       expect(response).to have_http_status(:ok)
       delete "/api/v1/auth/webauthn/credentials/one", headers: headers
       expect(response).to have_http_status(:no_content)
@@ -210,7 +210,7 @@ RSpec.describe "Api::V1::Webauthn", type: :request do
       put "/api/v1/auth/webauthn/requirement", params: { required: true }, headers: headers
       expect(response).to have_http_status(:ok)
 
-      delete "/api/v1/auth/2fa/totp", params: { password: "password123", code: ROTP::TOTP.new(secret).now }, headers: headers
+      delete "/api/v1/auth/2fa/totp", params: { password: "password12345", code: ROTP::TOTP.new(secret).now }, headers: headers
       expect(response).to have_http_status(:unprocessable_content)
       expect(user.reload.totp_enabled).to be(true)
     end

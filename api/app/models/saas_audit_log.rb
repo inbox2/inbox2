@@ -21,15 +21,15 @@ class SaasAuditLog < ApplicationRecord
   ACTION_USER_OFFBOARD = "user.offboard".freeze
   ACTION_WAITLIST_INVITE = "waitlist.invite".freeze
 
-  belongs_to :admin_credential, optional: true
+  # admin_credential_id is a leftover of the retired /api/v1/saas plane: always
+  # nil now (the operator's email is in metadata). The column goes one release later.
 
   validates :action, presence: true
 
   # Record one action. `target` may be any record with a #key (Organization,
   # User, …) or nil for account-wide actions.
-  def self.record!(admin:, action:, target: nil, ip: nil, metadata: {})
+  def self.record!(action:, target: nil, ip: nil, metadata: {})
     create!(
-      admin_credential: admin,
       action: action,
       target_type: target&.class&.name,
       target_key: target.respond_to?(:key) ? target.key : nil,

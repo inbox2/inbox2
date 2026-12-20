@@ -112,26 +112,11 @@ RSpec.describe "Disk lifecycle", type: :request do
     end
   end
 
-  describe "SaaS ops", :saas do
-    let(:headers) { saas_headers(create(:admin_credential)) }
-
-    it "shows Disk usage and overrides the quota, with an audit row" do
-      get "/api/v1/saas/organizations/#{org.key}/usage", headers: headers
-      expect(response.parsed_body["usage"]["disk"]).to include("used_bytes" => 5, "enabled" => true)
-
-      post "/api/v1/saas/organizations/#{org.key}/disk_quota", params: { quota_gb: 500 }, headers: headers, as: :json
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body["usage"]["disk"]).to include("quota_bytes" => 500.gigabytes, "quota_override_gb" => 500)
+  describe "operator figures" do
+    it "takes the quota override into the pool" do
+      org.update!(disk_quota_override_gb: 500)
       get disk_path, headers: owner_h
       expect(response.parsed_body["quota"]["pool_bytes"]).to eq(500.gigabytes)
-      expect(SaasAuditLog.last.action).to eq("org.disk_quota")
-
-      post "/api/v1/saas/organizations/#{org.key}/disk_quota", params: { quota_gb: "lots" }, headers: headers, as: :json
-      expect(response).to have_http_status(:unprocessable_content)
-      post "/api/v1/saas/organizations/#{org.key}/disk_quota", params: { quota_gb: nil }, headers: headers, as: :json
-      expect(org.reload.disk_quota_override_gb).to be_nil
-      post "/api/v1/saas/organizations/org_missing/disk_quota", params: { quota_gb: 1 }, headers: headers, as: :json
-      expect(response).to have_http_status(:not_found)
     end
 
     it "puts Disk on the ops dashboard" do
@@ -139,8 +124,7 @@ RSpec.describe "Disk lifecycle", type: :request do
       Disk::Event.record!(Disk::Event::ACTION_PREVIEW_FAILED, actor: owner, node: file, renderer: "pdfium", mime: "application/pdf")
       Disk::NodeOps.new(owner).create_link(file)
       personal_import(member, "google")
-      get "/api/v1/saas/dashboard", headers: headers
-      disk = response.parsed_body["metrics"]["disk"]
+      disk = Saas::DashboardMetrics.new.call[:disk].as_json
       expect(disk).to include("bytes_stored" => org.reload.disk_bytes_used, "links_created_7d" => 1)
       expect(disk["previews_7d"]).to include("mime" => "application/pdf", "opens" => 1, "failures" => 1)
       expect(disk["imports_7d"]).to eq("running" => 1)

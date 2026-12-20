@@ -109,18 +109,22 @@ module Api
 
       # POST /api/v1/auth/password/reset — spec 2.1.3, A1.5
       def reset_password
-        user = User.find_by(reset_token: params[:token])
+        user = params[:token].present? ? User.find_by(reset_token: params[:token]) : nil
+        invalid = -> { render json: ErrorSerializer.serialize("Invalid or expired reset token", status: 422), status: :unprocessable_content }
+        return invalid.call unless user
 
-        if user.nil? || !user.reset_token_valid?
-          return render json: ErrorSerializer.serialize("Invalid or expired reset token", status: 422), status: :unprocessable_content
-        end
-
-        if user.update(password: params[:password])
-          user.clear_reset_token!
-          SessionRevoker.revoke_user!(user, reason: "password_reset")
-          render json: { message: "Password reset successfully" }
-        else
-          render json: ErrorSerializer.serialize(user.errors.full_messages, status: 422), status: :unprocessable_content
+        # Under the row lock the token is read again, and cleared in the same
+        # write as the password: a second request with the same token waits,
+        # then finds it gone. A refused password leaves the token usable.
+        user.with_lock do
+          if user.reset_token != params[:token] || !user.reset_token_valid?
+            invalid.call
+          elsif user.update(password: params[:password], reset_token: nil, reset_token_expires_at: nil)
+            SessionRevoker.revoke_user!(user, reason: "password_reset")
+            render json: { message: "Password reset successfully" }
+          else
+            render json: ErrorSerializer.serialize(user.errors.full_messages, status: 422), status: :unprocessable_content
+          end
         end
       end
 

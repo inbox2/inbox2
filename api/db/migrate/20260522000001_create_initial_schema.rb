@@ -1357,6 +1357,7 @@ class CreateInitialSchema < ActiveRecord::Migration[8.1]
       t.boolean "exclude_personal_mailboxes", default: false, null: false
       t.jsonb "folder_prefs", default: {}, null: false
       t.string "invite_token_digest"
+      t.datetime "invite_token_sent_at"
       t.string "key", null: false
       t.string "member_type", default: "human", null: false
       t.bigint "organization_id", null: false
@@ -1820,6 +1821,7 @@ class CreateInitialSchema < ActiveRecord::Migration[8.1]
       t.datetime "created_at", null: false
       t.string "ip_address"
       t.datetime "last_active_at"
+      t.datetime "reauthenticated_at"
       t.string "token", null: false
       t.string "token_digest"
       t.datetime "updated_at", null: false

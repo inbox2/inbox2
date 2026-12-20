@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_07_100001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_20_100002) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -1370,6 +1370,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_100001) do
     t.boolean "exclude_personal_mailboxes", default: false, null: false
     t.jsonb "folder_prefs", default: {}, null: false
     t.string "invite_token_digest"
+    t.datetime "invite_token_sent_at"
     t.string "key", null: false
     t.string "member_type", default: "human", null: false
     t.bigint "organization_id", null: false
@@ -1800,6 +1801,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_100001) do
     t.datetime "created_at", null: false
     t.string "ip_address"
     t.datetime "last_active_at"
+    t.datetime "reauthenticated_at"
     t.string "token", null: false
     t.string "token_digest"
     t.datetime "updated_at", null: false

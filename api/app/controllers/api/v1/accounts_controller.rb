@@ -88,6 +88,24 @@ module Api
         end
       end
 
+      # DELETE /api/v1/account { current_password } — the person deletes their
+      # own account (G9). Needs a fresh proof of identity: the current password,
+      # or a session whose sign-in was a provider, SSO or passkey sign-in in the
+      # last AccountDeleter::REAUTH_WINDOW (people who signed up with Google or
+      # Microsoft have no password they know).
+      def destroy
+        unless current_user.authenticate(params[:current_password].to_s) || recently_reauthenticated?
+          message = params[:current_password].present? ? "Current password is incorrect" : "Sign in again to delete your account"
+          return render json: ErrorSerializer.serialize(message, status: 403, code: "reauthentication_required"), status: :forbidden
+        end
+
+        AccountDeleter.new(current_user).call
+        clear_session_cookie
+        head :no_content
+      rescue AccountDeleter::Refused => e
+        render json: ErrorSerializer.serialize(e.message, status: 409, code: "sole_owner"), status: :conflict
+      end
+
       # POST /api/v1/account/avatar — upload a profile picture to S3 and store
       # its object key. Mirrors OrganizationsController#upload_icon.
       def upload_avatar
@@ -138,6 +156,10 @@ module Api
       end
 
       private
+
+      def recently_reauthenticated?
+        current_session&.reauthenticated_at&.after?(AccountDeleter::REAUTH_WINDOW.ago)
+      end
 
       def account_params
         permitted = params.permit(

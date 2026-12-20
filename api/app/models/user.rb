@@ -30,6 +30,14 @@ class User < ApplicationRecord
   has_many :webauthn_credentials, dependent: :destroy
   has_many :oauth_identities, dependent: :destroy
   has_many :saml_identities, dependent: :destroy
+  # Rows that point at the person and would block deleting them (AccountDeleter).
+  has_many :out_of_office_replies, dependent: :delete_all
+  has_many :created_oauth_apps, class_name: "OauthApp", foreign_key: :created_by_id, dependent: :nullify
+  has_many :owned_agencies, class_name: "Agency", foreign_key: :owner_id
+  has_one :waitlist_signup, dependent: :nullify
+
+  # The avatar is the one stored object that is the person's own (users/usr_x/).
+  after_destroy_commit { PurgeStoragePrefixJob.perform_later("users/#{key}") }
 
   # The external recovery/invite address: one account per address, compared
   # case-insensitively (index_users_on_lower_billing_email). `normalizes` also
@@ -78,9 +86,11 @@ class User < ApplicationRecord
   end
 
   # has_secure_password enforces presence on create but no minimum length.
-  # Require a reasonable minimum whenever a password is being set (signup,
-  # reset, change-password). allow_nil skips it on updates that leave it alone.
-  validates :password, length: { minimum: 8 }, allow_nil: true
+  # Checked whenever a password is being set (signup, invite, reset, change).
+  # allow_nil skips it on updates that leave it alone, so a shorter password
+  # from before 2026-12-20 keeps working until it is changed.
+  PASSWORD_MIN_LENGTH = 12
+  validates :password, length: { minimum: PASSWORD_MIN_LENGTH }, allow_nil: true
 
   # The languages the clients offer (ui/web/src/lib/languages.js); add one in both places.
   LANGUAGES = %w[en].freeze

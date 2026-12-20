@@ -99,7 +99,7 @@ RSpec.describe "Invite flow end-to-end", type: :request do
 
     # Claimed account + no session → 401 (the web page bounces through /login).
     post "/api/v1/members/accept-invite",
-      params: { invite_id: invite_id, username: "ignored", password: "ignored-too" }, as: :json
+      params: { invite_id: invite_id, username: "ignored", password: "ignored-as-well" }, as: :json
     expect(response).to have_http_status(:unauthorized)
 
     # Back from login with a session: invites activate, credentials untouched.

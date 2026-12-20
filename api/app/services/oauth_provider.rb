@@ -182,6 +182,38 @@ module OauthProvider
     nil
   end
 
+  GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke".freeze
+  DROPBOX_REVOKE_URL = "https://api.dropboxapi.com/2/auth/token/revoke".freeze
+  REVOKE_TIMEOUT = 5
+
+  # Ends a stored grant at the provider when its row is deleted. Google takes
+  # the refresh token as a form field; Dropbox takes the access token as the
+  # bearer. Microsoft has no call that revokes one token: deleting the stored
+  # tokens is all there is. Never raises and never logs a token: the delete
+  # that called this goes on whatever the provider answers.
+  def revoke(provider, refresh_token: nil, access_token: nil)
+    request =
+      case provider.to_s
+      when GOOGLE
+        return if refresh_token.blank?
+
+        Net::HTTP::Post.new(URI(GOOGLE_REVOKE_URL)).tap { |r| r.set_form_data(token: refresh_token) }
+      when DROPBOX
+        return if access_token.blank?
+
+        Net::HTTP::Post.new(URI(DROPBOX_REVOKE_URL)).tap { |r| r["Authorization"] = "Bearer #{access_token}" }
+      else
+        return
+      end
+
+    http = http_for(request.uri)
+    http.open_timeout = http.read_timeout = REVOKE_TIMEOUT
+    response = http.request(request)
+    Rails.logger.warn("[oauth] #{label(provider)} revoke answered HTTP #{response.code}") unless response.is_a?(Net::HTTPSuccess)
+  rescue StandardError => e
+    Rails.logger.warn("[oauth] #{provider} revoke failed: #{e.class}")
+  end
+
   def post_form(url, form_data)
     uri = URI(url)
     request = Net::HTTP::Post.new(uri.path)

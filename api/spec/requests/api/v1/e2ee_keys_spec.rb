@@ -60,7 +60,7 @@ RSpec.describe "E2EE key provisioning", type: :request do
       expect(response).to have_http_status(:unauthorized)
 
       put "/api/v1/user-key", headers: headers,
-        params: { public_key: b64, encrypted_private_key: b64(72), replace_identity: true, current_password: "password123" }
+        params: { public_key: b64, encrypted_private_key: b64(72), replace_identity: true, current_password: "password12345" }
       expect(response).to have_http_status(:ok)
     end
   end
@@ -77,7 +77,7 @@ RSpec.describe "E2EE key provisioning", type: :request do
       expect(owner.reload.user_key.encrypted_private_key).to eq(before)
 
       put "/api/v1/user-key", headers: headers,
-        params: { public_key: pub, encrypted_private_key: b64(72), current_password: "password123" }
+        params: { public_key: pub, encrypted_private_key: b64(72), current_password: "password12345" }
       expect(response).to have_http_status(:ok)
       expect(owner.reload.user_key.encrypted_private_key).not_to eq(before)
     end

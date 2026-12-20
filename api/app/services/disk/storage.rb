@@ -192,9 +192,9 @@ module Disk
       end
     end
 
-    # Yields [key, size, last_modified] for every object in the bucket.
-    def each_object
-      @client.list_objects_v2(bucket: bucket).each_page do |page|
+    # Yields [key, size, last_modified] for every object in the bucket, or under a prefix.
+    def each_object(prefix: nil)
+      @client.list_objects_v2(bucket: bucket, prefix: prefix).each_page do |page|
         page.contents.each { |o| yield o.key, o.size, o.last_modified }
       end
     end

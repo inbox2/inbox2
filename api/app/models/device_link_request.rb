@@ -62,8 +62,10 @@ class DeviceLinkRequest < ApplicationRecord
     ActiveSupport::SecurityUtils.secure_compare(code_challenge, challenge)
   end
 
-  def consume!
-    update!(status: STATUS_CONSUMED)
+  # Takes the code out of use. False when another request already did: of two
+  # simultaneous redemptions only one changes the row.
+  def claim!
+    self.class.where(id: id, status: STATUS_PENDING).update_all(status: STATUS_CONSUMED, updated_at: Time.current) == 1
   end
 
   private
