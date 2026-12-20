@@ -232,6 +232,8 @@ impl SyncStore {
         // someone else's (a transferred/shared calendar)? Defaults to 1 so existing
         // rows stay pickable until the next calendar-list sync answers properly.
         let _ = conn.execute("ALTER TABLE calendars ADD COLUMN is_owned INTEGER DEFAULT 1", []);
+        // Google's accessRole as sent, for the calendar management controls.
+        let _ = conn.execute("ALTER TABLE calendars ADD COLUMN access_role TEXT", []);
         // Triage defer counter: caps defer→reactivate loops so a thread that always
         // reports the model "unavailable" is finalized as poison instead of wedging the
         // "Catching up" bar forever.
@@ -2535,6 +2537,8 @@ mod tests {
                     is_writable: true,
                     is_owned: true,
                     conference_providers: vec![],
+                    hidden: false,
+                    access_role: None,
                 },
             )
             .unwrap();
@@ -2589,6 +2593,8 @@ mod tests {
             is_writable: true,
             is_owned: true,
             conference_providers: providers,
+            hidden: false,
+            access_role: None,
         };
         store.upsert_calendar("acc", "google", &cal("c1", vec!["meet".into()])).unwrap();
         // A mailbox that can mint nothing is a real answer, not "unknown".

@@ -450,6 +450,62 @@ impl RpcDispatch for EngineRpc {
                 Ok(Value::Null)
             }
 
+            // ── the calendars themselves (Google only) ──
+            "calendar_create" => {
+                let cal = h
+                    .block_on(e.create_calendar(
+                        &sfield(&params, "account_key")?,
+                        &sfield(&params, "name")?,
+                        params.get("description").and_then(Value::as_str),
+                        params.get("timezone").and_then(Value::as_str),
+                    ))
+                    .map_err(es)?;
+                serde_json::to_value(cal).map_err(es)
+            }
+            "calendar_update" => {
+                h.block_on(e.update_calendar(
+                    &sfield(&params, "account_key")?,
+                    &sfield(&params, "calendar_provider_id")?,
+                    params.get("name").and_then(Value::as_str),
+                    params.get("description").and_then(Value::as_str),
+                    params.get("timezone").and_then(Value::as_str),
+                ))
+                .map_err(es)?;
+                Ok(Value::Null)
+            }
+            "calendar_delete" => {
+                h.block_on(e.delete_calendar(
+                    &sfield(&params, "account_key")?,
+                    &sfield(&params, "calendar_provider_id")?,
+                ))
+                .map_err(es)?;
+                Ok(Value::Null)
+            }
+            "calendar_set_appearance" => {
+                let look = serde_json::from_value(params.get("appearance").cloned().unwrap_or_default()).map_err(es)?;
+                h.block_on(e.set_calendar_appearance(
+                    &sfield(&params, "account_key")?,
+                    &sfield(&params, "calendar_provider_id")?,
+                    look,
+                ))
+                .map_err(es)?;
+                Ok(Value::Null)
+            }
+            "calendar_subscribe" => {
+                let cal = h
+                    .block_on(e.subscribe_calendar(&sfield(&params, "account_key")?, &sfield(&params, "calendar_id")?))
+                    .map_err(es)?;
+                serde_json::to_value(cal).map_err(es)
+            }
+            "calendar_unsubscribe" => {
+                h.block_on(e.unsubscribe_calendar(
+                    &sfield(&params, "account_key")?,
+                    &sfield(&params, "calendar_provider_id")?,
+                ))
+                .map_err(es)?;
+                Ok(Value::Null)
+            }
+
             // ── accounts / open tracking (docs/Open-Tracking.md) ──
             "remove_external_account" => {
                 h.block_on(e.remove_account(&sfield(&params, "account_key")?)).map_err(es)?;

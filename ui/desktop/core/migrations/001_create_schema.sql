@@ -477,6 +477,7 @@ CREATE TABLE IF NOT EXISTS calendars (
   is_writable INTEGER DEFAULT 1,        -- owner/writer access (Google accessRole / MS canEdit); read-only calendars = 0
   conference_providers TEXT,            -- comma-separated 'meet'/'teams' this calendar can mint; '' = none, NULL = not synced yet
   is_owned INTEGER DEFAULT 1,           -- the account owns it (Google accessRole owner / Graph canShare); a calendar merely shared with write access = 0
+  access_role TEXT,                     -- Google accessRole as sent (owner | writer | reader | freeBusyReader); NULL for Microsoft or not synced yet
   status TEXT DEFAULT 'active',
   last_synced_at TEXT,
   created_at TEXT NOT NULL,

@@ -52,7 +52,7 @@ const MS_EVENT_SELECT: &str = "id,subject,body,start,end,location,isAllDay,\
 organizer,attendees,iCalUId,recurrence,seriesMasterId,showAs,sensitivity,webLink,lastModifiedDateTime,\
 isOnlineMeeting,onlineMeetingProvider,onlineMeeting,onlineMeetingUrl";
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct UnifiedCalendar {
     pub key: String,
     pub provider_id: String,
@@ -74,6 +74,32 @@ pub struct UnifiedCalendar {
     /// conferencing switched off — and the clients then offer no video call
     /// rather than letting the create 400 on a provider it doesn't have.
     pub conference_providers: Vec<String>,
+    /// Google `calendarList.hidden`: the person took it off their list. Stored as
+    /// `calendars.is_visible = 0`, and its events are not synced.
+    pub hidden: bool,
+    /// Google `accessRole` as sent (`owner` | `writer` | `reader` |
+    /// `freeBusyReader`); `None` for Microsoft.
+    pub access_role: Option<String>,
+}
+
+/// The fields of a person's own list entry for a calendar (Google
+/// `calendarList.patch`). Only the fields that are set are sent.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct CalendarAppearance {
+    /// One of Google's numbered palette colours.
+    pub color_id: Option<String>,
+    /// A free colour as `#rrggbb`. Google wants both, so the foreground falls
+    /// back to black when only the background is given.
+    pub background_color: Option<String>,
+    pub foreground_color: Option<String>,
+    pub hidden: Option<bool>,
+    pub selected: Option<bool>,
+}
+
+/// What the default trait methods answer: only Google calendars can be managed.
+fn manage_unsupported<T>() -> Result<T> {
+    Err(SyncError::UnsupportedCapability("Calendar management works for Google accounts only.".into()))
 }
 
 #[derive(Debug, Clone, Default)]
@@ -616,6 +642,41 @@ pub trait CalendarAdapter: Send + Sync {
     ) -> Result<()>;
     /// PATCH a series master with a body built by `ended_recurrence`.
     async fn patch_series(&self, calendar_provider_id: &str, master_id: &str, body: &Value) -> Result<()>;
+
+    // Managing the calendars themselves. Google only; Microsoft answers
+    // "not supported" through these defaults.
+
+    /// Create a calendar the account owns.
+    async fn create_calendar(&self, _name: &str, _description: Option<&str>, _timezone: Option<&str>)
+        -> Result<UnifiedCalendar> {
+        manage_unsupported()
+    }
+    /// Rename a calendar, or change its description or time zone.
+    async fn update_calendar(
+        &self,
+        _calendar_provider_id: &str,
+        _name: Option<&str>,
+        _description: Option<&str>,
+        _timezone: Option<&str>,
+    ) -> Result<()> {
+        manage_unsupported()
+    }
+    /// Delete a calendar the account owns, with its events.
+    async fn delete_calendar(&self, _calendar_provider_id: &str) -> Result<()> {
+        manage_unsupported()
+    }
+    /// Colour and visibility on the person's own list.
+    async fn set_calendar_appearance(&self, _calendar_provider_id: &str, _look: &CalendarAppearance) -> Result<()> {
+        manage_unsupported()
+    }
+    /// Add someone else's calendar to the person's list by its id.
+    async fn subscribe_calendar(&self, _calendar_id: &str) -> Result<UnifiedCalendar> {
+        manage_unsupported()
+    }
+    /// Take a calendar off the person's list. The calendar itself stays.
+    async fn unsubscribe_calendar(&self, _calendar_provider_id: &str) -> Result<()> {
+        manage_unsupported()
+    }
 }
 
 /// A series edit from one of its instances: `all` PATCHes the master, moved by
@@ -1224,6 +1285,52 @@ impl GoogleCalendarAdapter {
         }
     }
 
+    /// One calendar-management call. A 403 for a scope the grant lacks (the
+    /// person connected before calendar management existed) is its own error,
+    /// so the clients can ask for a reconnect instead of showing a failure.
+    async fn manage(&self, what: &str, method: reqwest::Method, url: &str, body: Option<&Value>) -> Result<Value> {
+        let resp = self.token.request(method, url, body).await?;
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        if status.is_success() {
+            return Ok(serde_json::from_str(&text).unwrap_or(Value::Null));
+        }
+        if status == reqwest::StatusCode::FORBIDDEN
+            && (text.contains("insufficientPermissions") || text.contains("ACCESS_TOKEN_SCOPE_INSUFFICIENT"))
+        {
+            return Err(SyncError::InsufficientScope(
+                "Reconnect this Google account to manage its calendars.".into(),
+            ));
+        }
+        Err(http_status_error(what, status, &text))
+    }
+
+    /// A `calendarList` entry as a calendar row. `None` without an id.
+    fn list_entry(&self, c: &Value) -> Option<UnifiedCalendar> {
+        let id = json_str(c, "id").filter(|id| !id.is_empty())?;
+        // accessRole is owner | writer | reader | freeBusyReader; only the first
+        // two can mutate events (others 403 on create/update/delete).
+        let access = json_str(c, "accessRole");
+        Some(UnifiedCalendar {
+            conference_providers: string_list(
+                c.get("conferenceProperties").and_then(|p| p.get("allowedConferenceSolutionTypes")),
+            )
+            .iter()
+            .filter(|t| t == &conference::GOOGLE_MEET_SOLUTION)
+            .map(|_| conference::MEET.to_string())
+            .collect(),
+            key: format!("cal_gcal_{}_{}", self.account_key, sanitize(&id)),
+            provider_id: id.clone(),
+            name: json_str(c, "summary").unwrap_or(id),
+            color: json_str(c, "backgroundColor").unwrap_or_else(|| "#3B82F6".into()),
+            is_primary: c.get("primary").and_then(|p| p.as_bool()).unwrap_or(false),
+            is_writable: matches!(access.as_deref(), Some("owner") | Some("writer")),
+            is_owned: access.as_deref() == Some("owner"),
+            hidden: c.get("hidden").and_then(|h| h.as_bool()).unwrap_or(false),
+            access_role: access,
+        })
+    }
+
     /// Occurrences whose ORIGINAL slot is before `cutoff`, cancelled ones
     /// included. Fetched by current time up to a year past the cutoff, so an
     /// occurrence moved later than it is still seen and placed by its slot.
@@ -1302,40 +1409,100 @@ impl CalendarAdapter for GoogleCalendarAdapter {
     }
 
     async fn list_calendars(&self) -> Result<Vec<UnifiedCalendar>> {
-        let url = format!("{}/users/me/calendarList", self.api_base);
+        // Hidden entries are listed too, so a calendar the person hid can be shown again.
+        let url = format!("{}/users/me/calendarList?showHidden=true", self.api_base);
         let (data, status) = self.get(&url).await?;
         if !status.is_success() {
             return Err(http_status_error("Google calendarList", status, ""));
         }
-        let mut cals = Vec::new();
-        for c in data.get("items").and_then(|i| i.as_array()).cloned().unwrap_or_default() {
-            let id = json_str(&c, "id").unwrap_or_default();
-            if id.is_empty() {
-                continue;
-            }
-            // accessRole is owner | writer | reader | freeBusyReader; only the first
-            // two can mutate events (others 403 on create/update/delete).
-            let access = json_str(&c, "accessRole");
-            let writable = matches!(access.as_deref(), Some("owner") | Some("writer"));
-            let owned = access.as_deref() == Some("owner");
-            cals.push(UnifiedCalendar {
-                conference_providers: string_list(
-                    c.get("conferenceProperties").and_then(|p| p.get("allowedConferenceSolutionTypes")),
-                )
-                .iter()
-                .filter(|t| t == &conference::GOOGLE_MEET_SOLUTION)
-                .map(|_| conference::MEET.to_string())
-                .collect(),
-                key: format!("cal_gcal_{}_{}", self.account_key, sanitize(&id)),
-                provider_id: id.clone(),
-                name: json_str(&c, "summary").unwrap_or(id),
-                color: json_str(&c, "backgroundColor").unwrap_or_else(|| "#3B82F6".into()),
-                is_primary: c.get("primary").and_then(|p| p.as_bool()).unwrap_or(false),
-                is_writable: writable,
-                is_owned: owned,
-            });
+        let items = data.get("items").and_then(|i| i.as_array()).cloned().unwrap_or_default();
+        Ok(items.iter().filter_map(|c| self.list_entry(c)).collect())
+    }
+
+    async fn create_calendar(&self, name: &str, description: Option<&str>, timezone: Option<&str>)
+        -> Result<UnifiedCalendar> {
+        let mut body = serde_json::json!({ "summary": name });
+        if let Some(d) = description {
+            body["description"] = d.into();
         }
-        Ok(cals)
+        if let Some(tz) = timezone {
+            body["timeZone"] = tz.into();
+        }
+        let url = format!("{}/calendars", self.api_base);
+        let made = self.manage("Google create calendar", reqwest::Method::POST, &url, Some(&body)).await?;
+        // The answer is a Calendar, not a list entry: it has no role or colour.
+        // The creator owns it; the list sync that follows fills in the colour.
+        let mut entry = made;
+        entry["accessRole"] = "owner".into();
+        self.list_entry(&entry)
+            .ok_or_else(|| SyncError::Parse("Google create calendar: no id in the answer".into()))
+    }
+
+    async fn update_calendar(
+        &self,
+        calendar_provider_id: &str,
+        name: Option<&str>,
+        description: Option<&str>,
+        timezone: Option<&str>,
+    ) -> Result<()> {
+        let mut body = serde_json::json!({});
+        if let Some(n) = name {
+            body["summary"] = n.into();
+        }
+        if let Some(d) = description {
+            body["description"] = d.into();
+        }
+        if let Some(tz) = timezone {
+            body["timeZone"] = tz.into();
+        }
+        let url = format!("{}/calendars/{}", self.api_base, urlencode(calendar_provider_id));
+        self.manage("Google update calendar", reqwest::Method::PATCH, &url, Some(&body)).await?;
+        Ok(())
+    }
+
+    async fn delete_calendar(&self, calendar_provider_id: &str) -> Result<()> {
+        // Google refuses this too; saying so here saves the round trip.
+        if calendar_provider_id == "primary" {
+            return Err(SyncError::Other("The main calendar of an account cannot be deleted.".into()));
+        }
+        let url = format!("{}/calendars/{}", self.api_base, urlencode(calendar_provider_id));
+        self.manage("Google delete calendar", reqwest::Method::DELETE, &url, None).await?;
+        Ok(())
+    }
+
+    async fn set_calendar_appearance(&self, calendar_provider_id: &str, look: &CalendarAppearance) -> Result<()> {
+        let mut body = serde_json::json!({});
+        let mut url = format!("{}/users/me/calendarList/{}", self.api_base, urlencode(calendar_provider_id));
+        if let Some(bg) = &look.background_color {
+            body["backgroundColor"] = bg.as_str().into();
+            body["foregroundColor"] = look.foreground_color.as_deref().unwrap_or("#000000").into();
+            // Without this flag Google ignores the two colours.
+            url.push_str("?colorRgbFormat=true");
+        } else if let Some(id) = &look.color_id {
+            body["colorId"] = id.as_str().into();
+        }
+        if let Some(h) = look.hidden {
+            body["hidden"] = h.into();
+        }
+        if let Some(s) = look.selected {
+            body["selected"] = s.into();
+        }
+        self.manage("Google calendar list entry", reqwest::Method::PATCH, &url, Some(&body)).await?;
+        Ok(())
+    }
+
+    async fn subscribe_calendar(&self, calendar_id: &str) -> Result<UnifiedCalendar> {
+        let url = format!("{}/users/me/calendarList", self.api_base);
+        let body = serde_json::json!({ "id": calendar_id });
+        let entry = self.manage("Google subscribe calendar", reqwest::Method::POST, &url, Some(&body)).await?;
+        self.list_entry(&entry)
+            .ok_or_else(|| SyncError::Parse("Google subscribe calendar: no id in the answer".into()))
+    }
+
+    async fn unsubscribe_calendar(&self, calendar_provider_id: &str) -> Result<()> {
+        let url = format!("{}/users/me/calendarList/{}", self.api_base, urlencode(calendar_provider_id));
+        self.manage("Google unsubscribe calendar", reqwest::Method::DELETE, &url, None).await?;
+        Ok(())
     }
 
     async fn sync_calendar(
@@ -2034,6 +2201,8 @@ impl CalendarAdapter for MicrosoftCalendarAdapter {
                 is_primary: c.get("isDefaultCalendar").and_then(|p| p.as_bool()).unwrap_or(false),
                 is_writable: writable,
                 is_owned: owned,
+                hidden: false,
+                access_role: None,
             });
         }
         Ok(cals)
@@ -2609,7 +2778,7 @@ mod tests {
                     { "id": "primary@gmail.com", "summary": "Me", "primary": true, "backgroundColor": "#fff",
                       "accessRole": "owner",
                       "conferenceProperties": { "allowedConferenceSolutionTypes": ["hangoutsMeet"] } },
-                    { "id": "team@group.calendar.google.com", "summary": "Team",
+                    { "id": "team@group.calendar.google.com", "summary": "Team", "hidden": true,
                       "conferenceProperties": { "allowedConferenceSolutionTypes": ["eventHangout"] } },
                     { "id": "ali@work.com", "summary": "Transferred from ali", "accessRole": "writer" }
                 ]
@@ -2628,6 +2797,165 @@ mod tests {
         assert!(cals[0].is_owned);
         assert!(cals[2].is_writable);
         assert!(!cals[2].is_owned);
+        // The role is kept as sent, and a hidden entry is listed and marked.
+        assert_eq!(cals[2].access_role.as_deref(), Some("writer"));
+        assert!(cals[1].hidden && !cals[0].hidden);
+    }
+
+    #[tokio::test]
+    async fn google_create_calendar_returns_an_owned_row() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/calendar/v3/calendars"))
+            .and(wiremock::matchers::body_json(serde_json::json!({
+                "summary": "Orchard", "description": "Picking rota", "timeZone": "Europe/Amsterdam"
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": "orchard@group.calendar.google.com", "summary": "Orchard", "timeZone": "Europe/Amsterdam"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let cal = google_adapter(&server)
+            .create_calendar("Orchard", Some("Picking rota"), Some("Europe/Amsterdam"))
+            .await
+            .unwrap();
+        assert_eq!(cal.provider_id, "orchard@group.calendar.google.com");
+        assert_eq!(cal.name, "Orchard");
+        // Same key the list sync derives, so the row is updated in place.
+        assert_eq!(cal.key, "cal_gcal_acc_orchard@group.calendar.google.com");
+        assert!(cal.is_owned && cal.is_writable && !cal.is_primary);
+    }
+
+    #[tokio::test]
+    async fn google_update_calendar_sends_only_what_changed() {
+        let server = MockServer::start().await;
+        Mock::given(method("PATCH"))
+            .and(path("/calendar/v3/calendars/c1"))
+            .and(wiremock::matchers::body_json(serde_json::json!({ "summary": "Shipyard" })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": "c1" })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        google_adapter(&server).update_calendar("c1", Some("Shipyard"), None, None).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn google_delete_calendar_refuses_the_main_one() {
+        let server = MockServer::start().await;
+        Mock::given(method("DELETE"))
+            .and(path("/calendar/v3/calendars/c1"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let adapter = google_adapter(&server);
+        adapter.delete_calendar("c1").await.unwrap();
+        // Refused here: the one DELETE above is the only request the server saw.
+        let err = adapter.delete_calendar("primary").await.unwrap_err();
+        assert_eq!(err.to_string(), "The main calendar of an account cannot be deleted.");
+    }
+
+    #[tokio::test]
+    async fn google_calendar_appearance_patches_the_list_entry() {
+        let server = MockServer::start().await;
+        // A free colour needs both colours and the RGB flag.
+        Mock::given(method("PATCH"))
+            .and(path("/calendar/v3/users/me/calendarList/c1"))
+            .and(query_param("colorRgbFormat", "true"))
+            .and(wiremock::matchers::body_json(serde_json::json!({
+                "backgroundColor": "#336699", "foregroundColor": "#000000", "hidden": true
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": "c1" })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        // A palette colour goes by its id, without the flag.
+        Mock::given(method("PATCH"))
+            .and(path("/calendar/v3/users/me/calendarList/c2"))
+            .and(wiremock::matchers::body_json(serde_json::json!({ "colorId": "7", "selected": false })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": "c2" })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let adapter = google_adapter(&server);
+        let free = CalendarAppearance {
+            background_color: Some("#336699".into()),
+            hidden: Some(true),
+            ..Default::default()
+        };
+        adapter.set_calendar_appearance("c1", &free).await.unwrap();
+        let palette = CalendarAppearance { color_id: Some("7".into()), selected: Some(false), ..Default::default() };
+        adapter.set_calendar_appearance("c2", &palette).await.unwrap();
+        let sent = server.received_requests().await.unwrap();
+        assert!(sent.iter().any(|r| r.url.path().ends_with("/c2") && r.url.query().is_none()));
+    }
+
+    #[tokio::test]
+    async fn google_subscribe_and_unsubscribe() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/calendar/v3/users/me/calendarList"))
+            .and(wiremock::matchers::body_json(serde_json::json!({ "id": "lantern@example.com" })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": "lantern@example.com", "summary": "Lantern", "accessRole": "reader",
+                "backgroundColor": "#aabbcc"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("DELETE"))
+            // The id is one path segment: its @ goes out encoded.
+            .and(path("/calendar/v3/users/me/calendarList/lantern%40example.com"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let adapter = google_adapter(&server);
+        let cal = adapter.subscribe_calendar("lantern@example.com").await.unwrap();
+        assert_eq!(cal.name, "Lantern");
+        assert_eq!(cal.color, "#aabbcc");
+        assert!(!cal.is_owned && !cal.is_writable);
+        adapter.unsubscribe_calendar("lantern@example.com").await.unwrap();
+    }
+
+    /// A grant from before calendar management has no scope for it. That is its
+    /// own error, so the clients can ask for a reconnect; any other 403 is not.
+    #[tokio::test]
+    async fn a_missing_scope_is_told_apart_from_other_refusals() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/calendar/v3/calendars"))
+            .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({
+                "error": { "code": 403, "message": "Request had insufficient authentication scopes.",
+                           "errors": [{ "reason": "insufficientPermissions" }], "status": "PERMISSION_DENIED" }
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("PATCH"))
+            .and(path("/calendar/v3/calendars/c1"))
+            .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({
+                "error": { "code": 403, "errors": [{ "reason": "forbidden" }] }
+            })))
+            .mount(&server)
+            .await;
+        let adapter = google_adapter(&server);
+        let err = adapter.create_calendar("Orchard", None, None).await.unwrap_err();
+        assert!(matches!(err, SyncError::InsufficientScope(_)), "got {err}");
+        assert!(err.to_string().starts_with("insufficient_scope: "));
+        assert!(!err.is_auth(), "mail still works; the account must not be flagged");
+        let other = adapter.update_calendar("c1", Some("x"), None, None).await.unwrap_err();
+        assert!(matches!(other, SyncError::HttpStatus { code: 403, .. }), "got {other}");
+    }
+
+    #[tokio::test]
+    async fn microsoft_calendars_cannot_be_managed() {
+        let server = MockServer::start().await;
+        let adapter = ms_adapter(&server);
+        let err = adapter.create_calendar("Orchard", None, None).await.unwrap_err();
+        assert!(matches!(err, SyncError::UnsupportedCapability(_)), "got {err}");
+        assert!(matches!(adapter.delete_calendar("c1").await, Err(SyncError::UnsupportedCapability(_))));
+        assert!(server.received_requests().await.unwrap().is_empty());
     }
 
     fn ms_adapter(server: &MockServer) -> MicrosoftCalendarAdapter {
@@ -2775,6 +3103,8 @@ mod tests {
             is_writable: true,
             is_owned: true,
             conference_providers: vec![],
+            hidden: false,
+            access_role: None,
         };
         let r = google_adapter(&server).sync_calendar(&cal, &CalendarCursor::default()).await.unwrap();
         assert_eq!(r.upserts.len(), 2);
@@ -2806,6 +3136,8 @@ mod tests {
             is_writable: true,
             is_owned: true,
             conference_providers: vec![],
+            hidden: false,
+            access_role: None,
         };
         let cursor = CalendarCursor { token: Some("sync-1".into()) };
         let r = google_adapter(&server).sync_calendar(&cal, &cursor).await.unwrap();

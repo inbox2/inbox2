@@ -28,7 +28,21 @@ impl SyncEngine {
     /// Connect + sync an account, bracketed by the sync-lifecycle events
     /// (started → … → completed/failed) so the UI has one coherent signal.
     pub async fn connect_and_sync(&self, account_key: &str) -> Result<()> {
-        self.ensure_account_registered(account_key).await?;
+        if let Err(e) = self.ensure_account_registered(account_key).await {
+            // The saved sign-in exists but this device cannot read it (a phone
+            // restored from a backup has the database and not the key). Nothing
+            // below runs, so say so on the account or it keeps its old status.
+            if matches!(e, SyncError::CredentialUnreadable(_)) {
+                let _ = self
+                    .update_status(
+                        account_key,
+                        AccountStatus::NeedsReauth,
+                        Some("Sign in to this account again. Its saved sign-in cannot be read on this device."),
+                    )
+                    .await;
+            }
+            return Err(e);
+        }
 
         // Coalesce duplicate triggers. Boot, the frontend's resync, setup's
         // start_sync, and reconnects can all fire for the same account; a

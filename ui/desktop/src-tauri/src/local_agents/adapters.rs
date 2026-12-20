@@ -64,6 +64,8 @@ impl AgentAdapter for ClaudeCode {
 // codex exec --json --cd <scratch> --skip-git-repo-check
 //      {--dangerously-bypass-approvals-and-sandbox | --sandbox workspace-write --ask-for-approval never} "<prompt>"
 // --skip-git-repo-check is required: the scratch dir is not a git repo.
+// No flag removes its shell, and the allowlist posture promises none, so
+// supports_allowlist == false and `check_posture` refuses that pairing.
 pub struct Codex;
 
 impl AgentAdapter for Codex {
@@ -80,7 +82,7 @@ impl AgentAdapter for Codex {
         "https://developers.openai.com/codex/cli"
     }
     fn supports_allowlist(&self) -> bool {
-        true
+        false
     }
     fn build_command(&self, ctx: &RunContext, mode: PermissionMode) -> Command {
         let mut cmd = Command::new(self.binary());
@@ -152,7 +154,8 @@ impl AgentAdapter for OpenCode {
 // gemini -p "<prompt>" --output-format json --include-directories <scratch>
 //        {--yolo | --approval-mode auto_edit}
 // Only --yolo guarantees no stall; auto_edit can hang on shell tools, so the
-// runner's timeout is the backstop. supports_allowlist == true (best-effort).
+// runner's timeout is the backstop. auto_edit leaves the shell tool in place and
+// no exclude flag is proven here, so supports_allowlist == false, as for Codex.
 pub struct Gemini;
 
 impl AgentAdapter for Gemini {
@@ -169,7 +172,7 @@ impl AgentAdapter for Gemini {
         "https://github.com/google-gemini/gemini-cli"
     }
     fn supports_allowlist(&self) -> bool {
-        true
+        false
     }
     fn build_command(&self, ctx: &RunContext, mode: PermissionMode) -> Command {
         let mut cmd = Command::new(self.binary());
@@ -202,6 +205,22 @@ pub fn all_adapters() -> Vec<Box<dyn AgentAdapter>> {
         Box::new(OpenCode),
         Box::new(Gemini),
     ]
+}
+
+/// The allowlist posture promises an agent with no shell. Refuse it for an agent
+/// that cannot give its shell up. Called where a rule is saved, where a run is
+/// queued and where it starts, so no path runs that pairing.
+pub fn check_posture(adapter_id: &str, permission_mode: &str) -> Result<(), String> {
+    if PermissionMode::parse(permission_mode) != Some(PermissionMode::Allowlist) {
+        return Ok(());
+    }
+    match adapter_for(adapter_id) {
+        Some(a) if !a.supports_allowlist() => Err(format!(
+            "{} cannot run with restricted tools. Use approval-first for this agent.",
+            a.display_name()
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Resolve an adapter by its stable id. Derived from `all_adapters` so the registry
@@ -285,6 +304,18 @@ mod tests {
         // The wider postures are unchanged: OpenCode's shell is not denied there.
         let full = OpenCode.build_command(&ctx(), PermissionMode::FullAuto);
         assert_eq!(full.get_envs().count(), 0);
+    }
+
+    #[test]
+    fn allowlist_is_refused_for_agents_that_keep_their_shell() {
+        // Claude Code can drop its shell; the others cannot, so the pairing is refused.
+        assert!(check_posture("claude-code", "allowlist").is_ok());
+        for id in ["codex", "gemini", "opencode"] {
+            let err = check_posture(id, "allowlist").unwrap_err();
+            assert!(err.contains("approval-first"), "{id}: {err}");
+            assert!(check_posture(id, "approval_first").is_ok());
+            assert!(check_posture(id, "full_auto").is_ok());
+        }
     }
 
     #[test]

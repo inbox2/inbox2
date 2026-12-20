@@ -660,6 +660,66 @@ async fn connect_failure_emits_started_then_failed() {
     assert!(engine.syncing_accounts().is_empty());
 }
 
+// A phone restored from a backup has the database and not the key. The account
+// must say "sign in again", not keep the status it had before the restore.
+#[tokio::test]
+async fn unreadable_credentials_flag_the_account_for_sign_in() {
+    let dir = std::env::temp_dir().join(format!("inbox2_restore_{}", nanoid::nanoid!(12)));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("inbox2.db");
+    let key = {
+        let engine = SyncEngine::new(Arc::new(SyncStore::new(&db, &dir).unwrap()), Arc::new(RecordingSink::default()));
+        let key = seed_gmail_account(&engine);
+        engine.store.update_account_status(&key, &AccountStatus::Connected, None).unwrap();
+        key
+    };
+    // The key is replaced underneath the untouched ciphertext.
+    std::fs::write(dir.join(".credential_key"), [7u8; 32]).unwrap();
+
+    let sink = Arc::new(RecordingSink::default());
+    let engine = SyncEngine::new(Arc::new(SyncStore::new(&db, &dir).unwrap()), sink.clone());
+    let err = engine.connect_and_sync(&key).await.unwrap_err();
+    assert!(matches!(err, SyncError::CredentialUnreadable(_)), "got {err}");
+
+    let account = engine.store.get_account(&key).unwrap().unwrap();
+    assert_eq!(account.status, AccountStatus::NeedsReauth);
+    assert!(account.error_message.unwrap().starts_with("Sign in to this account again."));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// Rename and delete are for the owner, and the main calendar is never deleted.
+// All refused before a request is made: nothing here can reach a provider.
+#[tokio::test]
+async fn calendar_management_is_refused_where_the_role_does_not_allow_it() {
+    use crate::sync::calendar::UnifiedCalendar;
+    let engine = SyncEngine::new(Arc::new(SyncStore::new_in_memory().unwrap()), Arc::new(RecordingSink::default()));
+    let key = seed_gmail_account(&engine);
+    let cal = |id: &str, primary: bool, role: &str| UnifiedCalendar {
+        key: format!("cal_{id}"),
+        provider_id: id.into(),
+        name: id.into(),
+        color: "#fff".into(),
+        is_primary: primary,
+        is_writable: role != "reader",
+        is_owned: role == "owner",
+        conference_providers: vec![],
+        hidden: false,
+        access_role: Some(role.into()),
+    };
+    for c in [cal("main", true, "owner"), cal("own", false, "owner"), cal("shared", false, "writer")] {
+        engine.store.upsert_calendar(&key, "google", &c).unwrap();
+    }
+    let msg = |r: Result<()>| r.unwrap_err().to_string();
+    assert_eq!(msg(engine.delete_calendar(&key, "main").await), "The main calendar of an account cannot be deleted.");
+    let not_owner = "Only the owner of this calendar can rename or delete it.";
+    assert_eq!(msg(engine.delete_calendar(&key, "shared").await), not_owner);
+    assert_eq!(msg(engine.update_calendar(&key, "shared", Some("x"), None, None).await), not_owner);
+    assert_eq!(msg(engine.unsubscribe_calendar(&key, "own").await), "This is your own calendar. Delete it instead.");
+    // The role survives the round trip through the table.
+    let stored = engine.store.get_calendars_for_account(&key).unwrap();
+    assert_eq!(stored.iter().find(|c| c.provider_id == "shared").unwrap().access_role.as_deref(), Some("writer"));
+}
+
 fn seed_imap_account(engine: &SyncEngine) -> String {
     let key = engine
         .store

@@ -457,6 +457,11 @@ fn run_agent_blocking(
         return;
     };
     let mode = PermissionMode::parse(&run.permission_mode).unwrap_or_default();
+    // A run queued before this check existed must not start either.
+    if let Err(e) = super::adapters::check_posture(&run.adapter_id, &run.permission_mode) {
+        terminal_fail(store, &run, RunStatus::Failed, &e, started, None, None);
+        return;
+    }
 
     let ctx = match build_scratch(base_dir, &run.key, &input, &run.task) {
         Ok(c) => c,

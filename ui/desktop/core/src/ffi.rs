@@ -1789,6 +1789,76 @@ impl InboxEngine {
         Ok(())
     }
 
+    // Managing the calendars themselves. Google accounts only; an error that
+    // starts with `insufficient_scope:` means the account must be reconnected.
+
+    /// Create a calendar the account owns. Returns its row as JSON
+    /// (`{key, provider_id, name, color, is_primary, is_writable, is_owned,
+    /// conference_providers, hidden, access_role}`).
+    pub fn create_calendar(
+        &self,
+        account_key: String,
+        name: String,
+        description: Option<String>,
+        timezone: Option<String>,
+    ) -> Result<String, FfiError> {
+        let cal = self.rt.block_on(self.engine.create_calendar(
+            &account_key,
+            &name,
+            description.as_deref(),
+            timezone.as_deref(),
+        ))?;
+        Ok(serde_json::to_string(&cal)?)
+    }
+
+    /// Rename an owned calendar, or change its description or time zone. Only
+    /// the fields that are given change.
+    pub fn update_calendar(
+        &self,
+        account_key: String,
+        calendar_provider_id: String,
+        name: Option<String>,
+        description: Option<String>,
+        timezone: Option<String>,
+    ) -> Result<(), FfiError> {
+        Ok(self.rt.block_on(self.engine.update_calendar(
+            &account_key,
+            &calendar_provider_id,
+            name.as_deref(),
+            description.as_deref(),
+            timezone.as_deref(),
+        ))?)
+    }
+
+    /// Delete an owned calendar with its events. The main calendar is refused.
+    pub fn delete_calendar(&self, account_key: String, calendar_provider_id: String) -> Result<(), FfiError> {
+        Ok(self.rt.block_on(self.engine.delete_calendar(&account_key, &calendar_provider_id))?)
+    }
+
+    /// Colour and visibility of a calendar on the person's own list, from JSON
+    /// `{color_id?, background_color?, foreground_color?, hidden?, selected?}`.
+    pub fn set_calendar_appearance(
+        &self,
+        account_key: String,
+        calendar_provider_id: String,
+        appearance_json: String,
+    ) -> Result<(), FfiError> {
+        let look = serde_json::from_str(&appearance_json)?;
+        Ok(self.rt.block_on(self.engine.set_calendar_appearance(&account_key, &calendar_provider_id, look))?)
+    }
+
+    /// Add someone else's calendar to the person's list by its id. Returns its
+    /// row as JSON (see `create_calendar`).
+    pub fn subscribe_calendar(&self, account_key: String, calendar_id: String) -> Result<String, FfiError> {
+        let cal = self.rt.block_on(self.engine.subscribe_calendar(&account_key, &calendar_id))?;
+        Ok(serde_json::to_string(&cal)?)
+    }
+
+    /// Take someone else's calendar off the person's list.
+    pub fn unsubscribe_calendar(&self, account_key: String, calendar_provider_id: String) -> Result<(), FfiError> {
+        Ok(self.rt.block_on(self.engine.unsubscribe_calendar(&account_key, &calendar_provider_id))?)
+    }
+
     /// Tear the engine down (disconnect adapters, stop the loop). Call on app exit.
     pub fn shutdown(&self) {
         self.rt.block_on(self.engine.shutdown());

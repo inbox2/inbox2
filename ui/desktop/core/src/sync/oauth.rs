@@ -51,10 +51,10 @@ pub fn oauth_client_secret_key(provider: &ProviderType) -> Option<&'static str> 
 const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 /// Microsoft identity platform token endpoint (multi-tenant + personal).
 const MICROSOFT_TOKEN_URL: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
-/// Scopes echoed in Microsoft refresh requests (matches the Rails proxy's
-/// `MicrosoftOauthProxyController#scopes`, which issued the original grant).
+/// Scopes echoed in Microsoft refresh requests. Must equal the server's
+/// `OauthProvider::MICROSOFT_SCOPES`, which issued the original grant.
 const MICROSOFT_SCOPES: &str =
-    "Mail.ReadWrite Mail.Send Calendars.ReadWrite Contacts.Read User.Read offline_access openid";
+    "Mail.ReadWrite Mail.Send Calendars.ReadWrite User.Read offline_access openid";
 
 /// OAuth client credentials for refreshing tokens directly against the
 /// provider, bypassing the Rails proxy. Persisted as JSON in the encrypted

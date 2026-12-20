@@ -108,8 +108,8 @@ pub trait AgentAdapter: Send + Sync {
     fn version_args(&self) -> &'static [&'static str] {
         &["--version"]
     }
-    /// Whether this agent can honor `Allowlist` without stalling. OpenCode cannot
-    /// (a permission prompt aborts the run); Gemini's is best-effort.
+    /// Whether this agent can run in `Allowlist`: with no shell and without
+    /// stalling. Only Claude Code can. Enforced by `adapters::check_posture`.
     fn supports_allowlist(&self) -> bool;
     /// Build the fully-configured, non-interactive command for one run.
     fn build_command(&self, ctx: &RunContext, mode: PermissionMode) -> Command;

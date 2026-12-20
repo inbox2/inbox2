@@ -55,24 +55,11 @@ impl SyncEngine {
             }
         };
 
-        let calendars = match adapter.list_calendars().await {
-            Ok(c) => c,
-            Err(e) => {
-                log::warn!("Calendar list failed for {account_key}: {e}");
-                return;
-            }
-        };
-
-        let keys: Vec<String> = calendars.iter().map(|c| c.key.clone()).collect();
-        for c in &calendars {
-            if let Err(e) = self.store.upsert_calendar(account_key, adapter.source(), c) {
-                log::warn!("upsert_calendar failed: {e}");
-            }
-        }
-        let _ = self.store.prune_calendars(account_key, adapter.source(), &keys);
+        let Some(calendars) = self.refresh_calendar_list(adapter.as_ref(), account_key).await else { return };
 
         let mut any_changes = false;
-        for cal in &calendars {
+        // A hidden calendar keeps its row (so it can be shown again), not its events.
+        for cal in calendars.iter().filter(|c| !c.hidden) {
             let token = self.store.get_calendar_cursor(&cal.key).unwrap_or(None);
             let cursor = CalendarCursor { token };
             let result = match adapter.sync_calendar(cal, &cursor).await {
@@ -122,6 +109,158 @@ impl SyncEngine {
         }
     }
 
+    /// The provider's calendar list into the local table: upsert what is there,
+    /// drop what is gone. `None` when the list call failed (logged).
+    async fn refresh_calendar_list(
+        &self,
+        adapter: &dyn crate::sync::calendar::CalendarAdapter,
+        account_key: &str,
+    ) -> Option<Vec<crate::sync::calendar::UnifiedCalendar>> {
+        let calendars = match adapter.list_calendars().await {
+            Ok(c) => c,
+            Err(e) => {
+                log::warn!("Calendar list failed for {account_key}: {e}");
+                return None;
+            }
+        };
+        let keys: Vec<String> = calendars.iter().map(|c| c.key.clone()).collect();
+        for c in &calendars {
+            if let Err(e) = self.store.upsert_calendar(account_key, adapter.source(), c) {
+                log::warn!("upsert_calendar failed: {e}");
+            }
+        }
+        let _ = self.store.prune_calendars(account_key, adapter.source(), &keys);
+        Some(calendars)
+    }
+
+    // ── Managing the calendars themselves (Google only) ──
+
+    /// The local row of an account's calendar, by provider id. `None` when it
+    /// has not been listed yet; the provider then decides.
+    fn local_calendar(&self, account_key: &str, calendar_provider_id: &str)
+        -> Result<Option<crate::sync::calendar::UnifiedCalendar>> {
+        Ok(self
+            .store
+            .get_calendars_for_account(account_key)?
+            .into_iter()
+            .find(|c| c.provider_id == calendar_provider_id))
+    }
+
+    /// Rename and delete are for the owner. Refused here, before any request,
+    /// so a shared calendar gets a sentence and not a provider 403.
+    fn require_owned_calendar(&self, account_key: &str, calendar_provider_id: &str) -> Result<()> {
+        match self.local_calendar(account_key, calendar_provider_id)? {
+            Some(c) if !c.is_owned => {
+                Err(SyncError::Other("Only the owner of this calendar can rename or delete it.".into()))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Pull the calendar list after a management call and tell the clients.
+    async fn calendar_list_changed(&self, adapter: &dyn crate::sync::calendar::CalendarAdapter, account_key: &str) {
+        self.refresh_calendar_list(adapter, account_key).await;
+        self.emit(event::CALENDAR_CHANGED, serde_json::json!({ "accountKey": account_key }));
+    }
+
+    /// Create a calendar the account owns. The row is written as soon as the
+    /// provider answers; the list sync then fills in its colour.
+    pub async fn create_calendar(
+        &self,
+        account_key: &str,
+        name: &str,
+        description: Option<&str>,
+        timezone: Option<&str>,
+    ) -> Result<crate::sync::calendar::UnifiedCalendar> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(SyncError::Other("Give the calendar a name.".into()));
+        }
+        let adapter = self.require_calendar_adapter(account_key)?;
+        let cal = adapter.create_calendar(name, description, timezone).await?;
+        if let Err(e) = self.store.upsert_calendar(account_key, adapter.source(), &cal) {
+            log::warn!("[calendar] local row for new calendar failed: {e}");
+        }
+        self.calendar_list_changed(adapter.as_ref(), account_key).await;
+        Ok(cal)
+    }
+
+    /// Rename a calendar the account owns, or change its description or time zone.
+    pub async fn update_calendar(
+        &self,
+        account_key: &str,
+        calendar_provider_id: &str,
+        name: Option<&str>,
+        description: Option<&str>,
+        timezone: Option<&str>,
+    ) -> Result<()> {
+        let name = name.map(str::trim);
+        if name == Some("") {
+            return Err(SyncError::Other("Give the calendar a name.".into()));
+        }
+        self.require_owned_calendar(account_key, calendar_provider_id)?;
+        let adapter = self.require_calendar_adapter(account_key)?;
+        adapter.update_calendar(calendar_provider_id, name, description, timezone).await?;
+        self.calendar_list_changed(adapter.as_ref(), account_key).await;
+        Ok(())
+    }
+
+    /// Delete a calendar the account owns, with its events. Never the main one.
+    pub async fn delete_calendar(&self, account_key: &str, calendar_provider_id: &str) -> Result<()> {
+        if self.local_calendar(account_key, calendar_provider_id)?.is_some_and(|c| c.is_primary) {
+            return Err(SyncError::Other("The main calendar of an account cannot be deleted.".into()));
+        }
+        self.require_owned_calendar(account_key, calendar_provider_id)?;
+        let adapter = self.require_calendar_adapter(account_key)?;
+        adapter.delete_calendar(calendar_provider_id).await?;
+        self.calendar_list_changed(adapter.as_ref(), account_key).await;
+        Ok(())
+    }
+
+    /// Colour and visibility of a calendar on the person's own list.
+    pub async fn set_calendar_appearance(
+        &self,
+        account_key: &str,
+        calendar_provider_id: &str,
+        look: crate::sync::calendar::CalendarAppearance,
+    ) -> Result<()> {
+        let adapter = self.require_calendar_adapter(account_key)?;
+        adapter.set_calendar_appearance(calendar_provider_id, &look).await?;
+        if look.hidden == Some(false) {
+            // Shown again: its events were not synced while it was hidden.
+            self.sync_calendars(account_key).await;
+            self.emit(event::CALENDAR_CHANGED, serde_json::json!({ "accountKey": account_key }));
+        } else {
+            self.calendar_list_changed(adapter.as_ref(), account_key).await;
+        }
+        Ok(())
+    }
+
+    /// Add someone else's calendar to the person's list by its id, then sync its events.
+    pub async fn subscribe_calendar(
+        &self,
+        account_key: &str,
+        calendar_id: &str,
+    ) -> Result<crate::sync::calendar::UnifiedCalendar> {
+        let adapter = self.require_calendar_adapter(account_key)?;
+        let cal = adapter.subscribe_calendar(calendar_id.trim()).await?;
+        self.sync_calendars(account_key).await;
+        self.emit(event::CALENDAR_CHANGED, serde_json::json!({ "accountKey": account_key }));
+        Ok(cal)
+    }
+
+    /// Take someone else's calendar off the person's list. An own calendar is
+    /// deleted instead, so it cannot be left behind where no list shows it.
+    pub async fn unsubscribe_calendar(&self, account_key: &str, calendar_provider_id: &str) -> Result<()> {
+        if self.local_calendar(account_key, calendar_provider_id)?.is_some_and(|c| c.is_owned) {
+            return Err(SyncError::Other("This is your own calendar. Delete it instead.".into()));
+        }
+        let adapter = self.require_calendar_adapter(account_key)?;
+        adapter.unsubscribe_calendar(calendar_provider_id).await?;
+        self.calendar_list_changed(adapter.as_ref(), account_key).await;
+        Ok(())
+    }
+
     /// Events in `[time_min, time_max)` across every calendar of the account (or
     /// of every account), straight from the provider — nothing is stored. For ranges
     /// the local sync window (`calendar::time_window`) doesn't cover. A calendar
@@ -141,7 +280,7 @@ impl SyncEngine {
         let (mut out, mut failed) = (Vec::new(), Vec::new());
         for key in keys {
             let Some(adapter) = self.calendar_adapter(&key)? else { continue };
-            for cal in adapter.list_calendars().await? {
+            for cal in adapter.list_calendars().await?.into_iter().filter(|c| !c.hidden) {
                 match adapter.list_events(&cal, time_min, time_max).await {
                     Ok(evs) => out.extend(evs.into_iter().map(|ev| (key.clone(), cal.name.clone(), ev))),
                     Err(e) => failed.push(format!("{key} / {}: {e}", cal.name)),

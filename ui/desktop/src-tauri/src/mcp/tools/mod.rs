@@ -183,6 +183,8 @@ mod tests {
             is_writable: true,
             is_owned: true,
             conference_providers: vec![],
+            hidden: false,
+            access_role: None,
         };
         engine.store().upsert_calendar("acc_a", "google", &cal).unwrap();
         let ev = UnifiedEvent {

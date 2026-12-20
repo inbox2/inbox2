@@ -55,6 +55,12 @@ pub enum SyncError {
     #[error("Capability not supported: {0}")]
     UnsupportedCapability(String),
 
+    /// The provider refused a call because the grant lacks a scope added after
+    /// the person connected. Only a reconnect fixes it. Clients match the
+    /// `insufficient_scope:` prefix; the rest is the sentence to show.
+    #[error("insufficient_scope: {0}")]
+    InsufficientScope(String),
+
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
 

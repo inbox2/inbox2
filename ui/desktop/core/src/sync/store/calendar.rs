@@ -89,14 +89,16 @@ impl SyncStore {
         conn.execute(
             "INSERT INTO calendars
              (key, account_key, name, color, source, provider_id, is_primary, is_visible, is_writable,
-              conference_providers, is_owned, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?9, ?10, ?11, 'active', ?8, ?8)
+              conference_providers, is_owned, access_role, status, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?12, ?9, ?10, ?11, ?13, 'active', ?8, ?8)
              ON CONFLICT(key) DO UPDATE SET
                name = excluded.name, color = excluded.color,
                provider_id = excluded.provider_id, is_primary = excluded.is_primary,
+               is_visible = excluded.is_visible,
                is_writable = excluded.is_writable,
                conference_providers = excluded.conference_providers,
                is_owned = excluded.is_owned,
+               access_role = excluded.access_role,
                updated_at = excluded.updated_at",
             params![
                 cal.key,
@@ -110,6 +112,9 @@ impl SyncStore {
                 cal.is_writable as i32,
                 cal.conference_providers.join(","),
                 cal.is_owned as i32,
+                // A calendar hidden on the provider's list is not shown here either.
+                !cal.hidden as i32,
+                cal.access_role,
             ],
         )?;
         Ok(())
@@ -121,7 +126,8 @@ impl SyncStore {
     ) -> Result<Vec<crate::sync::calendar::UnifiedCalendar>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
-            "SELECT key, provider_id, name, color, is_primary, is_writable, conference_providers, is_owned \
+            "SELECT key, provider_id, name, color, is_primary, is_writable, conference_providers, is_owned, \
+                    is_visible, access_role \
              FROM calendars WHERE account_key = ?1",
         )?;
         let rows = stmt.query_map(params![account_key], |row| {
@@ -140,6 +146,8 @@ impl SyncStore {
                     .map(str::to_string)
                     .collect(),
                 is_owned: row.get::<_, Option<i32>>(7)?.unwrap_or(1) != 0,
+                hidden: row.get::<_, Option<i32>>(8)?.unwrap_or(1) == 0,
+                access_role: row.get(9)?,
             })
         })?;
         rows.collect::<std::result::Result<Vec<_>, _>>().map_err(Into::into)

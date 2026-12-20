@@ -243,6 +243,90 @@ pub async fn calendar_delete_event(
         .await
 }
 
+// Managing the calendars themselves. Google accounts only: any other account
+// answers "Capability not supported". A grant from before these existed answers
+// an error that starts with `insufficient_scope:` (reconnect the account).
+
+/// Create a calendar the account owns. Returns its row.
+#[tauri::command]
+pub async fn calendar_create(
+    state: State<'_, SyncState>,
+    account_key: String,
+    name: String,
+    description: Option<String>,
+    timezone: Option<String>,
+) -> Result<crate::sync::calendar::UnifiedCalendar, SyncError> {
+    state.engine
+        .create_calendar(&account_key, &name, description.as_deref(), timezone.as_deref())
+        .await
+}
+
+/// Rename an owned calendar, or change its description or time zone. Only the
+/// fields that are given change.
+#[tauri::command]
+pub async fn calendar_update(
+    state: State<'_, SyncState>,
+    account_key: String,
+    calendar_provider_id: String,
+    name: Option<String>,
+    description: Option<String>,
+    timezone: Option<String>,
+) -> Result<(), SyncError> {
+    state.engine
+        .update_calendar(
+            &account_key,
+            &calendar_provider_id,
+            name.as_deref(),
+            description.as_deref(),
+            timezone.as_deref(),
+        )
+        .await
+}
+
+/// Delete an owned calendar with its events. The main calendar is refused.
+#[tauri::command]
+pub async fn calendar_delete(
+    state: State<'_, SyncState>,
+    account_key: String,
+    calendar_provider_id: String,
+) -> Result<(), SyncError> {
+    state.engine.delete_calendar(&account_key, &calendar_provider_id).await
+}
+
+/// Colour and visibility of a calendar on the person's own list. `appearance`
+/// is `{color_id?, background_color?, foreground_color?, hidden?, selected?}`.
+#[tauri::command]
+pub async fn calendar_set_appearance(
+    state: State<'_, SyncState>,
+    account_key: String,
+    calendar_provider_id: String,
+    appearance: crate::sync::calendar::CalendarAppearance,
+) -> Result<(), SyncError> {
+    state.engine
+        .set_calendar_appearance(&account_key, &calendar_provider_id, appearance)
+        .await
+}
+
+/// Add someone else's calendar to the person's list by its id. Returns its row.
+#[tauri::command]
+pub async fn calendar_subscribe(
+    state: State<'_, SyncState>,
+    account_key: String,
+    calendar_id: String,
+) -> Result<crate::sync::calendar::UnifiedCalendar, SyncError> {
+    state.engine.subscribe_calendar(&account_key, &calendar_id).await
+}
+
+/// Take someone else's calendar off the person's list.
+#[tauri::command]
+pub async fn calendar_unsubscribe(
+    state: State<'_, SyncState>,
+    account_key: String,
+    calendar_provider_id: String,
+) -> Result<(), SyncError> {
+    state.engine.unsubscribe_calendar(&account_key, &calendar_provider_id).await
+}
+
 /// Set urgent/important priority on conversations + sync the quadrant label.
 #[tauri::command]
 pub async fn set_priority(

@@ -375,6 +375,10 @@ impl AgentRunStore {
 
     /// Insert or update a rule. Returns its key (generated when absent).
     pub fn upsert_rule(&self, rule: &LocalRule) -> Result<String> {
+        if rule.action.action_type == AgentActionType::RunAgent.as_str() {
+            super::adapters::check_posture(&rule.action.adapter_id, &rule.action.permission_mode)
+                .map_err(crate::sync::error::SyncError::Other)?;
+        }
         let conn = self.conn.lock();
         let now = chrono::Utc::now().to_rfc3339();
         let key = if rule.key.is_empty() {
@@ -422,6 +426,8 @@ impl AgentRunStore {
     /// Enqueue a run. `approval_first` with no prior succeeded run for the rule
     /// starts in `awaiting_approval` (+ an approval row); everything else `pending`.
     pub fn enqueue_run(&self, e: &EnqueueRun) -> Result<String> {
+        super::adapters::check_posture(&e.adapter_id, &e.permission_mode)
+            .map_err(crate::sync::error::SyncError::Other)?;
         // Only real rules gate on approval; ad-hoc/test runs (no rule_key) run now.
         let needs_approval = PermissionMode::parse(&e.permission_mode) == Some(PermissionMode::ApprovalFirst)
             && e.rule_key.is_some()
@@ -1103,6 +1109,25 @@ mod tests {
                 timeout_s: 60,
             })
             .unwrap()
+    }
+
+    #[test]
+    fn allowlist_with_an_agent_that_keeps_its_shell_is_not_queued() {
+        let store = setup();
+        let err = store
+            .enqueue_run(&EnqueueRun {
+                rule_key: None,
+                message_key: "msg_1".into(),
+                account_key: "acc_1".into(),
+                adapter_id: "codex".into(),
+                task: "t".into(),
+                permission_mode: "allowlist".into(),
+                timeout_s: 60,
+            })
+            .unwrap_err();
+        assert!(err.to_string().contains("Use approval-first"), "{err}");
+        // Claude Code can drop its shell, so the same posture is queued.
+        enqueue(&store, "allowlist", None);
     }
 
     #[test]
