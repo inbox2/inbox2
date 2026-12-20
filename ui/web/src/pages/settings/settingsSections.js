@@ -48,6 +48,8 @@ export const ALL_SECTIONS = [
   // Outbound MCP client — Lore's "Send to…" (docs/MCP-Client.md). Rust core, desktop only.
   { key: 'mcp-apps', label: 'Connected apps (MCP)', icon: 'link', group: 'Intelligence', desktop: true },
   // Security & Compliance
+  // The person's own second factor, sessions and sign-in activity (an inbox2 account).
+  { key: 'security', label: 'Security & sign-in', icon: 'lock', group: 'Security & Compliance', org: true },
   { key: 'spam', label: 'Spam & filtering', icon: 'nosign', group: 'Security & Compliance', org: true, admin: true },
   { key: 'logs', label: 'App logs', icon: 'terminal', group: 'Security & Compliance' },
   // Desktop-only: shows the app version and drives the auto-update flow.

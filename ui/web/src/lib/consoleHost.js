@@ -7,7 +7,7 @@ const host = typeof window === 'undefined' ? '' : window.location.hostname
 export const CONSOLE_HOST = host.startsWith('console.')
 export const CONSOLE_ORIGIN = (import.meta.env.VITE_CONSOLE_ORIGIN || '').replace(/\/+$/, '')
 // The console's first path segments (its child routes). Org slugs cannot shadow them: static routes win.
-export const CONSOLE_SEGMENTS = ['domains', 'people', 'team', 'rules', 'disk', 'billing', 'api-keys', 'apps', 'applications']
+export const CONSOLE_SEGMENTS = ['domains', 'people', 'team', 'rules', 'disk', 'billing', 'api-keys', 'apps', 'applications', 'security']
 
 /** A console page's path on this host: consolePath('domains') is /domains here, /console/domains elsewhere. */
 export const consolePath = (where = '') => (CONSOLE_HOST ? `/${where}` : `/console${where ? `/${where}` : ''}`)

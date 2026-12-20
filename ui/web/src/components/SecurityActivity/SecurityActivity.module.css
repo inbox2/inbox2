@@ -1,0 +1,13 @@
+/* Sits in the console (management tokens) and in Settings (app theme tokens):
+ * every --m-* token falls back to the app's own, as in MgmtSelect. */
+.wrap { display: flex; flex-direction: column; gap: var(--space-3); }
+.filter { align-self: flex-start; }
+.scroll { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); color: var(--m-ink, var(--text-primary)); }
+.table th { text-align: left; font-weight: 600; color: var(--m-ink-soft, var(--text-secondary)); padding: var(--space-2) var(--space-3) var(--space-2) 0; border-bottom: 1px solid var(--m-line, var(--border-subtle)); white-space: nowrap; }
+.table td { padding: var(--space-2) var(--space-3) var(--space-2) 0; border-bottom: 1px solid var(--m-line-soft, var(--border-subtle)); white-space: nowrap; }
+.what { font-weight: 600; }
+.empty { margin: 0; font-size: var(--text-sm); color: var(--m-ink-soft, var(--text-secondary)); }
+.pager { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-xs); color: var(--m-ink-soft, var(--text-secondary)); }
+.notice { display: flex; align-items: baseline; gap: var(--space-2); margin: 0; font-size: var(--text-xs); color: var(--m-ink, var(--text-primary)); }
+.dot { width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; background: var(--m-pink, var(--accent-danger)); }

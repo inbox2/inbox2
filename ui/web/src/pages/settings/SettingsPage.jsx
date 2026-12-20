@@ -3,6 +3,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router';
 import syncManager from '../../lib/sync-manager';
 import useAuth from '../../hooks/useAuth';
 import AccountSettings from './AccountSettings';
+import SecuritySettings from './SecuritySettings';
 import ThemeSettings from './ThemeSettings';
 import PreferencesSettings from './PreferencesSettings';
 import RulesSettings from './org/RulesSettings';
@@ -340,6 +341,7 @@ export default function SettingsPage() {
       case 'local-rules': return <LocalRulesSettings />;
       case 'mcp-apps': return <McpConnectionsSettings />;
       // Security & Compliance
+      case 'security': return <SecuritySettings />;
       case 'spam': return <SpamSettings orgId={orgId} />;
       case 'logs': return <LogViewerSettings />;
       case 'about': return <AboutSettings />;

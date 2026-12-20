@@ -36,8 +36,10 @@ export default function GoogleDisclosure({ onContinue, onBack, error }) {
         mail stays on this device.
       </p>
       <p className={styles.text}>
-        inbox2&apos;s servers receive your Gmail address, so new mail reaches you at once. On iPhone
-        they also receive the sender, subject and first line of each new message for the
+        inbox2&apos;s servers receive your Gmail address, so new mail reaches you at once. Your
+        Google sign-in tokens pass through them when Google issues or renews them. They also
+        receive the start and end of your busy times, and sender addresses for sender pictures. On
+        iPhone they receive the sender, subject and first line of each new message for the
         lock-screen card. When you load pictures in a message, the picture addresses pass through
         inbox2&apos;s servers.
       </p>

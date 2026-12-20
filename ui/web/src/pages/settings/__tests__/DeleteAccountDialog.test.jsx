@@ -16,7 +16,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let root, host, onDeleted, onSignInAgain;
 const button = (label) => [...document.querySelectorAll('button')].find(b => b.textContent === label);
 const click = (el) => act(async () => { el.click(); });
-const refusal = (message, code) => Object.assign(new Error(message), { data: { errors: [{ message, code }] } });
+const refusal = (message, code) => Object.assign(new Error(message), { data: { errors: [{ message }], code } });
 
 function type(value) {
   const input = document.querySelector('input[type="password"]');

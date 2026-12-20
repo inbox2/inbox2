@@ -1,5 +1,6 @@
-import { createContext, useState, useCallback, useMemo, useRef, useEffect } from 'react';
+import { createContext, useState, useCallback, useMemo, useRef, useEffect, lazy, Suspense } from 'react';
 import api, { CLOUD_AUTH_TOKEN, SESSION_EXPIRED_EVENT, TOKEN_ADOPTED_EVENT } from '../lib/api';
+import { SECOND_FACTOR_REQUIRED, SECOND_FACTOR_REQUIRED_EVENT } from '../lib/secondFactorRequired';
 import { AUTH_SIGNED_IN, AUTH_SIGNED_OUT, announceAuth, onAuthBroadcast, reactionTo } from '../lib/authBroadcast';
 import { getSecret } from '../lib/secretStore';
 import { pauseCable, resumeCable } from '../lib/cable';
@@ -17,6 +18,9 @@ import { isAuxWindowPath } from '../lib/auxWindow';
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const AuthContext = createContext(null);
+
+// Only a session that owes its second factor ever loads it.
+const SecondFactorGate = lazy(() => import('../pages/auth/SecondFactorGate'));
 
 // Backoff for the session-restore retry while the API is unreachable. A flat
 // 10s poll produced 5,706 failed /account calls during the Aug 2026 outage;
@@ -105,6 +109,14 @@ export default function AuthProvider({ children }) {
   const initialized = useRef(false);
   // Lets the offline screen's Retry button re-run the restore that the effect owns.
   const restoreRef = useRef(null);
+  // Second factor. `gate` is the screen shown in place of the app: 'verify' when
+  // the session owes a code ({ mode, totp }), 'setup' held while the recovery
+  // codes are on screen. An owner or admin with no factor gets the setup screen
+  // from the account itself (shownGate below).
+  const [gate, setGate] = useState(null);
+  // The pending session of a password sign-in that still owes its code. Memory
+  // only: it becomes the stored session when the code is right.
+  const pendingTokenRef = useRef(null);
 
   useEffect(() => {
     if (initialized.current) return;
@@ -152,6 +164,12 @@ export default function AuthProvider({ children }) {
           loading: false,
         })
       } catch (e) {
+        // The session is alive and owes its second factor: the gate asks for it
+        // (api.js already raised the event). Nothing is cleared.
+        if (e?.code === SECOND_FACTOR_REQUIRED) {
+          setAuthState((s) => ({ ...s, offline: false, loading: false }));
+          return;
+        }
         // Only an actual auth rejection means the stored token is dead. A
         // network error / 5xx / mid-deploy blip at boot must NOT wipe the
         // encrypted store — that permanently signed the desktop out of MX
@@ -188,17 +206,10 @@ export default function AuthProvider({ children }) {
   // `offline` and the app renders as normal.
   const retryConnection = useCallback(() => { restoreRef.current?.(); }, []);
 
-  const login = useCallback(async (username, password) => {
-    let data = await api.login({ username, password });
-    // The account requires a passkey after the password (console › Passkeys). The
-    // passkey sign-in is a complete login on its own, so just run it.
-    if (data.requires_passkey) {
-      if (!passkeysSupported()) {
-        throw new Error('This account needs its passkey to sign in. Use a browser that has it, or link this device instead.');
-      }
-      data = await signInWithPasskey();
-    }
-    api.setToken(data.token);
+  // A full session is in hand (`token`, or the one already stored): load the account and enter.
+  const enterSession = useCallback(async (token) => {
+    if (token) api.setToken(token);
+    pendingTokenRef.current = null;
     const acct = await api.getAccount();
     log.info('Auth', `Login succeeded user=${acct.account?.username || 'unknown'} orgs=${(acct.organizations || []).length}`)
     writeCachedAccount(acct);
@@ -210,8 +221,50 @@ export default function AuthProvider({ children }) {
       currentOrgSlug: acct.current_org_slug,
       loading: false,
     });
-    return { ...data, currentOrgSlug: acct.current_org_slug };
+    setGate(null);
+    return acct;
   }, []);
+
+  const login = useCallback(async (username, password) => {
+    let data = await api.login({ username, password });
+    // The password was right and the account has an authenticator app: the
+    // login page asks for the code next (verifySecondFactor). Nothing is stored yet.
+    if (data.requires_2fa && data.second_factor_token) {
+      pendingTokenRef.current = data.second_factor_token;
+      return { secondFactor: true };
+    }
+    // The account requires a passkey after the password (console › Passkeys). The
+    // passkey sign-in is a complete login on its own, so just run it.
+    if (data.requires_passkey) {
+      if (!passkeysSupported()) {
+        throw new Error('This account needs its passkey to sign in. Use a browser that has it, or link this device instead.');
+      }
+      data = await signInWithPasskey();
+    }
+    const acct = await enterSession(data.token);
+    return { ...data, currentOrgSlug: acct.current_org_slug };
+  }, [enterSession]);
+
+  // The code step: `body` is { code } or { recovery_code }. During a sign-in the
+  // pending token carries it, and becomes the session (cookie on the web, stored
+  // bearer on the desktop) once the server accepts the code. For a session that
+  // is already stored, the same call marks it as verified.
+  const verifySecondFactor = useCallback(async (body) => {
+    const pending = pendingTokenRef.current;
+    await api.verifySecondFactor(body, pending || undefined);
+    const acct = await enterSession(pending);
+    return { currentOrgSlug: acct.current_org_slug };
+  }, [enterSession]);
+
+  // The passkey instead of a code: a complete sign-in of its own.
+  const passkeySecondFactor = useCallback(async () => {
+    try {
+      const data = await signInWithPasskey();
+      await enterSession(data.token);
+    } catch (e) {
+      log.warn('Auth', `passkey second factor failed: ${e?.message || e}`);
+    }
+  }, [enterSession]);
 
   const signup = useCallback(async (params) => {
     const data = await api.signup(params);
@@ -259,6 +312,8 @@ export default function AuthProvider({ children }) {
     try { await (await import('../stores/sealedStore')).default.getState().clear(); } catch { /* no worker */ }
     api.setToken(null);
     clearCachedAccount();
+    pendingTokenRef.current = null;
+    setGate(null);
     setAuthState({ user: null, loading: false });
     // Now, not after the render: a signal landing between the two would see the old user.
     authStateRef.current = { ...authStateRef.current, user: null };
@@ -366,6 +421,42 @@ export default function AuthProvider({ children }) {
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, [forceLogout]);
 
+  // The server refused a request with `second_factor_required` (api.js raises
+  // the event). The session stays: ask what is owed and show that screen. The
+  // one request made here is always allowed, and nothing runs while a gate is
+  // already up, so this cannot loop.
+  const sf = authState.user?.second_factor;
+  const shownGate = signedOut || IGNORES_AUTH_SIGNAL() ? null
+    : gate || (sf?.required && !sf.satisfied ? { mode: 'setup' } : null);
+  const gateUpRef = useRef(false);
+  const gateUp = !!shownGate;
+  useEffect(() => { gateUpRef.current = gateUp; }, [gateUp]);
+  useEffect(() => {
+    let asking = false;
+    const onRequired = async () => {
+      if (asking || gateUpRef.current || IGNORES_AUTH_SIGNAL()) return;
+      asking = true;
+      try {
+        const { second_factor: state } = await api.secondFactor();
+        if (state.enrolled && !state.satisfied) setGate({ mode: 'verify', totp: state.methods.includes('totp') });
+        else setAuthState((s) => (s.user ? { ...s, user: { ...s.user, second_factor: state } } : s));
+      } catch (e) {
+        log.warn('Auth', `second-factor state not read: ${e?.message || e}`);
+      } finally {
+        asking = false;
+      }
+    };
+    window.addEventListener(SECOND_FACTOR_REQUIRED_EVENT, onRequired);
+    return () => window.removeEventListener(SECOND_FACTOR_REQUIRED_EVENT, onRequired);
+  }, []);
+
+  // The recovery codes are saved: the factor is in place, enter the app.
+  const finishSetup = useCallback(async () => {
+    setAuthState((s) => (s.user ? { ...s, user: { ...s.user, second_factor: { ...s.user.second_factor, enrolled: true, satisfied: true } } } : s));
+    setGate(null);
+    await refreshAccount();
+  }, [refreshAccount]);
+
   // A bearer adopted mid-session (device-link from Settings/Setup, pasted ink_
   // key) — pull the account + orgs now so the MX workspace surfaces without a
   // webview reload.
@@ -442,14 +533,27 @@ export default function AuthProvider({ children }) {
     offline: authState.offline,
     retryConnection,
     login,
+    verifySecondFactor,
     signup,
     logout,
     refreshAccount,
-  }), [authState, currentOrg, role, login, signup, logout, refreshAccount, retryConnection]);
+  }), [authState, currentOrg, role, login, verifySecondFactor, signup, logout, refreshAccount, retryConnection]);
 
   return (
     <AuthContext.Provider value={value}>
-      {children}
+      {shownGate ? (
+        <Suspense fallback={null}>
+          <SecondFactorGate
+            mode={shownGate.mode}
+            totp={shownGate.totp}
+            onVerify={verifySecondFactor}
+            onPasskey={passkeySecondFactor}
+            onEnrolled={() => setGate({ mode: 'setup' })}
+            onDone={finishSetup}
+            onSignOut={logout}
+          />
+        </Suspense>
+      ) : children}
       {signedOut && <SignedOutScreen reason={signedOut} unsaved={unsaved} skin={skin} onSignIn={signInAgain} />}
     </AuthContext.Provider>
   );

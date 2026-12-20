@@ -32,6 +32,7 @@ const NAV = [
 const NAV_ACCOUNT = [
   { to: consolePath('billing'), icon: 'creditcard', label: 'Billing & plan' },
   { to: consolePath('api-keys'), icon: 'key', label: 'API keys & devices' },
+  { to: consolePath('security'), icon: 'lock', label: 'Security activity', admin: true },
   { to: consolePath('sending'), icon: 'paperplane', label: 'Sending API', admin: true },
   { to: consolePath('applications'), icon: 'macwindow', label: 'Applications' },
   { to: consolePath('apps'), icon: 'tray.and.arrow.down', label: 'Get the apps' },

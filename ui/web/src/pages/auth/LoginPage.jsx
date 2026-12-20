@@ -14,6 +14,7 @@ import log from '../../lib/log';
 import styles from './authManagement.module.css';
 import Button from '../../components/Button/Button';
 import StepTrail from '../setup/steps/StepTrail';
+import SecondFactorCode from '../../components/SecondFactor/SecondFactorCode';
 import setup from '../setup/setup.module.css';
 import { consolePath } from '../../lib/consoleHost';
 
@@ -27,7 +28,9 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [linking, setLinking] = useState(false);
-  const { login, refreshAccount } = useAuth();
+  const { login, verifySecondFactor, refreshAccount } = useAuth();
+  // The password was right and the account has an authenticator app: ask for the code.
+  const [codeStep, setCodeStep] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const showBack = isTauri();
@@ -41,7 +44,8 @@ export default function LoginPage() {
     setError('');
     setLoading(true);
     try {
-      await login(username, password);
+      const result = await login(username, password);
+      if (result?.secondFactor) { setCodeStep(true); return; }
       // Management console is the post-login home (login → admin → enter domain),
       // unless a ?next return path was supplied (device-link approval). Phones go
       // to their mail, like the apps.
@@ -117,6 +121,24 @@ export default function LoginPage() {
       setLinking(false);
     }
   };
+
+  // The second step, the same on the web and in the desktop app.
+  if (codeStep) {
+    return (
+      <ManagementLayout centered brand={false}>
+        <MgmtAuthCard
+          title="Confirm your sign-in"
+          error={error || null}
+          footer={<button type="button" className={styles.textBtn} onClick={() => { setCodeStep(false); setPassword(''); setError(''); }}>Back to sign in</button>}
+        >
+          <SecondFactorCode
+            onVerify={async (body) => { await verifySecondFactor(body); navigate(next || HOME()); }}
+            onPasskey={passkeysSupported() ? handlePasskey : undefined}
+          />
+        </MgmtAuthCard>
+      </ManagementLayout>
+    );
+  }
 
   // Desktop: sign-in is the last step of setup, so it wears the wizard's look —
   // browser sign-in first (no password typed here), the rest underneath.

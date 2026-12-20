@@ -4,6 +4,7 @@ import { API_ORIGIN } from './apiOrigin'
 import { isTauri } from './tauri'
 import { scrubIfDemo, isDemoMode, DEMO_HIDDEN_SOURCE } from './demoData'
 import { closeAlertsFor } from './alertDismiss'
+import { SECOND_FACTOR_REQUIRED, SECOND_FACTOR_REQUIRED_EVENT } from './secondFactorRequired'
 
 // Relative in dev / desktop / in-cluster (same origin); absolute against the
 // API origin on Cloudflare Pages (cross-origin). See apiOrigin.js.
@@ -109,7 +110,9 @@ class ApiClient {
     }
   }
 
-  async request(method, path, body = null) {
+  // opts.token: send this bearer instead of the stored one (the pending session
+  // of a sign-in that still owes its second factor).
+  async request(method, path, body = null, opts = {}) {
     // Demo mode is read-only against MX: no sends, no status write-backs, no
     // settings changes. Refused here rather than per call site — this is the one
     // door every MX write goes through. Auth (login/refresh) still has to work.
@@ -120,7 +123,7 @@ class ApiClient {
     }
 
     const headers = { 'Content-Type': 'application/json' };
-    const token = await this.getToken();
+    const token = opts.token || await this.getToken();
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
     }
@@ -182,6 +185,14 @@ class ApiClient {
       const error = new Error(data?.errors?.[0]?.message || `Something went wrong (${response.status}). Try again.`);
       error.status = response.status;
       error.data = data;
+      // The second-factor gate said no. Not for the calls that settle it
+      // (they are always allowed), so the handler's own request cannot loop.
+      if (response.status === 403 && data?.code === SECOND_FACTOR_REQUIRED) {
+        error.code = SECOND_FACTOR_REQUIRED;
+        if (!opts.token && !path.startsWith('/auth/second-factor') && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent(SECOND_FACTOR_REQUIRED_EVENT));
+        }
+      }
       throw error;
     }
 
@@ -246,6 +257,19 @@ class ApiClient {
   listPasskeys() { return this.get('/auth/webauthn/credentials'); }
   setPasskeyRequired(required, password) { return this.put('/auth/webauthn/requirement', { required, password }); }
   deletePasskey(id) { return this.delete(`/auth/webauthn/credentials/${encodeURIComponent(id)}`); }
+  // Second factor. `token` is the pending session of a sign-in in progress.
+  secondFactor() { return this.get('/auth/second-factor'); }
+  verifySecondFactor(body, token) { return this.request('POST', '/auth/second-factor/verify', body, { token }); }
+  newRecoveryCodes() { return this.post('/auth/second-factor/recovery-codes'); }
+  totpEnroll() { return this.post('/auth/2fa/totp/enroll'); }
+  totpVerify(code) { return this.post('/auth/2fa/totp/verify', { code }); }
+  totpDisable(password, code) { return this.request('DELETE', '/auth/2fa/totp', { password, code }); }
+  resetMemberSecondFactor(orgId, memberKey) { return this.delete(`/orgs/${orgId}/members/${memberKey}/second-factor`); }
+  // Sign-in and security activity: the org's (owners and admins) or the person's own.
+  securityEvents({ orgId, page = 1, kind } = {}) {
+    const query = new URLSearchParams({ page, per_page: 25, ...(kind ? { kind } : {}) });
+    return this.get(`${orgId ? `/orgs/${orgId}` : '/account'}/security-events?${query}`);
+  }
   oauthProviders() { return this.get('/auth/oauth/providers'); }
   oauthCallback(params) { return this.post('/auth/oauth/callback', params); }
   // SAML SSO (spec 2.1.7). `org` is the org key or slug. initiate → the IdP URL to

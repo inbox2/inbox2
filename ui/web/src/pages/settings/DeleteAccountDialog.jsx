@@ -33,7 +33,7 @@ export default function DeleteAccountDialog({ onDeleted, onSignInAgain, onCancel
     } catch (err) {
       setError({
         message: err?.message || "Couldn't delete your account",
-        signIn: !password && err?.data?.errors?.[0]?.code === REAUTH_REQUIRED,
+        signIn: !password && (err?.data?.code ?? err?.data?.errors?.[0]?.code) === REAUTH_REQUIRED,
       });
     } finally {
       setBusy(false);

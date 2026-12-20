@@ -163,6 +163,7 @@ const ConsoleLayout = lazy(() => import('./pages/admin/ConsoleLayout'));
 const ConsoleHome = lazy(() => import('./pages/admin/ConsoleHome'));
 const ConsoleDomains = lazy(() => import('./pages/admin/ConsoleDomains'));
 const ConsolePeople = lazy(() => import('./pages/admin/ConsolePeople'));
+const ConsoleSecurity = lazy(() => import('./pages/admin/ConsoleSecurity'));
 const ConsoleRules = lazy(() => import('./pages/admin/ConsoleRules'));
 const ConsoleDisk = lazy(() => import('./pages/admin/ConsoleDisk'));
 const ConsoleBilling = lazy(() => import('./pages/admin/ConsoleBilling'));
@@ -293,6 +294,8 @@ const consolePages = () => (
     {/* Sending API (docs/ESP.md) and mail clients (docs/Mail-Clients.md). */}
     <Route path="sending" element={<ConsoleSending />} />
     <Route path="mail-clients" element={<ConsoleMailClients />} />
+    {/* Sign-in and security activity of the organization (owners and admins). */}
+    <Route path="security" element={<ConsoleSecurity />} />
   </>
 );
 

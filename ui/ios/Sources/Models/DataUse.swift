@@ -9,7 +9,7 @@ enum LegalCopy {
 
     static let googleTitle = "Connect your Google account"
     static let googleAccess = "You let inbox2 read and change your mail, your calendar events and your calendars. Your mail stays on this device."
-    static let googleServers = "inbox2's servers receive your Gmail address, so new mail reaches you at once. On iPhone they also receive the sender, subject and first line of each new message for the lock-screen card. When you load pictures in a message, the picture addresses pass through inbox2's servers."
+    static let googleServers = "inbox2's servers receive your Gmail address, so new mail reaches you at once. Your Google sign-in tokens pass through them when Google issues or renews them. They also receive the start and end of your busy times, and sender addresses for sender pictures. On iPhone they receive the sender, subject and first line of each new message for the lock-screen card. When you load pictures in a message, the picture addresses pass through inbox2's servers."
     /// Google's own sentence. It stays word for word; `googlePolicyName` is the part that links.
     static let googleLimitedUse = "inbox2's use and transfer of information received from Google APIs to any other app will adhere to the Google API Services User Data Policy, including the Limited Use requirements."
     static let googlePolicyName = "Google API Services User Data Policy"

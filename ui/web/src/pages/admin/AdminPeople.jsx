@@ -35,6 +35,7 @@ export default function AdminPeople({ scopeDomain, title = 'Team' }) {
   const [busyKey, setBusyKey] = useState(null); // membership key currently mutating
   const [error, setError] = useState(null); // { key, msg } from a failed change
   const [deleteMember, setDeleteMember] = useState(null);
+  const [resetMember, setResetMember] = useState(null); // whose second factor an owner is resetting
   const [inviteOpen, setInviteOpen] = useState(false);
 
   const load = useCallback(() => Promise.all([
@@ -118,6 +119,23 @@ export default function AdminPeople({ scopeDomain, title = 'Team' }) {
       setError({ key: member.id, msg: `${who(member)}: ${e?.message || "couldn't resend the invite."}` });
     } finally {
       setBusyKey(null);
+    }
+  };
+
+  // An owner takes away the second factor of a member who lost theirs. The
+  // server refuses for the owner's own account and for a person who is in
+  // another organization too, and its message says which.
+  const resetSecondFactor = async () => {
+    const member = resetMember;
+    setBusyKey(member.id);
+    setError(null);
+    try {
+      await api.resetMemberSecondFactor(orgKey, member.id);
+    } catch (e) {
+      setError({ key: member.id, msg: `${who(member)}: ${e?.message || "couldn't reset the second factor."}` });
+    } finally {
+      setBusyKey(null);
+      setResetMember(null);
     }
   };
 
@@ -212,6 +230,7 @@ export default function AdminPeople({ scopeDomain, title = 'Team' }) {
                     onToggle={() => toggleStatus(m)}
                     onResend={() => resendInvite(m)}
                     onDelete={() => setDeleteMember(m)}
+                    onResetFactor={myRole === 'owner' && !isSelf && m.status === 'active' ? () => setResetMember(m) : null}
                   />
                 </span>
               </div>
@@ -229,6 +248,17 @@ export default function AdminPeople({ scopeDomain, title = 'Team' }) {
           onDone={async () => { setDeleteMember(null); await reload(); }}
         />
       )}
+
+      <MgmtConfirm
+        open={!!resetMember}
+        title="Reset second factor?"
+        message={resetMember ? `${who(resetMember)} sets up a new second factor at the next sign-in.` : ''}
+        confirmLabel="Reset"
+        danger
+        busy={!!resetMember && busyKey === resetMember.id}
+        onConfirm={resetSecondFactor}
+        onClose={() => setResetMember(null)}
+      />
 
       {inviteOpen && (
         <InviteMxModal
@@ -285,7 +315,7 @@ export function StatusBadge({ status, busy = false }) {
   );
 }
 
-function RowActionsMenu({ busy, isOwner, invited, active, currentRole, roleTargets = [], onManage, onChangeRole, onToggle, onResend, onDelete }) {
+function RowActionsMenu({ busy, isOwner, invited, active, currentRole, roleTargets = [], onManage, onChangeRole, onToggle, onResend, onDelete, onResetFactor }) {
   // "Change role" → a submenu of the roles the viewer may grant (current marked
   // with a check; picking it is a no-op). Empty when the viewer can't manage this
   // member's role (owners protected, self, or insufficient rank).
@@ -313,6 +343,7 @@ function RowActionsMenu({ busy, isOwner, invited, active, currentRole, roleTarge
   const items = [
     manageItem,
     ...(roleItem ? [roleItem] : []),
+    ...(onResetFactor ? [{ label: 'Reset second factor', icon: 'lock', onSelect: onResetFactor }] : []),
     ...(statusItems.length ? [{ separator: true }, ...statusItems] : []),
   ];
   return (
