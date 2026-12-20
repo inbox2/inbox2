@@ -49,8 +49,7 @@ fun MessageBodyWebView(
     directFallback: Boolean = false,
     onProxyFailed: (Int) -> Unit = {},
     /** Fires once the body first reports a height (its JS ran, so it's rendered), so
-     *  the card can drop its loading spinner. There's no WebViewClient here; the
-     *  height bridge is the only "rendered" signal. */
+     *  the card can drop its loading spinner. The height bridge is the "rendered" signal. */
     onLoaded: () -> Unit = {},
     /** A tapped http(s) link — the reader opens the in-app browser. mailto/tel/sms go
      *  straight to the system (iOS decidePolicyFor). */
@@ -115,17 +114,35 @@ fun MessageBodyWebView(
                         bridge.repostHeight()
                     }
 
-                    // The body is injected (loadDataWithBaseURL) and never navigates itself —
-                    // the bundle JS only mutates the DOM — so any navigation is a user tapping
-                    // a link: http(s) → the in-app browser, other schemes → the system.
+                    // The body is injected (loadDataWithBaseURL) and never navigates. A tapped
+                    // link opens outside (http(s) in the in-app browser, mail/phone in the
+                    // system); every other navigation is refused, so no remote page can load
+                    // here with JavaScript and the bridge.
                     override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
-                        val url = request.url ?: return false
-                        when (url.scheme?.lowercase()) {
-                            "http", "https" -> onOpenUrl(url.toString())
-                            "mailto", "tel", "sms" -> runCatching { view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url)) }
-                            else -> return false
+                        val url = request.url
+                        when (bodyNavigation(url?.scheme, request.hasGesture(), request.isForMainFrame)) {
+                            BodyNav.BROWSER -> onOpenUrl(url.toString())
+                            BodyNav.SYSTEM -> runCatching { view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url)) }
+                            BodyNav.BLOCK -> Unit
                         }
                         return true
+                    }
+
+                    // shouldOverrideUrlLoading is not asked about a form POST. A main-frame
+                    // request for another page gets an empty answer instead of the network.
+                    override fun shouldInterceptRequest(view: WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? =
+                        if (request.isForMainFrame && !isOwnDocument(request.url?.toString())) {
+                            android.webkit.WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+                        } else null
+
+                    // Last line: the view started to leave the injected document anyway. Cut
+                    // the bridge off, stop the load and show the mail again.
+                    override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                        bridge.attached = isOwnDocument(url)
+                        if (!bridge.attached) {
+                            view.stopLoading()
+                            bridge.lastDoc?.let { view.loadDataWithBaseURL(null, it, "text/html", "utf-8", null) }
+                        }
                     }
 
                     // The injected body finished loading — re-open any quotes the user had
@@ -201,11 +218,15 @@ private class ProxyBridge(
     /** Current pinch zoom relative to the initial scale; the card height is base × this. */
     var zoom = 1f
     private var baseHeight = 0
-    @JavascriptInterface fun sizing(h: Int) = web.post { baseHeight = h; onHeight((h * zoom).toInt()) }
+    /** False while the view shows anything but the injected document: the bridge then
+     *  answers nothing (set in onPageStarted). */
+    @Volatile var attached = true
+    @JavascriptInterface fun sizing(h: Int) { if (attached && h >= 0) web.post { baseHeight = h; onHeight((h * zoom).toInt()) } }
     fun repostHeight() { if (baseScale == 0f) return; if (baseHeight > 0) onHeight((baseHeight * zoom).toInt()) }
-    @JavascriptInterface fun blocked(n: Int) = web.post { onBlocked(n) }
-    @JavascriptInterface fun quoteState(index: Int, open: Boolean) =
-        web.post { if (open) openQuotes.add(index) else openQuotes.remove(index) }
+    @JavascriptInterface fun blocked(n: Int) { if (attached && n >= 0) web.post { onBlocked(n) } }
+    @JavascriptInterface fun quoteState(index: Int, open: Boolean) {
+        if (attached && index >= 0) web.post { if (open) openQuotes.add(index) else openQuotes.remove(index) }
+    }
 
     /** Re-open the blocks the user had expanded before this (re)load (iOS didFinish). Empty
      *  on a first load → no-op; on a reload it re-applies over the freshly built defaults. */
@@ -221,6 +242,7 @@ private class ProxyBridge(
      *  the graceful-degradation "Load directly" banner — or fetched directly right
      *  away when consent was already given. */
     @JavascriptInterface fun proxy(jobsJson: String) {
+        if (!attached) return
         val jobs = runCatching { JSONArray(jobsJson) }.getOrNull() ?: return
         // Defence in depth: the CSP nonce already keeps email JS from reaching this
         // bridge, but the bearer rides along with every fetch, so never proxy a URL
@@ -229,7 +251,7 @@ private class ProxyBridge(
         for (i in 0 until jobs.length()) {
             val job = jobs.optJSONObject(i) ?: continue
             val id = job.optString("id"); val kind = job.optString("kind"); val url = job.optString("url")
-            if (id.isEmpty() || url.isEmpty()) continue
+            if (id.isEmpty() || url.isEmpty() || (kind != "src" && kind != "bg")) continue
             if (!allow.permits(url)) { android.util.Log.w("com.inbox2.reader", "proxy: refused URL not present in the email body"); continue }
             scope.launch {
                 var dataUri = ImageProxy.fetchDataURI(url, bearer)
@@ -268,6 +290,25 @@ private class ProxyBridge(
         web.post { web.evaluateJavascript(js, null) }
     }
 }
+
+/** What a navigation inside the mail body does. */
+internal enum class BodyNav { BLOCK, BROWSER, SYSTEM }
+
+/**
+ * Only a tapped link in the main frame leaves the body, and it opens outside. A refresh
+ * tag, a redirect or a sub-frame has no tap and is refused. Pure, for the unit test.
+ */
+internal fun bodyNavigation(scheme: String?, hasGesture: Boolean, mainFrame: Boolean): BodyNav {
+    if (!hasGesture || !mainFrame) return BodyNav.BLOCK
+    return when (scheme?.lowercase()) {
+        "http", "https" -> BodyNav.BROWSER
+        "mailto", "tel", "sms" -> BodyNav.SYSTEM
+        else -> BodyNav.BLOCK
+    }
+}
+
+/** The injected document: loadDataWithBaseURL(null, ...) reports it as about:blank. */
+internal fun isOwnDocument(url: String?): Boolean = url == null || url.substringBefore('#') == "about:blank"
 
 /**
  * The remote URLs native may fetch for a message: exactly those the email HTML carries.
@@ -350,7 +391,7 @@ private fun document(
         <!doctype html><html dir="auto"><head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src $imgSrc; style-src 'unsafe-inline'; font-src data:; script-src 'nonce-$nonce';">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src $imgSrc; style-src 'unsafe-inline'; font-src data:; script-src 'nonce-$nonce'; form-action 'none'; base-uri 'none';">
         <style>${EmailReaderCss.CSS}</style></head>
         <body><div id="body"></div>
         <script nonce="$nonce">$bundle</script>

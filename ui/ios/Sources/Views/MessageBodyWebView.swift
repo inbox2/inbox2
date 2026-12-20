@@ -123,21 +123,20 @@ struct MessageBodyWebView: UIViewRepresentable {
         private var openQuotes: Set<Int> = []
         init(_ parent: MessageBodyWebView) { self.parent = parent }
 
-        /// The body is injected via `loadHTMLString` (baseURL nil → about:blank) and
-        /// never navigates itself — the bundle JS only mutates the DOM. So any real
-        /// navigation is a user tapping a link: hand http(s) and mailto/tel/sms to the
-        /// system (the default browser or app), allow the rest (the initial about:blank
-        /// document load).
+        /// The body is injected via `loadHTMLString` (baseURL nil, about:blank) and never
+        /// navigates. A tapped link goes to the system (the default browser or app);
+        /// every other navigation is cancelled (`MailBodyNavigation`).
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            let isUserNav = navigationAction.navigationType == .linkActivated || navigationAction.targetFrame == nil
-            guard isUserNav, let url = navigationAction.request.url else { decisionHandler(.allow); return }
-            switch url.scheme?.lowercased() {
-            case "http", "https", "mailto", "tel", "sms", "facetime":
-                decisionHandler(.cancel)
-                DispatchQueue.main.async { UIApplication.shared.open(url) }
-            default:
+            let url = navigationAction.request.url
+            switch MailBodyNavigation.decide(type: navigationAction.navigationType, url: url) {
+            case .allow:
                 decisionHandler(.allow)
+            case .cancel:
+                decisionHandler(.cancel)
+            case .openOutside:
+                decisionHandler(.cancel)
+                if let url { DispatchQueue.main.async { UIApplication.shared.open(url) } }
             }
         }
 
@@ -308,7 +307,7 @@ struct MessageBodyWebView: UIViewRepresentable {
         <!doctype html><html dir="auto"><head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imgSrc); style-src 'unsafe-inline'; font-src data:;">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imgSrc); style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none';">
         <style>\(EmailReaderCSS.css)</style></head>
         <body><div id="body"></div></body></html>
         """

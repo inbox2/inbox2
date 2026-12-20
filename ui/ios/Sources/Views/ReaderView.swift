@@ -46,7 +46,7 @@ struct ReaderView: UIViewRepresentable {
         <!doctype html><html dir="auto"><head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:;">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none';">
         <style>
           body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 0; padding: 16px 16px 56px; background: \(palette.webBg); color: \(palette.webText); }
           [data-quoted-block], [data-signature-block] { color: \(palette.webMuted); }

@@ -17,12 +17,14 @@ export {
 export { shouldProxyImages } from './imagePolicy.js';
 export { unwrapWrappedHtml } from './unwrapWrappedHtml.js';
 export { bodyIsForwardOnly } from './forwardOnly.js';
+export { stripActiveContent } from './stripActiveContent.js';
 
 import { detectQuotes } from './quoteDetector.js';
 import { detectSignatures } from './signatureDetector.js';
 import { blockRemoteContent } from './blockRemoteContent.js';
 import { unwrapWrappedHtml } from './unwrapWrappedHtml.js';
 import { bodyIsForwardOnly } from './forwardOnly.js';
+import { stripActiveContent } from './stripActiveContent.js';
 
 /**
  * Run the full body pipeline on an HTML string: unwrap a <pre>-wrapped document,
@@ -34,7 +36,7 @@ import { bodyIsForwardOnly } from './forwardOnly.js';
  * Used by the native iOS/Android WebViews; the web desktop iframe runs the same
  * steps individually in EmailFrame.buildSrcDoc.
  *
- * @param {string} html  sanitized email body HTML
+ * @param {string} html  email body HTML (untrusted)
  * @param {{ block?: boolean }} [opts]  block remote content first (default true)
  * @returns {{ html: string, hasQuote: boolean, hasSignature: boolean, quotesOnly: boolean, blockedCount: number }}
  */
@@ -43,10 +45,12 @@ export function processBody(html, opts = {}) {
   let blockedCount = 0;
 
   // Always parse: unwrap a <pre>-wrapped HTML document (else `white-space:pre`
-  // blows the layout out to thousands of px wide), then optionally block remote
+  // blows the layout out to thousands of px wide), strip active content (the
+  // native readers have no other sanitizer), then optionally block remote
   // content on the same tree.
   const doc = new DOMParser().parseFromString(html, 'text/html');
   unwrapWrappedHtml(doc.body);
+  stripActiveContent(doc.body);
   if (block) {
     blockedCount = blockRemoteContent(doc.body);
   }

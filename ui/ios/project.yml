@@ -293,6 +293,8 @@ targets:
       # The live voice session's wire format: pure Foundation.
       - path: Sources/Audio/Live/LiveWire.swift
       - path: Sources/Views/EmailReaderCSS.swift
+      # Which navigations the mail body web view allows: Foundation + WebKit types only.
+      - path: Sources/Views/MailBodyNavigation.swift
       # Meeting-alarm selection rules + the model they read. Both are pure
       # Foundation/SwiftUI, so they compile in the hostless target (MeetingAlarms
       # itself isn't here — it needs the notification centre and the engine).

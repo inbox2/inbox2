@@ -127,6 +127,8 @@ dependencies {
     // Instrumented rendering harness (EmailBodyRenderingTest): runs the shipped
     // email-body bundle in a real WebView on the emulator/device. Direct coordinates
     // — these aren't in the version catalog.
+    // JVM unit tests (src/test): pure functions only, no device.
+    testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:core:1.6.1")
