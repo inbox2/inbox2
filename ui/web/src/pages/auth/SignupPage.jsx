@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { PASSWORD_MIN_LENGTH, PASSWORD_HINT } from '../../lib/password';
 import { Link, useNavigate, useLocation } from 'react-router';
 import useAuth from '../../hooks/useAuth';
 import api from '../../lib/api';
@@ -143,6 +144,8 @@ export default function SignupPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Create a password"
+            hint={PASSWORD_HINT}
+            minLength={PASSWORD_MIN_LENGTH}
             autoComplete="new-password"
             required
           />

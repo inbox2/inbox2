@@ -113,7 +113,8 @@ class ApiClient {
     // Demo mode is read-only against MX: no sends, no status write-backs, no
     // settings changes. Refused here rather than per call site — this is the one
     // door every MX write goes through. Auth (login/refresh) still has to work.
-    if (method !== 'GET' && isDemoMode() && !path.startsWith('/auth/')) {
+    // A cable ticket is sign-in for the socket, like /auth/, and saves nothing.
+    if (method !== 'GET' && isDemoMode() && !path.startsWith('/auth/') && path !== '/cable-tickets') {
       log.warn('API', `${method} ${path} blocked — demo data is on`);
       throw statusError('Demo data is on, so nothing is saved. Press ⇧⌘D to turn it off.', 403);
     }

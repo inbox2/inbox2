@@ -9,7 +9,7 @@ describe('otp card helpers', () => {
   });
 
   it('names the site: the link host, else the sender domain', () => {
-    expect(siteIconUrl({ link: 'https://husttle.com/x', host: 'husttle.com' })).toBe('https://husttle.com/favicon.ico');
+    expect(siteIconUrl({ link: 'https://orchard.example/x', host: 'orchard.example' })).toBe('https://orchard.example/favicon.ico');
     expect(siteIconUrl({ code: '1234' }, 'noreply@messy.sh')).toBe('https://messy.sh/favicon.ico');
     expect(siteIconUrl({ code: '1234' }, '')).toBeNull();
     // Every mail card asks now, not just sign-in ones

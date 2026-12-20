@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PASSWORD_MIN_LENGTH, PASSWORD_HINT } from '../../lib/password';
 import { MgmtModal, MgmtButton } from '../../components/management';
 import api from '../../lib/api';
 import log from '../../lib/log';
@@ -8,7 +9,6 @@ import styles from './adminShared.module.css';
  * current password (server re-auths); confirms the new one matches client-side
  * before sending. Mirrors the InviteMxModal shape (shared modal* styles). */
 
-const MIN_LENGTH = 8;
 
 export default function ChangePasswordModal({ onClose }) {
   const [current, setCurrent] = useState('');
@@ -21,7 +21,7 @@ export default function ChangePasswordModal({ onClose }) {
 
   const submit = async () => {
     if (busy) return;
-    if (next.length < MIN_LENGTH) { setError(`New password must be at least ${MIN_LENGTH} characters.`); return; }
+    if (next.length < PASSWORD_MIN_LENGTH) { setError(`New password must be at least ${PASSWORD_MIN_LENGTH} characters.`); return; }
     if (next !== confirm) { setError("The new passwords don't match."); return; }
     setError('');
     setBusy(true);
@@ -87,7 +87,7 @@ export default function ChangePasswordModal({ onClose }) {
               value={next}
               onChange={(e) => setNext(e.target.value)}
               autoComplete="new-password"
-              placeholder={`At least ${MIN_LENGTH} characters`}
+              placeholder={PASSWORD_HINT}
             />
           </label>
           {next && (

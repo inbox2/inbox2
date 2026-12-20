@@ -19,7 +19,8 @@ module OauthProvider
   GOOGLE_SCOPES = %w[
     https://www.googleapis.com/auth/gmail.modify
     https://www.googleapis.com/auth/calendar.events
-    https://www.googleapis.com/auth/calendar.calendarlist.readonly
+    https://www.googleapis.com/auth/calendar.calendars
+    https://www.googleapis.com/auth/calendar.calendarlist
     email
     profile
   ].freeze

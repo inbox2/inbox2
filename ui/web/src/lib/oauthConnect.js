@@ -29,7 +29,7 @@ export async function onOAuthCallback(eventName, { onStart, onAccount, onError }
   return listen(eventName, async (event) => {
     try {
       onStart?.();
-      onAccount(await invoke('finish_oauth_connect', { callbackUrl: event.payload?.url || '' }));
+      await onAccount(await invoke('finish_oauth_connect', { callbackUrl: event.payload?.url || '' }));
     } catch (err) {
       onError(err);
     }
@@ -39,7 +39,8 @@ export async function onOAuthCallback(eventName, { onStart, onAccount, onError }
 const GOOGLE_SCOPE_LABEL = {
   'https://www.googleapis.com/auth/gmail.modify': 'your mail',
   'https://www.googleapis.com/auth/calendar.events': 'your calendar events',
-  'https://www.googleapis.com/auth/calendar.calendarlist.readonly': 'your list of calendars',
+  'https://www.googleapis.com/auth/calendar.calendars': 'your calendars',
+  'https://www.googleapis.com/auth/calendar.calendarlist': 'your list of calendars',
   email: 'your email address',
   profile: 'your name and picture',
 };
@@ -64,7 +65,7 @@ export function missingGooglePermissions(err) {
 export function oauthErrorText(err) {
   const missing = missingGooglePermissions(err);
   if (missing) {
-    return `Google did not give inbox2 access to ${missing.join(', ') || 'everything it needs'}. Try again and tick every box.`;
+    return `Google did not give inbox2 access to ${new Intl.ListFormat('en', { type: 'conjunction' }).format(missing) || 'everything it needs'}. Try again and tick every box.`;
   }
   const text = typeof err === 'string' ? err : (err?.message || '');
   if (!text || proxyBody(err) || /HTTP \d/.test(text)) return "Sign-in didn't finish. Try again.";

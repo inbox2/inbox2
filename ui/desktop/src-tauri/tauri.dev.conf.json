@@ -5,6 +5,15 @@
   "build": {
     "beforeBuildCommand": "cd ../web && VITE_API_ORIGIN=http://localhost:4000 VITE_ACCOUNT_URL=http://localhost:4173 yarn build"
   },
+  "app": {
+    "security": {
+      "csp": {
+        "img-src": "'self' data: blob: https: wamedia: discordmedia: http://wamedia.localhost http://discordmedia.localhost http://localhost:*",
+        "media-src": "'self' data: blob: wamedia: discordmedia: http://wamedia.localhost http://discordmedia.localhost https://*.r2.cloudflarestorage.com http://localhost:*",
+        "connect-src": "'self' ipc: http://ipc.localhost data: blob: wamedia: http://wamedia.localhost https://api.inbox2.com wss://api.inbox2.com https://*.r2.cloudflarestorage.com http://localhost:* ws://localhost:*"
+      }
+    }
+  },
   "plugins": {
     "deep-link": {
       "desktop": {

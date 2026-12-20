@@ -15,7 +15,7 @@ RSpec.describe "Api::V1::GoogleOauthProxy", type: :request do
   # What Google answers when the person granted everything (long userinfo forms).
   let(:full_scope) do
     "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events " \
-      "https://www.googleapis.com/auth/calendar.calendarlist.readonly " \
+      "https://www.googleapis.com/auth/calendar.calendars https://www.googleapis.com/auth/calendar.calendarlist " \
       "https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile openid"
   end
 

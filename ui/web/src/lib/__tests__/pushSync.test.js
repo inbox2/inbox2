@@ -25,8 +25,8 @@ beforeEach(async () => {
   pushSync = (await import('../pushSync')).default;
 });
 
-const signal = { type: 'channel_sync', provider: 'gmail', email: 'Waseem@Lalaaji.com' };
-const account = { key: 'acc_1', email_address: 'waseem@lalaaji.com', provider_type: 'gmail' };
+const signal = { type: 'channel_sync', provider: 'gmail', email: 'Robin@Orchard.example' };
+const account = { key: 'acc_1', email_address: 'robin@orchard.example', provider_type: 'gmail' };
 
 describe('pushSync deferred signals', () => {
   it('replays a signal that arrived before the accounts hydrated', async () => {

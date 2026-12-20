@@ -1,0 +1,107 @@
+/* Calendar management in the sidebar: row menus, the Hidden group, errors. */
+
+.rowMenu {
+  margin-left: auto;
+  flex-shrink: 0;
+  display: inline-flex;
+}
+
+/* A solid dot and plain text: no tinted banner. */
+.error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+}
+
+.errorInList {
+  margin: 0;
+  padding: var(--space-1h) var(--space-3) var(--space-1h) var(--space-5);
+}
+
+.errorDot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: var(--radius-full);
+  background: var(--accent-danger);
+}
+
+.errorText {
+  flex: 1;
+  min-width: 0;
+}
+
+.reconnect {
+  flex-shrink: 0;
+  font-size: var(--text-xs);
+  padding: var(--space-1) var(--space-3);
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--radius-full);
+  border: 2px solid transparent;
+  background: var(--swatch);
+  cursor: pointer;
+}
+
+.swatchOn {
+  border-color: var(--text-primary);
+}
+
+.swatch:focus-visible {
+  outline: none;
+  box-shadow: var(--glow-focus);
+}
+
+.hiddenToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1h) var(--space-3) var(--space-1h) var(--space-5);
+  border: 0;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.hiddenToggle:hover {
+  color: var(--text-primary);
+}
+
+.hiddenToggle:focus-visible {
+  outline: none;
+  box-shadow: var(--glow-focus);
+}
+
+.hiddenRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-6);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.hiddenName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

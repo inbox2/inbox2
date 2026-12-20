@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { PASSWORD_MIN_LENGTH, PASSWORD_HINT } from '../../lib/password';
 import { useSearchParams, useNavigate } from 'react-router';
 import api from '../../lib/api';
 import AuthLayout from '../../components/AuthLayout/AuthLayout';
@@ -92,6 +93,8 @@ export default function AcceptInvitePage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="new-password"
+            placeholder={PASSWORD_HINT}
+            minLength={PASSWORD_MIN_LENGTH}
             required
           />
         </div>

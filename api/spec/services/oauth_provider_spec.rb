@@ -8,7 +8,8 @@ RSpec.describe OauthProvider do
     expect(described_class::GOOGLE_SCOPES).to eq(%w[
       https://www.googleapis.com/auth/gmail.modify
       https://www.googleapis.com/auth/calendar.events
-      https://www.googleapis.com/auth/calendar.calendarlist.readonly
+      https://www.googleapis.com/auth/calendar.calendars
+      https://www.googleapis.com/auth/calendar.calendarlist
       email
       profile
     ])
@@ -26,7 +27,8 @@ RSpec.describe OauthProvider do
               "https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile"
     expect(described_class.missing_google_scopes(granted)).to eq(%w[
       https://www.googleapis.com/auth/calendar.events
-      https://www.googleapis.com/auth/calendar.calendarlist.readonly
+      https://www.googleapis.com/auth/calendar.calendars
+      https://www.googleapis.com/auth/calendar.calendarlist
     ])
     expect(described_class.missing_google_scopes(nil)).to eq(described_class::GOOGLE_SCOPES)
   end

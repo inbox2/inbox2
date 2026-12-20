@@ -45,7 +45,20 @@
     ],
     "macOSPrivateApi": true,
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com",
+        "style-src": "'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src": "'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net",
+        "img-src": "'self' data: blob: https: wamedia: discordmedia: http://wamedia.localhost http://discordmedia.localhost",
+        "media-src": "'self' data: blob: wamedia: discordmedia: http://wamedia.localhost http://discordmedia.localhost https://*.r2.cloudflarestorage.com",
+        "connect-src": "'self' ipc: http://ipc.localhost data: blob: wamedia: http://wamedia.localhost https://api.inbox2.com wss://api.inbox2.com https://*.r2.cloudflarestorage.com",
+        "frame-src": "'self' blob: data: https://challenges.cloudflare.com",
+        "worker-src": "'self' blob:",
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "form-action": "'self'"
+      }
     }
   },
   "plugins": {

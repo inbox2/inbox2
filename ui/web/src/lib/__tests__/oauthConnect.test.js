@@ -10,7 +10,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 import { startOAuthConnect, onOAuthCallback, missingGooglePermissions, oauthErrorText } from '../oauthConnect';
 
 // What Rust hands the webview when the proxy answers 403 for an unticked permission.
-const DECLINED = 'Couldn\'t finish sign-in: HTTP 403 {"errors":[{"message":"Google did not grant: https://www.googleapis.com/auth/calendar.events, https://www.googleapis.com/auth/calendar.calendarlist.readonly"}],"status":403,"code":"insufficient_scope"}';
+const DECLINED = 'Couldn\'t finish sign-in: HTTP 403 {"errors":[{"message":"Google did not grant: https://www.googleapis.com/auth/calendar.events, https://www.googleapis.com/auth/calendar.calendarlist"}],"status":403,"code":"insufficient_scope"}';
 
 beforeEach(() => invokeMock.mockReset());
 
@@ -34,7 +34,7 @@ describe('oauthConnect', () => {
 
   it('names the permissions a person unticked', () => {
     expect(missingGooglePermissions(DECLINED)).toEqual(['your calendar events', 'your list of calendars']);
-    expect(oauthErrorText(DECLINED)).toBe('Google did not give inbox2 access to your calendar events, your list of calendars. Try again and tick every box.');
+    expect(oauthErrorText(DECLINED)).toBe('Google did not give inbox2 access to your calendar events and your list of calendars. Try again and tick every box.');
     expect(missingGooglePermissions("Sign-in didn't match. Try again.")).toBeNull();
   });
 

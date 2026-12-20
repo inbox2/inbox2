@@ -78,6 +78,9 @@ export default function useCalendarEvents(orgSlug) {
             allCalendars.push({
               id: row.key, name: row.name, color: row.color, source: row.source,
               is_primary: !!row.is_primary, is_visible: row.is_visible !== 0,
+              // A Google calendar the person took off their list: the engine
+              // stores it as is_visible = 0 and syncs none of its events.
+              hidden: row.source === 'google' && row.is_visible === 0,
               // is_writable is null on rows written before the column existed;
               // treat unknown as writable and let the provider 403 decide.
               is_writable: row.is_writable !== 0,
@@ -106,7 +109,10 @@ export default function useCalendarEvents(orgSlug) {
     }
 
     loadCalendars();
-    return () => { cancelled = true; };
+    // A calendar created, renamed, recoloured, hidden or deleted on a connected
+    // account arrives as 'calendar-changed', like its events do.
+    const unsub = syncManager.on('calendar-changed', loadCalendars);
+    return () => { cancelled = true; unsub?.(); };
   }, [orgSlug, setCalendars]);
 
   // ── Core fetch — kept in a ref so sync/visibility handlers always ─────

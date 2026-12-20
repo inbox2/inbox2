@@ -10,8 +10,13 @@ import { ToolbarButton } from '../ToolbarGroup';
 import AccountSwitcher, { ProviderIcon } from '../AccountSwitcher/AccountSwitcher';
 import Checkbox from '../Checkbox/Checkbox';
 import Icon from '../Icon';
+import Button from '../Button/Button';
 import { PROVIDER } from '../../lib/providerTypes';
 import { pastelFor } from '../../lib/calendarColors';
+import { isTauri } from '../../lib/tauri';
+import { AccountCalendarMenu, CalendarRowMenu, CalendarTaskDialog, ManageError } from './CalendarManage';
+import { runCalendar } from '../../lib/calendarManage';
+import manage from './CalendarManage.module.css';
 import styles from './CalendarSidebar.module.css';
 
 const VIEW_OPTIONS = [
@@ -22,7 +27,7 @@ const VIEW_OPTIONS = [
   { key: 'agenda', label: 'Agenda', icon: 'list.bullet' },
 ];
 
-export default function CalendarSidebar({ width, accounts, onNewEvent, onEventClick, onNewZone, onZoneClick }) {
+export default function CalendarSidebar({ width, accounts, onNewEvent, onEventClick, onNewZone, onZoneClick, onReconnect }) {
   const view = useCalendarStore(s => s.view);
   const setView = useCalendarStore(s => s.setView);
   const currentDate = useCalendarStore(s => s.currentDate);
@@ -33,6 +38,16 @@ export default function CalendarSidebar({ width, accounts, onNewEvent, onEventCl
   const toggleCalendarVisibility = useCalendarStore(s => s.toggleCalendarVisibility);
   const activeAccountKey = useCalendarStore(s => s.activeAccountKey);
   const setActiveAccountKey = useCalendarStore(s => s.setActiveAccountKey);
+
+  // Calendar management (Google accounts on the desktop): the open dialog, the
+  // error of a menu action per account, and which Hidden groups are open.
+  const [task, setTask] = useState(null);
+  const [manageErrors, setManageErrors] = useState({});
+  const [hiddenOpen, setHiddenOpen] = useState({});
+  const direct = async (accountKey, call) => {
+    const failed = await runCalendar(call);
+    setManageErrors(prev => ({ ...prev, [accountKey]: failed }));
+  };
 
   // Live clock — ticks every 60s (CSS handles colon blink), pauses when tab hidden
   const [now, setNow] = useState(new Date());
@@ -94,10 +109,16 @@ export default function CalendarSidebar({ width, accounts, onNewEvent, onEventCl
           providerType: acct ? acct.provider_type : (cal.source === 'google' ? PROVIDER.GMAIL : cal.source),
           iconUrl: acct?.icon_url || null,
           avatarUrl: acct?.avatar_url || null,
+          // Only the engine's Google adapter can manage calendars; the web
+          // app has no engine at all.
+          accountKey: acct && acct.provider_type === PROVIDER.GMAIL && isTauri() ? acct.key : null,
           calendars: [],
+          hidden: [],
         });
       }
-      groups.get(groupKey).calendars.push(cal);
+      const group = groups.get(groupKey);
+      // A calendar taken off the Google list sits in the group's Hidden list.
+      (cal.hidden && group.accountKey ? group.hidden : group.calendars).push(cal);
     }
     return Array.from(groups.values());
   }, [calendars, accounts]);
@@ -211,6 +232,9 @@ export default function CalendarSidebar({ width, accounts, onNewEvent, onEventCl
                 <Checkbox checked={allVisible} readOnly />
                 <ProviderIcon type={group.providerType} iconUrl={group.iconUrl} avatarUrl={group.avatarUrl} size={16} />
                 <span className={styles.sourceName}>{group.label}</span>
+                {group.accountKey && (
+                  <AccountCalendarMenu label={group.label} onTask={(kind) => setTask({ kind, accountKey: group.accountKey })} />
+                )}
               </div>
               <div className={styles.calendarList}>
                 {group.calendars.map(cal => (
@@ -218,13 +242,59 @@ export default function CalendarSidebar({ width, accounts, onNewEvent, onEventCl
                     <Checkbox checked={visibleCalendarIds.has(cal.id)} readOnly />
                     <span className={styles.calendarDot} ref={n => n && n.style.setProperty('--dot-color', cal.color)} />
                     <span className={styles.calendarName}>{cal.name}</span>
+                    {group.accountKey && (
+                      <CalendarRowMenu
+                        cal={cal}
+                        onTask={(kind) => setTask({ kind, accountKey: group.accountKey, cal })}
+                        onHide={() => direct(group.accountKey, p => p.setCalendarAppearance({
+                          accountKey: group.accountKey, calendarProviderId: cal._providerId, appearance: { hidden: true },
+                        }))}
+                        onUnsubscribe={() => direct(group.accountKey, p => p.unsubscribeCalendar({
+                          accountKey: group.accountKey, calendarProviderId: cal._providerId,
+                        }))}
+                      />
+                    )}
                   </div>
                 ))}
+                {group.hidden.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      className={manage.hiddenToggle}
+                      aria-expanded={!!hiddenOpen[group.key]}
+                      onClick={() => setHiddenOpen(prev => ({ ...prev, [group.key]: !prev[group.key] }))}
+                    >
+                      <Icon name={hiddenOpen[group.key] ? 'chevron.down' : 'chevron.right'} size={10} />
+                      <span>Hidden ({group.hidden.length})</span>
+                    </button>
+                    {hiddenOpen[group.key] && group.hidden.map(cal => (
+                      <div key={cal.id} className={manage.hiddenRow}>
+                        <span className={manage.hiddenName}>{cal.name}</span>
+                        <Button
+                          variant="link"
+                          aria-label={`Show ${cal.name}`}
+                          onClick={() => direct(group.accountKey, p => p.setCalendarAppearance({
+                            accountKey: group.accountKey, calendarProviderId: cal._providerId, appearance: { hidden: false },
+                          }))}
+                        >
+                          Show
+                        </Button>
+                      </div>
+                    ))}
+                  </>
+                )}
+                {group.accountKey && manageErrors[group.accountKey] && (
+                  <div className={manage.errorInList}>
+                    <ManageError error={manageErrors[group.accountKey]} onReconnect={() => onReconnect?.(group.accountKey)} />
+                  </div>
+                )}
               </div>
             </div>
           );
         })}
       </div>
+
+      {task && <CalendarTaskDialog task={task} onClose={() => setTask(null)} onReconnect={(key) => onReconnect?.(key)} />}
     </div>
   );
 }

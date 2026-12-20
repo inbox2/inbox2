@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PASSWORD_MIN_LENGTH, PASSWORD_HINT } from '../../lib/password';
 import { Link, useSearchParams, useNavigate } from 'react-router';
 import api from '../../lib/api';
 import { ManagementLayout, MgmtAuthCard, MgmtField, MgmtButton } from '../../components/management';
@@ -40,6 +41,8 @@ export default function ResetPasswordPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Create a new password"
+            hint={PASSWORD_HINT}
+            minLength={PASSWORD_MIN_LENGTH}
             autoComplete="new-password"
             autoFocus
             required

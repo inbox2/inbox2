@@ -32,8 +32,8 @@ export default function GoogleDisclosure({ onContinue, onBack, error }) {
       <h2 className={styles.title}>Connect your Google account</h2>
       {error && <p className={styles.error} role="alert">{error}</p>}
       <p className={styles.text}>
-        You let inbox2 read and change your mail and your calendar events, and read your list of
-        calendars. Your mail stays on this device.
+        You let inbox2 read and change your mail, your calendar events and your calendars. Your
+        mail stays on this device.
       </p>
       <p className={styles.text}>
         inbox2&apos;s servers receive your Gmail address, so new mail reaches you at once. On iPhone

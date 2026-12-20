@@ -9,6 +9,7 @@ import Button from '../../components/Button/Button';
 import Icon from '../../components/Icon';
 import ExportMyDisk from './ExportMyDisk';
 import ImportMail from './ImportMail';
+import DeleteAccountDialog from './DeleteAccountDialog';
 import SearchSelect from '../../components/SearchSelect/SearchSelect';
 import { LANGUAGES } from '../../lib/languages';
 import styles from './settings.module.css';
@@ -24,6 +25,7 @@ export default function AccountSettings() {
   const [uploading, setUploading] = useState(false);
   const [saved, flashSaved] = useTransientFlag();
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const fileRef = useRef(null);
   const isDesktop = isTauri();
 
@@ -65,6 +67,14 @@ export default function AccountSettings() {
         await invoke('clear_local_data');
       } catch { /* deletion failed — fall through to the login screen */ }
     }
+    navigate('/login', { replace: true });
+  };
+
+  // After the delete (the server already ended the session), and for "Sign in
+  // again": drop the local session and go to the login page.
+  const signOutToLogin = async () => {
+    setDeleteOpen(false);
+    try { await logout(); } catch { /* best-effort */ }
     navigate('/login', { replace: true });
   };
 
@@ -158,7 +168,19 @@ export default function AccountSettings() {
             Clear data &amp; log out
           </Button>
         </div>
+        <div className={`${styles.dangerZoneRow} ${styles.dangerZoneRowNext}`}>
+          <div>
+            <span className={styles.tablePrimary}>Delete account</span>
+            <span className={styles.tableSecondary}>Removes you from inbox2 for good.</span>
+          </div>
+          <Button variant="danger" className={styles.dangerZoneBtn} onClick={() => setDeleteOpen(true)}>
+            Delete account
+          </Button>
+        </div>
       </div>
+      {deleteOpen && (
+        <DeleteAccountDialog onDeleted={signOutToLogin} onSignInAgain={signOutToLogin} onCancel={() => setDeleteOpen(false)} />
+      )}
       <ConfirmDialog
         open={clearConfirmOpen}
         title="Clear all local data?"

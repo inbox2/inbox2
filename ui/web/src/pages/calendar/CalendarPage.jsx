@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { useLocation, useParams, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
@@ -128,6 +128,7 @@ export default function CalendarPage() {
   const { orgSlug, eventId } = useParams();
   const { key: locationKey } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const { organizations, user } = useAuth();
   const currentOrg = organizations?.find(o => o.slug === orgSlug || o.id === orgSlug);
   const orgId = currentOrg?.id || orgSlug;
@@ -249,7 +250,7 @@ export default function CalendarPage() {
       // Writable AND ours: a calendar someone transferred or shared with write
       // access still shows its events, but it is not somewhere to put your own
       // meetings, so it stays out of this picker.
-      .filter(c => c.is_writable !== false && c.is_owned !== false)
+      .filter(c => c.is_writable !== false && c.is_owned !== false && !c.hidden)
       .map((c) => {
         const acct = c._accountKey ? acctByKey.get(c._accountKey) : null;
         // An MX calendar has no account row of its own — say which domain it
@@ -789,6 +790,8 @@ export default function CalendarPage() {
         <CalendarSidebar
           width={sidebarWidth}
           accounts={allAccounts}
+          // The same reconnect flow as the "Sign-in expired" prompt (useReauthAlert).
+          onReconnect={(key) => navigate(`/${orgSlug}/settings?section=accounts&reconnect=${encodeURIComponent(key)}`)}
           onNewEvent={() => {
             setEditorReadOnly(false);
             setEditorDefaults({ start_at: new Date().toISOString(), end_at: new Date(Date.now() + 3600000).toISOString() });

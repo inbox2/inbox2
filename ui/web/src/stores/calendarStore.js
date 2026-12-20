@@ -25,9 +25,16 @@ const useCalendarStore = create((set, get) => ({
   setActiveAccountKey: (key) => set({ activeAccountKey: key }),
 
   // Calendar actions
-  setCalendars: (calendars) => set({
-    calendars,
-    visibleCalendarIds: new Set(calendars.filter(c => c.is_visible).map(c => c.id)),
+  // A reload (each calendar sync sends one) keeps the boxes the person ticked
+  // or cleared; a calendar that is new, or whose own default changed (hidden,
+  // shown again), takes that default.
+  setCalendars: (calendars) => set((state) => {
+    const before = new Map(state.calendars.map(c => [c.id, c]));
+    const on = (c) => {
+      const old = before.get(c.id);
+      return old && !!old.is_visible === !!c.is_visible ? state.visibleCalendarIds.has(c.id) : !!c.is_visible;
+    };
+    return { calendars, visibleCalendarIds: new Set(calendars.filter(on).map(c => c.id)) };
   }),
 
   toggleCalendarVisibility: (calId) => set((state) => {
