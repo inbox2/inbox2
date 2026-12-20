@@ -4,7 +4,7 @@
 # smtp deployment runs the same image with command ["/smtp"]).
 # Pure Go (no cgo), so a distroless static base is enough.
 
-FROM golang:1.26-alpine AS build
+FROM golang:1.26.12-alpine AS build
 WORKDIR /src
 
 # Cache deps first.

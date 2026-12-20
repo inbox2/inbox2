@@ -14,7 +14,7 @@
 
 ARG RUBY_VERSION=3.4.10
 
-FROM golang:1.26-alpine AS mta
+FROM golang:1.26.12-alpine AS mta
 WORKDIR /src
 COPY mta/go.mod mta/go.sum ./
 RUN go mod download

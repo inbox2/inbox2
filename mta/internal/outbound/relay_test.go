@@ -1,6 +1,7 @@
 package outbound_test
 
 import (
+	"errors"
 	"io"
 	"net"
 	"net/smtp"
@@ -156,7 +157,9 @@ func TestRelay_RemoteRejectComesBackAsIs(t *testing.T) {
 	defer srv.Close()
 
 	err = relaySend(rl.Addr().String(), "s3cret", "a@pl-bounces.acme.com", "gone@example.com", "x\r\n")
-	if smtpCode(err) != 550 || !strings.HasSuffix(err.Error(), "5.1.1 no such user here [remote 127.0.0.1]") {
+	// The reply text itself: the standard client quotes it in Error() since Go 1.26.4.
+	var reply *textproto.Error
+	if !errors.As(err, &reply) || reply.Code != 550 || reply.Msg != "5.1.1 no such user here [remote 127.0.0.1]" {
 		t.Errorf("got %v, want the remote's 550 5.1.1 no such user here, marked [remote 127.0.0.1]", err)
 	}
 }

@@ -19,10 +19,15 @@ func TestNewFromWriter(t *testing.T) {
 	logger.RcptTo("203.0.113.42", "support@acme.com", "acme.com", "org_abc", 1.2)
 	logger.RcptReject("203.0.113.42", "user@bad.com", "bad.com", 550, "no such domain")
 	logger.AuthResult("203.0.113.42", "<test@example.com>", "pass", "none", "pass", "none", 5.3)
-	logger.DataAccepted("203.0.113.42", "sender@example.com", []string{"support@acme.com"}, 4096, "<test@example.com>", "Hello World", 1, 12.5)
+	logger.DataAccepted("203.0.113.42", "sender@example.com", []string{"support@acme.com"}, 4096, "<test@example.com>", 1, 12.5)
 	logger.ServerStop()
 
 	out := buf.String()
+
+	// Mail content stays out of the log: the acceptance line has no subject field.
+	if strings.Contains(out, "subject") {
+		t.Errorf("log output carries a subject field: %s", out)
+	}
 
 	// Verify key events are present
 	for _, want := range []string{
@@ -67,7 +72,7 @@ func TestNewWithLogFile(t *testing.T) {
 	logger.ServerStart(":4025", "mx.test", "nats://localhost:4222", true)
 	logger.NATSConnected("nats://localhost:4222")
 	logger.MailFrom("10.0.0.1", "alice@example.com")
-	logger.DataAccepted("10.0.0.1", "alice@example.com", []string{"bob@acme.com"}, 2048, "<msg-1@test>", "Test subject", 1, 3.7)
+	logger.DataAccepted("10.0.0.1", "alice@example.com", []string{"bob@acme.com"}, 2048, "<msg-1@test>", 1, 3.7)
 	logger.ServerStop()
 	logger.Close()
 

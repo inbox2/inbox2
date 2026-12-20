@@ -429,7 +429,10 @@ func classifySMTPError(result *DeliveryResult, err error) *DeliveryResult {
 	var protoErr *textproto.Error
 	if errors.As(err, &protoErr) {
 		result.SMTPCode = fmt.Sprintf("%d", protoErr.Code)
-		result.ResponseMessage = err.Error()
+		// Go 1.26.4 and later quote the reply text in textproto.Error.Error(). The
+		// status consumer and the relay reply need the remote's own text: "550 5.1.1 ...".
+		result.ResponseMessage = strings.Replace(err.Error(), protoErr.Error(),
+			fmt.Sprintf("%03d %s", protoErr.Code, protoErr.Msg), 1)
 		if protoErr.Code >= 500 && protoErr.Code < 600 {
 			result.Result = "permanent_failure"
 		} else {

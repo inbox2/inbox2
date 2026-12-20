@@ -122,14 +122,13 @@ func (l *Logger) RcptReject(clientIP, to, domain string, code int, reason string
 	)
 }
 
-func (l *Logger) DataAccepted(clientIP, from string, rcptTo []string, sizeBytes int64, messageID, subject string, domainCount int, durationMs float64) {
+func (l *Logger) DataAccepted(clientIP, from string, rcptTo []string, sizeBytes int64, messageID string, domainCount int, durationMs float64) {
 	l.s.Info("smtp.data_accepted",
 		"client_ip", clientIP,
 		"from", from,
 		"to", rcptTo,
 		"size_bytes", sizeBytes,
 		"message_id", messageID,
-		"subject", truncate(subject, 80),
 		"domains", domainCount,
 		"duration_ms", durationMs,
 	)
@@ -233,13 +232,6 @@ func (l *Logger) Info(msg string, args ...any) {
 // DurationMs converts a duration to milliseconds with one decimal.
 func DurationMs(d time.Duration) float64 {
 	return float64(d.Microseconds()) / 1000.0
-}
-
-func truncate(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	return s[:max] + "..."
 }
 
 // multiHandler fans out log records to multiple slog.Handlers.

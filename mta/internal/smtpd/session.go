@@ -231,7 +231,6 @@ func (s *Session) Data(r io.Reader) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	anySealed := false
 	for domain, addrs := range byDomain {
 		info := infoByDomain[domain]
 		receivedAt := time.Now().UTC()
@@ -308,7 +307,6 @@ func (s *Session) Data(r io.Reader) error {
 					s.backend.log.Warn("seal.triage_publish_failed", "domain", domain, "error", err.Error())
 				}
 				s.backend.log.NATSPublish(domain, parsed.MessageID, len(finalRaw), mxlog.DurationMs(time.Since(pubStart)))
-				anySealed = true
 				continue
 			}
 		}
@@ -355,13 +353,8 @@ func (s *Session) Data(r io.Reader) error {
 		s.backend.log.NATSPublish(domain, parsed.MessageID, len(finalRaw), mxlog.DurationMs(time.Since(pubStart)))
 	}
 
-	// Subject is scrubbed from the acceptance log when any recipient domain is
-	// sealed — logs are a durable plaintext store (docs/E2EE.md Phase C).
-	loggedSubject := parsed.Subject
-	if anySealed {
-		loggedSubject = "[sealed]"
-	}
-	s.backend.log.DataAccepted(s.clientIP, s.mailFrom, allAddrs, n, parsed.MessageID, loggedSubject, len(byDomain), mxlog.DurationMs(time.Since(dataStart)))
+	// The subject is mail content: it never goes in the acceptance log.
+	s.backend.log.DataAccepted(s.clientIP, s.mailFrom, allAddrs, n, parsed.MessageID, len(byDomain), mxlog.DurationMs(time.Since(dataStart)))
 	metrics.Inc("mx_messages_accepted_total")
 	metrics.Add("mx_message_bytes_total", n)
 	return nil

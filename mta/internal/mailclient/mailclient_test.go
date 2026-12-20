@@ -5,6 +5,7 @@ import (
 	"container/list"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/smtp"
+	"net/textproto"
 	"slices"
 	"strconv"
 	"strings"
@@ -370,7 +372,16 @@ func (r *rig) client(t *testing.T, h *imapclient.UnilateralDataHandler) *imapcli
 
 func wantNo(t *testing.T, err error, contains string) {
 	t.Helper()
-	if err == nil || !strings.Contains(err.Error(), contains) {
+	if err == nil {
+		t.Fatalf("want an error containing %q, got nil", contains)
+	}
+	got := err.Error()
+	// The standard SMTP client quotes the reply text since Go 1.26.4: compare the reply itself.
+	var reply *textproto.Error
+	if errors.As(err, &reply) {
+		got = fmt.Sprintf("%03d %s", reply.Code, reply.Msg)
+	}
+	if !strings.Contains(got, contains) {
 		t.Fatalf("want an error containing %q, got %v", contains, err)
 	}
 }
