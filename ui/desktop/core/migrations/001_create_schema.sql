@@ -249,7 +249,6 @@ CREATE TABLE IF NOT EXISTS external_accounts (
   avatar_url TEXT,
   -- Whether this account's credentials are mirrored to the zero-knowledge cloud
   -- vault (see docs/E2EE.md). Off by default; flipped on by the add-account toggle.
-  cloud_backup_enabled INTEGER DEFAULT 0,
   -- Open tracking (docs/Open-Tracking.md): per-channel opt-in. When on, sends get
   -- a pixel injected client-side; opens are collected server-side and polled back.
   -- track_domain NULL = use the inbox2 default host (derived from the API base).
@@ -295,36 +294,9 @@ CREATE TABLE IF NOT EXISTS external_account_credentials (
   account_key TEXT NOT NULL UNIQUE,
   encrypted_data BLOB NOT NULL,
   nonce BLOB NOT NULL,
-  -- Cloud-vault backup bookkeeping (see docs/E2EE.md). `backup_dirty` marks the
-  -- row as needing (re)upload — set on create + token refresh, cleared once the
-  -- engine drains it. `backup_version` mirrors the server blob_version.
-  backed_up_at TEXT,
-  backup_version INTEGER DEFAULT 0,
-  backup_dirty INTEGER DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (account_key) REFERENCES external_accounts(key) ON DELETE CASCADE
-);
-
--- Single-row local state for the zero-knowledge credential vault (docs/E2EE.md).
--- Caches the two wrapped DEK copies + Argon params so the device can re-unlock at
--- boot via the OS-keychain copy without re-deriving from the password. The DEK
--- itself lives only in memory after unlock — never on disk in the clear.
--- `bound_user_id` ties the vault to one inbox2 identity so a sign-out / account
--- switch can invalidate it (preventing identity A's tokens leaking into B's vault).
-CREATE TABLE IF NOT EXISTS vault_state (
-  id INTEGER PRIMARY KEY CHECK (id = 1),
-  enabled INTEGER NOT NULL DEFAULT 0,
-  vault_key TEXT,
-  bound_user_id TEXT,
-  device_wrapped_dek BLOB,
-  device_wrapped_nonce BLOB,
-  passphrase_wrapped_dek BLOB,
-  passphrase_wrapped_nonce BLOB,
-  argon_salt BLOB,
-  argon_params TEXT,
-  created_at TEXT,
-  updated_at TEXT
 );
 
 -- App-level secrets (Rails auth token, third-party API keys), encrypted with the

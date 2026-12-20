@@ -140,6 +140,28 @@ impl RpcDispatch for EngineRpc {
                     .map_err(es)?;
                 serde_json::to_value(resp).map_err(es)
             }
+            // Sign-in with the state and PKCE verifier kept here (sync::oauth_flow).
+            // The caller runs the loopback listener and passes its redirect URI.
+            "oauth_connect_start" => {
+                let provider = sfield(&params, "provider_type")?;
+                let provider = inbox2_core::sync::model::ProviderType::from_str(&provider)
+                    .ok_or_else(|| format!("unknown provider: {provider}"))?;
+                let opt = |k: &str| params.get(k).and_then(Value::as_str);
+                let auth_url = h
+                    .block_on(e.oauth_begin(&provider, &sfield(&params, "redirect_uri")?, opt("login_hint"), opt("api_base")))
+                    .map_err(es)?;
+                Ok(json!({ "auth_url": auth_url }))
+            }
+            "oauth_connect_finish" => {
+                let resp = h
+                    .block_on(crate::sync::commands::finish_oauth_connect_on_engine(e, &sfield(&params, "callback_url")?))
+                    .map_err(es)?;
+                serde_json::to_value(resp).map_err(es)
+            }
+            "revoke_account_grant" => {
+                let status = h.block_on(e.revoke_account_grant(&sfield(&params, "account_key")?)).map_err(es)?;
+                Ok(json!({ "status": status }))
+            }
             "add_meta_account" => {
                 let request: crate::sync::commands::AddMetaAccountRequest =
                     serde_json::from_value(params).map_err(es)?;
@@ -212,50 +234,6 @@ impl RpcDispatch for EngineRpc {
             "deregister_push" => {
                 let ak = sfield(&params, "account_key")?;
                 h.block_on(e.deregister_push(&ak)).map_err(es)?;
-                Ok(Value::Null)
-            }
-
-            // ── credential vault (zero-knowledge cloud backup) ──
-            "vault_status" => serde_json::to_value(e.vault_status().map_err(es)?).map_err(es),
-            "enable_cloud_backup" => {
-                let pw = sfield(&params, "password")?;
-                let key = h.block_on(e.enable_cloud_backup(&pw)).map_err(es)?;
-                Ok(json!(key))
-            }
-            "disable_cloud_backup" => {
-                h.block_on(e.disable_cloud_backup()).map_err(es)?;
-                Ok(Value::Null)
-            }
-            "unlock_vault" => {
-                let pw = sfield(&params, "password")?;
-                h.block_on(e.unlock_vault(&pw)).map_err(es)?;
-                Ok(Value::Null)
-            }
-            "rotate_vault" => {
-                let pw = sfield(&params, "new_password")?;
-                h.block_on(e.rotate_vault(&pw)).map_err(es)?;
-                Ok(Value::Null)
-            }
-            "clear_vault_session" => {
-                e.clear_vault_session();
-                Ok(Value::Null)
-            }
-            "list_cloud_backed_credentials" => {
-                let metas = h.block_on(e.list_cloud_backups()).map_err(es)?;
-                serde_json::to_value(metas).map_err(es)
-            }
-            "restore_from_cloud" => {
-                let pw = sfield(&params, "password")?;
-                let n = h.block_on(e.restore_from_cloud(&pw)).map_err(es)?;
-                Ok(json!(n))
-            }
-            "set_account_cloud_backup" => {
-                let ak = sfield(&params, "account_key")?;
-                let enabled = bfield(&params, "enabled");
-                e.store().set_account_backup_enabled(&ak, enabled).map_err(es)?;
-                if enabled {
-                    e.store().mark_backup_dirty(&ak).map_err(es)?;
-                }
                 Ok(Value::Null)
             }
 

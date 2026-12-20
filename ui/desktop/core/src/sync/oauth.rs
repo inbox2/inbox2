@@ -209,9 +209,6 @@ impl TokenManager {
                 refresh_token: Some(refresh_token),
             },
         )?;
-        // Mark the credential dirty so the engine's backup drain re-uploads the
-        // rotated token to the cloud vault (no-op if backup is off / vault locked).
-        let _ = self.store.mark_backup_dirty(&self.account_key);
         Ok(())
     }
 

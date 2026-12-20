@@ -1038,30 +1038,6 @@ impl From<CredentialPayload> for ProviderCredentials {
 }
 
 // ---------------------------------------------------------------------------
-// Credential vault (zero-knowledge cloud backup) — see docs/E2EE.md
-// ---------------------------------------------------------------------------
-
-/// Local mirror of the single-row `vault_state` table. Holds the two wrapped DEK
-/// copies + Argon params so the device can re-unlock at boot via the keychain copy
-/// without re-deriving from the password. The DEK itself never lands here — it
-/// lives only in memory after unlock. `bound_user_id` ties the vault to one inbox2
-/// identity so a sign-out / account switch invalidates it.
-#[derive(Debug, Clone, Default)]
-pub struct VaultState {
-    pub enabled: bool,
-    pub vault_key: Option<String>,
-    pub bound_user_id: Option<String>,
-    pub device_wrapped_dek: Option<Vec<u8>>,
-    pub device_wrapped_nonce: Option<Vec<u8>>,
-    pub passphrase_wrapped_dek: Option<Vec<u8>>,
-    pub passphrase_wrapped_nonce: Option<Vec<u8>>,
-    pub argon_salt: Option<Vec<u8>>,
-    /// `ArgonParams` serialized as JSON (kept as a string here so model.rs has no
-    /// dependency on the vault crypto module).
-    pub argon_params: Option<String>,
-}
-
-// ---------------------------------------------------------------------------
 // API context (Rails proxy base + auth for OAuth token refresh)
 // ---------------------------------------------------------------------------
 

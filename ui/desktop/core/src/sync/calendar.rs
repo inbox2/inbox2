@@ -1680,7 +1680,9 @@ impl CalendarAdapter for GoogleCalendarAdapter {
                 }
             }
         }
-        let resp = self.token.request(reqwest::Method::PATCH, &url, Some(&body)).await?;
+        // sendUpdates as on create: the guests hear about the change. An event
+        // without guests has nobody to mail, so there is no condition here.
+        let resp = self.token.request(reqwest::Method::PATCH, &format!("{url}?sendUpdates=all"), Some(&body)).await?;
         if !resp.status().is_success() {
             let status = resp.status();
             let detail = resp.text().await.unwrap_or_default();
@@ -1730,8 +1732,9 @@ impl CalendarAdapter for GoogleCalendarAdapter {
     }
 
     async fn delete_event(&self, calendar_provider_id: &str, event_provider_id: &str) -> Result<()> {
+        // sendUpdates: the guests get the cancellation (nobody is mailed without guests).
         let url = format!(
-            "{}/calendars/{}/events/{}",
+            "{}/calendars/{}/events/{}?sendUpdates=all",
             self.api_base,
             urlencode(calendar_provider_id),
             urlencode(event_provider_id)
@@ -2696,6 +2699,8 @@ mod tests {
         let server = MockServer::start().await;
         Mock::given(method("DELETE"))
             .and(path("/calendar/v3/calendars/primary/events/e1"))
+            // The guests are told about the cancellation.
+            .and(query_param("sendUpdates", "all"))
             .respond_with(ResponseTemplate::new(204))
             .mount(&server)
             .await;
@@ -3349,6 +3354,8 @@ mod tests {
             .await;
         Mock::given(method("PATCH"))
             .and(path("/calendar/v3/calendars/primary/events/ev"))
+            // The guests are told about the edit.
+            .and(query_param("sendUpdates", "all"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
             .mount(&server)
             .await;

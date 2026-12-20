@@ -239,6 +239,66 @@ impl SyncStore {
         // drop without commit.
         let tx = conn.transaction()?;
 
+        // Everything derived from this account's mail goes with it. These run first,
+        // while the conversations they are keyed by still exist.
+        let convs = "SELECT key FROM conversations WHERE organization_id = ?1";
+        // Lore: an entity only this account's mail mentioned is deleted (its facts
+        // and mentions cascade); what other mail also mentions loses this account's
+        // facts and mentions only. Facts go first, so a fact about a kept entity
+        // that points at a deleted one can't cascade away unseen.
+        tx.execute(&format!("DELETE FROM lore_facts WHERE conversation_key IN ({convs})"), params![key])?;
+        tx.execute(
+            &format!(
+                "DELETE FROM lore_entities WHERE id IN (SELECT entity_id FROM lore_mentions WHERE conversation_key IN ({convs})) \
+                 AND id NOT IN (SELECT entity_id FROM lore_mentions WHERE conversation_key NOT IN ({convs}))"
+            ),
+            params![key],
+        )?;
+        tx.execute(&format!("DELETE FROM lore_mentions WHERE conversation_key IN ({convs})"), params![key])?;
+        // A Lore item's uid is `local:` plus the conversation's key or row id.
+        tx.execute(
+            "DELETE FROM lore_sent WHERE item_key IN \
+             (SELECT 'local:' || key FROM conversations WHERE organization_id = ?1 \
+              UNION SELECT 'local:' || id FROM conversations WHERE organization_id = ?1)",
+            params![key],
+        )?;
+        // Agentic filters: the runs on this account's mail, their scratch output
+        // (removed from disk after the commit) and the rules scoped to the account.
+        let scratch_dirs: Vec<(String, String)> = tx
+            .prepare("SELECT key, scratch_dir FROM agent_runs WHERE account_key = ?1 AND scratch_dir IS NOT NULL")?
+            .query_map(params![key], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<std::result::Result<_, _>>()?;
+        tx.execute("DELETE FROM agent_runs WHERE account_key = ?1", params![key])?;
+        tx.execute("DELETE FROM local_rules WHERE account_key = ?1", params![key])?;
+        // MCP agents: audit and approval rows whose arguments name the account.
+        tx.execute("DELETE FROM agent_audit_log WHERE instr(COALESCE(action_params, ''), ?1) > 0", params![key])?;
+        tx.execute("DELETE FROM agent_approvals WHERE instr(COALESCE(action_params, ''), ?1) > 0", params![key])?;
+        tx.execute("UPDATE agents SET default_account_key = NULL WHERE default_account_key = ?1", params![key])?;
+        // Open tracking: the tokens, their poll secrets and the recorded opens.
+        let tokens = "SELECT token FROM tracked_tokens WHERE account_key = ?1";
+        tx.execute(&format!("DELETE FROM message_opens WHERE token IN ({tokens})"), params![key])?;
+        tx.execute(&format!("DELETE FROM tracked_token_secrets WHERE token IN ({tokens})"), params![key])?;
+        tx.execute("DELETE FROM tracked_tokens WHERE account_key = ?1", params![key])?;
+        tx.execute("DELETE FROM draft_refs WHERE target = ?1", params![key])?;
+        // Per-account settings: the reauth prompt stamp and the invites added to a calendar.
+        tx.execute(
+            "DELETE FROM engine_settings WHERE key = 'reauth_prompted_at:' || ?1 \
+             OR substr(key, 1, length('ics_added:' || ?1 || ':')) = 'ics_added:' || ?1 || ':'",
+            params![key],
+        )?;
+        // The senders this mailbox unsubscribed from (one JSON map, ids "<account> <address>").
+        let left: Option<String> = tx
+            .query_row("SELECT value FROM engine_settings WHERE key = 'unsubscribed_senders'", [], |r| r.get(0))
+            .optional()?;
+        if let Some(mut map) = left.and_then(|v| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&v).ok()) {
+            let prefix = format!("{key} ");
+            map.retain(|id, _| !id.starts_with(&prefix));
+            tx.execute(
+                "UPDATE engine_settings SET value = ?1 WHERE key = 'unsubscribed_senders'",
+                params![serde_json::Value::Object(map).to_string()],
+            )?;
+        }
+
         // Order matters: delete referencing rows before referenced rows.
         // message_provider_state FK on messages(key) has no CASCADE,
         // so we must delete it before messages.
@@ -294,7 +354,10 @@ impl SyncStore {
         )?;
 
         // CASCADE handles: credentials, folders, message_provider_state,
-        // writeback_actions, outbox_messages, push_subscription_state.
+        // writeback_actions, outbox_messages, push_subscription_state,
+        // meta_subscription_state. Deleting the messages and conversations above
+        // cascaded to message_embeddings, embedding_queue, attachment_text and
+        // ai_triage_queue, and the messages_ad trigger cleared messages_fts.
         tx.execute("DELETE FROM external_accounts WHERE key = ?1", params![key])?;
 
         tx.commit()?;
@@ -305,6 +368,14 @@ impl SyncStore {
         // cache cleanup must not roll back a successful account deletion.
         if let Ok(cache_dir) = self.resolve_attachment_cache_dir(key) {
             let _ = std::fs::remove_dir_all(&cache_dir);
+        }
+        // Agent scratch output. Only a directory named after its run is removed,
+        // so a wrong path in the row can never delete anything else.
+        for (run_key, dir) in scratch_dirs {
+            let dir = std::path::Path::new(&dir);
+            if dir.file_name().and_then(|n| n.to_str()) == Some(run_key.as_str()) {
+                let _ = std::fs::remove_dir_all(dir);
+            }
         }
 
         Ok(())

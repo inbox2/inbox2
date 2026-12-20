@@ -100,6 +100,54 @@ impl CredentialEncryptor {
     }
 }
 
+/// One-time move from the key file to a key the host app keeps in the platform
+/// keystore: every stored credential and app secret is re-encrypted under `host`,
+/// then the file is deleted. No key file means nothing to move.
+///
+/// Crash-safe: the rows change in one transaction and the file goes only after the
+/// commit. A crash in between leaves the file next to rows that already open with
+/// the host key; the next start skips those rows and deletes the file.
+pub(crate) fn adopt_host_key(
+    conn: &rusqlite::Connection,
+    app_data_dir: &std::path::Path,
+    host: &CredentialEncryptor,
+) -> Result<()> {
+    let key_path = app_data_dir.join(".credential_key");
+    let Ok(data) = std::fs::read(&key_path) else {
+        return Ok(());
+    };
+    let old_key: [u8; KEY_LEN] = data
+        .try_into()
+        .map_err(|_| SyncError::Encryption("corrupt key file".into()))?;
+    let old = CredentialEncryptor::from_key(&old_key);
+
+    let tx = conn.unchecked_transaction()?;
+    for (table, id) in [("external_account_credentials", "account_key"), ("app_secrets", "name")] {
+        let rows: Vec<(String, Vec<u8>, Vec<u8>)> = tx
+            .prepare(&format!("SELECT {id}, encrypted_data, nonce FROM {table}"))?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<std::result::Result<_, _>>()?;
+        for (row_id, ciphertext, nonce) in rows {
+            // Not readable with the file key: already moved, or broken before.
+            let Ok(plain) = old.decrypt(&ciphertext, &nonce) else {
+                continue;
+            };
+            let (new_ciphertext, new_nonce) = host.encrypt(&plain)?;
+            if host.decrypt(&new_ciphertext, &new_nonce)? != plain {
+                return Err(SyncError::Encryption("host key round trip failed".into()));
+            }
+            tx.execute(
+                &format!("UPDATE {table} SET encrypted_data = ?1, nonce = ?2 WHERE {id} = ?3"),
+                rusqlite::params![new_ciphertext, new_nonce, row_id],
+            )?;
+        }
+    }
+    tx.commit()?;
+    std::fs::remove_file(&key_path).map_err(|e| SyncError::Encryption(format!("remove key file: {e}")))?;
+    log::info!("[crypto] credential key moved to the host keystore");
+    Ok(())
+}
+
 /// Resolve the credential master key from the OS keystore (desktop release build).
 ///
 /// Linux: the Secret Service needs a running keyring daemon with an unlocked default

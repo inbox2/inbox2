@@ -179,9 +179,12 @@ fn handle_oauth_connections(
         if let Some(code) = code {
             use tauri::Emitter;
             log::info!("[{provider_label}OAuth] Received code, emitting event");
+            // `url` is what `finish_oauth_connect` takes; code + state stay for the
+            // older webview flow.
             let payload = serde_json::json!({
                 "code": code,
                 "state": state_param.unwrap_or_default(),
+                "url": parsed.as_str(),
             });
             let _ = app.emit(event_name, payload);
             done.store(true, Ordering::Relaxed);
@@ -211,6 +214,76 @@ pub async fn start_microsoft_oauth(
 ) -> Result<OAuthStartResponse, SyncError> {
     let csrf_state = nanoid::nanoid!(32);
     start_oauth_listener(app, csrf_state, "microsoft-oauth-callback", "Microsoft")
+}
+
+#[derive(Debug, Serialize)]
+pub struct OAuthConnectStart {
+    /// The consent URL to open in the system browser.
+    pub auth_url: String,
+    pub redirect_uri: String,
+    /// The event that carries the callback: `{ code, state, url }`.
+    pub event_name: &'static str,
+}
+
+/// Start a Gmail or Microsoft sign-in with the state and the PKCE verifier made
+/// and kept in Rust. Binds the loopback listener and returns the consent URL;
+/// the callback arrives as `event_name`, and its `url` goes to
+/// `finish_oauth_connect`.
+#[tauri::command]
+pub async fn start_oauth_connect(
+    app: tauri::AppHandle,
+    state: State<'_, SyncState>,
+    provider_type: String,
+    login_hint: Option<String>,
+    api_base: Option<String>,
+) -> Result<OAuthConnectStart, SyncError> {
+    use crate::sync::model::ProviderType;
+    let provider = ProviderType::from_str(&provider_type)
+        .ok_or_else(|| SyncError::Other(format!("unknown provider: {provider_type}")))?;
+    let (event_name, label) = match provider {
+        ProviderType::Gmail => ("gmail-oauth-callback", "Gmail"),
+        ProviderType::Microsoft => ("microsoft-oauth-callback", "Microsoft"),
+        _ => return Err(SyncError::Other(format!("{provider_type} does not sign in with OAuth"))),
+    };
+    let redirect_uri = start_oauth_listener(app, String::new(), event_name, label)?.redirect_uri;
+    // Client mode: the host engine finishes the sign-in, so it keeps the verifier.
+    let auth_url = if let Some(bus) = &state.bus {
+        let resp = bus
+            .call(
+                "oauth_connect_start",
+                serde_json::json!({
+                    "provider_type": provider_type,
+                    "redirect_uri": redirect_uri,
+                    "login_hint": login_hint,
+                    "api_base": api_base,
+                }),
+            )
+            .map_err(SyncError::Other)?;
+        resp.get("auth_url").and_then(|u| u.as_str()).unwrap_or_default().to_string()
+    } else {
+        state
+            .engine
+            .oauth_begin(&provider, &redirect_uri, login_hint.as_deref(), api_base.as_deref())
+            .await?
+    };
+    Ok(OAuthConnectStart { auth_url, redirect_uri, event_name })
+}
+
+/// Finish the sign-in from the callback URL: check the state, exchange the code
+/// with the verifier, store the tokens and add the account. Returns the account
+/// only; the tokens never reach the webview.
+#[tauri::command]
+pub async fn finish_oauth_connect(
+    state: State<'_, SyncState>,
+    callback_url: String,
+) -> Result<super::AccountResponse, SyncError> {
+    if let Some(bus) = &state.bus {
+        let resp = bus
+            .call("oauth_connect_finish", serde_json::json!({ "callback_url": callback_url }))
+            .map_err(SyncError::Other)?;
+        return serde_json::from_value(resp).map_err(|e| SyncError::Other(e.to_string()));
+    }
+    super::finish_oauth_connect_on_engine(&state.engine, &callback_url).await
 }
 
 /// Candidate fixed ports for Instagram OAuth. Instagram requires an exactly

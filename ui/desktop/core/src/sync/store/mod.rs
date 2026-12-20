@@ -57,7 +57,6 @@ mod lore;
 mod rules;
 mod secrets;
 pub mod tracking;
-mod vault;
 
 pub use ai_triage::{EvalSeedMessage, TriageInput, TriageMeta, TriageProgress};
 pub use lore_triage::{LoreAutoSettings, LoreRetriage, LORE_RETRIAGE_MARKER};
@@ -66,6 +65,13 @@ pub use lore::{LoreTodo, LORE_SOURCE_MANUAL, LORE_SOURCE_VOICE};
 
 impl SyncStore {
     pub fn new(db_path: &Path, app_data_dir: &Path) -> Result<Self> {
+        Self::new_with_host_key(db_path, app_data_dir, None)
+    }
+
+    /// Like `new`, with the credential key supplied by the host app (iOS Keychain,
+    /// Android Keystore). With a key the `.credential_key` file is never created,
+    /// and an existing one is moved over once (`crypto::adopt_host_key`).
+    pub fn new_with_host_key(db_path: &Path, app_data_dir: &Path, host_key: Option<&[u8; 32]>) -> Result<Self> {
         // Ensure the app data directory exists before opening the database
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent)
@@ -86,7 +92,8 @@ impl SyncStore {
              PRAGMA busy_timeout=5000; \
              PRAGMA synchronous=NORMAL; \
              PRAGMA wal_autocheckpoint=512; \
-             PRAGMA journal_size_limit=8388608;",
+             PRAGMA journal_size_limit=8388608; \
+             PRAGMA secure_delete=ON;",
         )?;
         // The MX mirror is a cache (docs/MX-Sync.md): when its table shapes change it
         // is dropped and re-synced rather than migrated. Must run before the schema
@@ -285,26 +292,16 @@ impl SyncStore {
                 [],
             );
         }
-        // Cloud credential-vault columns (see docs/E2EE.md). Idempotent ALTERs for
-        // pre-existing dev DBs; fresh DBs already have them from the schema batch.
-        // The vault_state table itself is created by the schema batch (IF NOT EXISTS).
-        let _ = conn.execute(
-            "ALTER TABLE external_accounts ADD COLUMN cloud_backup_enabled INTEGER DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute(
-            "ALTER TABLE external_account_credentials ADD COLUMN backed_up_at TEXT",
-            [],
-        );
-        let _ = conn.execute(
-            "ALTER TABLE external_account_credentials ADD COLUMN backup_version INTEGER DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute(
-            "ALTER TABLE external_account_credentials ADD COLUMN backup_dirty INTEGER DEFAULT 0",
-            [],
-        );
-        let encryptor = CredentialEncryptor::for_store(app_data_dir, fresh_store)?;
+        // The credential vault was removed (2026-12-20): drop its wrapped keys.
+        let _ = conn.execute("DROP TABLE IF EXISTS vault_state", []);
+        let encryptor = match host_key {
+            Some(key) => {
+                let host = CredentialEncryptor::from_key(key);
+                crate::sync::crypto::adopt_host_key(&conn, app_data_dir, &host)?;
+                host
+            }
+            None => CredentialEncryptor::for_store(app_data_dir, fresh_store)?,
+        };
         let store = Self {
             conn: Arc::new(Mutex::new(conn)),
             encryptor,
@@ -451,7 +448,7 @@ impl SyncStore {
     /// collide.
     pub fn new_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory()?;
-        conn.execute_batch("PRAGMA foreign_keys=ON;")?;
+        conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;")?;
         conn.execute_batch(crate::SCHEMA_SQL)?;
         // A temp app-data dir for attachment paths etc. — but the encryptor uses
         // an ephemeral random key (NOT CredentialEncryptor::new), so an in-memory
@@ -1751,6 +1748,67 @@ mod tests {
 
     // ---- Credential store round-trip ---------------------------------------
 
+    fn oauth_creds(refresh: &str) -> ProviderCredentials {
+        ProviderCredentials::OAuth2 { username: "a@x.com".into(), access_token: "tok".into(), refresh_token: Some(refresh.into()) }
+    }
+
+    fn refresh_of(store: &SyncStore, acct: &str) -> Option<String> {
+        match store.get_credentials(acct).unwrap()? {
+            ProviderCredentials::OAuth2 { refresh_token, .. } => refresh_token,
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn without_a_host_key_the_key_file_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("inbox2.db");
+        let key_file = dir.path().join(".credential_key");
+        let acct = {
+            let store = SyncStore::new(&db, dir.path()).unwrap();
+            let acct = make_account(&store, "a@x.com", ProviderType::Gmail);
+            store.store_credentials(&acct, &oauth_creds("refresh")).unwrap();
+            acct
+        };
+        let key = std::fs::read(&key_file).unwrap();
+        let store = SyncStore::new(&db, dir.path()).unwrap();
+        assert_eq!(refresh_of(&store, &acct).as_deref(), Some("refresh"));
+        assert_eq!(std::fs::read(&key_file).unwrap(), key);
+    }
+
+    #[test]
+    fn host_key_takes_over_from_the_key_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("inbox2.db");
+        let key_file = dir.path().join(".credential_key");
+        let host = [7u8; 32];
+        let acct = {
+            let store = SyncStore::new(&db, dir.path()).unwrap();
+            let acct = make_account(&store, "a@x.com", ProviderType::Gmail);
+            store.store_credentials(&acct, &oauth_creds("refresh")).unwrap();
+            store.store_app_secret("api_token", "secret").unwrap();
+            acct
+        };
+        let file_key = std::fs::read(&key_file).unwrap();
+
+        {
+            let store = SyncStore::new_with_host_key(&db, dir.path(), Some(&host)).unwrap();
+            assert!(!key_file.exists(), "the key file is deleted after the move");
+            assert_eq!(refresh_of(&store, &acct).as_deref(), Some("refresh"));
+            assert_eq!(store.get_app_secret("api_token").unwrap().as_deref(), Some("secret"));
+        }
+        // A crash after the commit left the file behind: the rows are kept as they
+        // are and the file goes.
+        std::fs::write(&key_file, &file_key).unwrap();
+        let store = SyncStore::new_with_host_key(&db, dir.path(), Some(&host)).unwrap();
+        assert!(!key_file.exists());
+        assert_eq!(refresh_of(&store, &acct).as_deref(), Some("refresh"));
+        // A new install with a host key never writes a key file.
+        let fresh = tempfile::tempdir().unwrap();
+        SyncStore::new_with_host_key(&fresh.path().join("inbox2.db"), fresh.path(), Some(&host)).unwrap();
+        assert!(!fresh.path().join(".credential_key").exists());
+    }
+
     #[test]
     fn credentials_round_trip_through_encrypted_store() {
         let store = SyncStore::new_in_memory().unwrap();
@@ -2292,7 +2350,96 @@ mod tests {
             .upsert_synced_message(&other, &other_folder, &make_msg("<m2@y>", None, "Yo"), &gmail_pid("g2"))
             .unwrap();
 
+        // One row per table that holds data derived from an account, for both accounts.
+        let scratch = store.app_data_dir.join("arun_gone");
+        std::fs::create_dir_all(&scratch).unwrap();
+        {
+            let conn = store.conn.lock();
+            conn.execute(
+                "INSERT INTO lore_entities (id, kind, name, normalized_name) VALUES ('ent_shared', 'organization', 'S', 's')",
+                [],
+            )
+            .unwrap();
+            for (a, n) in [(&acct, 1), (&other, 2)] {
+                let conv: String = conn
+                    .query_row("SELECT key FROM conversations WHERE organization_id = ?1", params![a], |r| r.get(0))
+                    .unwrap();
+                let msg: String =
+                    conn.query_row("SELECT key FROM messages WHERE account_key = ?1", params![a], |r| r.get(0)).unwrap();
+                let run = if n == 1 { "arun_gone".to_string() } else { "arun_kept".to_string() };
+                conn.execute_batch(&format!(
+                    "INSERT INTO lore_entities (id, kind, name, normalized_name) VALUES ('ent_{n}', 'person', 'P{n}', 'p{n}');
+                     INSERT INTO lore_mentions (entity_id, conversation_key, created_at) VALUES ('ent_{n}', '{conv}', 't');
+                     INSERT INTO lore_mentions (entity_id, conversation_key, created_at) VALUES ('ent_shared', '{conv}', 't');
+                     INSERT INTO lore_facts (entity_id, kind, name, conversation_key, message_key, fingerprint, created_at)
+                       VALUES ('ent_shared', 'attribute', 'role', '{conv}', '{msg}', 'fp{n}', 't');
+                     INSERT INTO lore_sent (id, item_key, connection_name, sent_at) VALUES ('lsn_{n}', 'local:{conv}', 'c', 't');
+                     INSERT INTO agent_runs (key, message_key, account_key, adapter_id, task, permission_mode, scratch_dir, created_at, updated_at)
+                       VALUES ('{run}', '{msg}', '{a}', 'x', 't', 'allowlist', '{scratch}', 't', 't');
+                     INSERT INTO local_rules (key, name, account_key, conditions, action, created_at, updated_at)
+                       VALUES ('rule_{n}', 'r', '{a}', '[]', '{{}}', 't', 't');
+                     INSERT INTO agent_audit_log (agent_key, action_type, action_params, status, created_at)
+                       VALUES ('agt', 'trash', '{{\"account_key\":\"{a}\"}}', 'ok', 't');
+                     INSERT INTO agent_approvals (key, agent_key, action_type, action_params, created_at)
+                       VALUES ('apr_{n}', 'agt', 'send', '{{\"account_key\":\"{a}\"}}', 't');
+                     INSERT OR IGNORE INTO ai_triage_queue (conversation_key, priority, created_at, updated_at) VALUES ('{conv}', 'p', 't', 't');
+                     INSERT OR IGNORE INTO embedding_queue (message_key, created_at, updated_at) VALUES ('{msg}', 't', 't');
+                     INSERT INTO message_embeddings (message_key, chunk_text_hash, embedding, created_at) VALUES ('{msg}', 'h', x'00', 't');
+                     INSERT INTO attachment_text (message_key, attachment_id, filename, mime_type, created_at) VALUES ('{msg}', 'a', 'f', 'm', 't');
+                     INSERT INTO tracked_tokens (token, account_key, created_at) VALUES ('tok_{n}', '{a}', 't');
+                     INSERT INTO tracked_token_secrets (token, secret) VALUES ('tok_{n}', 's');
+                     INSERT INTO message_opens (token, opened_at, ip) VALUES ('tok_{n}', 't', 'i');
+                     INSERT INTO draft_refs (draft_key, target, updated_at) VALUES ('drf_{n}', '{a}', 't');
+                     INSERT INTO outbox_messages (key, account_key, payload, created_at, updated_at) VALUES ('obx_{n}', '{a}', '{{}}', 't', 't');
+                     INSERT INTO writeback_actions (key, account_key, action_type, created_at, updated_at)
+                       VALUES ('wba_{n}', '{a}', 'archive', 't', 't');
+                     INSERT INTO push_subscription_state (account_key, registered_at, updated_at) VALUES ('{a}', 't', 't');
+                     INSERT INTO meta_subscription_state (account_key, reported_at, updated_at) VALUES ('{a}', 't', 't');
+                     INSERT INTO calendars (key, account_key, name, source, created_at, updated_at) VALUES ('cal_{n}', '{a}', 'n', 'google', 't', 't');
+                     INSERT INTO calendar_events (key, calendar_key, account_key, title, start_at, end_at, created_at, updated_at)
+                       VALUES ('evt_{n}', 'cal_{n}', '{a}', 'e', 't', 't', 't', 't');
+                     INSERT INTO calendar_attendees (key, event_key, email) VALUES ('att_{n}', 'evt_{n}', 'guest@orchard.example');
+                     INSERT INTO tags (key, organization_id, name) VALUES ('tag_{n}', '{a}', 'n');
+                     INSERT INTO conversation_tags (conversation_key, tag_key) VALUES ('{conv}', 'tag_{n}');
+                     INSERT INTO notes (key, conversation_key, organization_id, body) VALUES ('note_{n}', '{conv}', '{a}', 'b');
+                     INSERT INTO engine_settings (key, value) VALUES ('reauth_prompted_at:{a}', 't'), ('ics_added:{a}:uid1', 'evt');
+                     INSERT INTO agents (key, name, default_account_key, created_at, updated_at) VALUES ('agt_{n}', 'agent {n}', '{a}', 't', 't');",
+                    scratch = scratch.display(),
+                ))
+                .unwrap_or_else(|e| panic!("seed {n}: {e}"));
+            }
+            conn.execute(
+                "INSERT INTO engine_settings (key, value) VALUES ('unsubscribed_senders', ?1)",
+                params![format!(r#"{{"{acct} news@lantern.example":"t","{other} news@lantern.example":"t"}}"#)],
+            )
+            .unwrap();
+        }
+
         store.delete_account(&acct).unwrap();
+
+        // Each table: nothing left for the removed account, the other account's row intact.
+        let count = |sql: &str| -> i64 { store.conn.lock().query_row(sql, [], |r| r.get(0)).unwrap() };
+        for table in [
+            "lore_sent", "agent_runs", "local_rules", "agent_audit_log", "agent_approvals", "ai_triage_queue",
+            "embedding_queue", "message_embeddings", "attachment_text", "tracked_tokens", "tracked_token_secrets",
+            "message_opens", "draft_refs", "outbox_messages", "writeback_actions", "push_subscription_state",
+            "meta_subscription_state", "calendars", "calendar_events", "calendar_attendees", "tags",
+            "conversation_tags", "notes", "external_account_credentials", "external_folders", "messages_fts",
+        ] {
+            let expected = if table == "external_account_credentials" { 0 } else { 1 };
+            assert_eq!(count(&format!("SELECT COUNT(*) FROM {table}")), expected, "{table}");
+        }
+        // Lore: the entity only this account mentioned is gone; the shared one stays
+        // with the other account's mention and fact only.
+        assert_eq!(count("SELECT COUNT(*) FROM lore_entities WHERE id = 'ent_1'"), 0);
+        assert_eq!(count("SELECT COUNT(*) FROM lore_entities WHERE id IN ('ent_2', 'ent_shared')"), 2);
+        assert_eq!(count("SELECT COUNT(*) FROM lore_mentions"), 2);
+        assert_eq!(count("SELECT COUNT(*) FROM lore_facts"), 1);
+        assert_eq!(count(&format!("SELECT COUNT(*) FROM engine_settings WHERE instr(key, '{acct}') > 0 OR instr(value, '{acct}') > 0")), 0);
+        assert_eq!(count(&format!("SELECT COUNT(*) FROM engine_settings WHERE instr(key, '{other}') > 0 OR instr(value, '{other}') > 0")), 3);
+        assert_eq!(count("SELECT COUNT(*) FROM agents WHERE default_account_key IS NOT NULL"), 1);
+        assert!(!scratch.exists(), "the run's scratch output is removed");
+        assert_eq!(count("PRAGMA secure_delete"), 1);
 
         // The deleted account's rows are all gone, across every scoped table.
         assert_eq!(msg_count(&store, &acct), 0);

@@ -26,7 +26,6 @@ mod ontology;
 mod secrets;
 mod sync_control;
 mod triage;
-mod vault;
 
 pub use accounts::*;
 pub use data::*;
@@ -38,7 +37,6 @@ pub use ontology::*;
 pub use secrets::*;
 pub use sync_control::*;
 pub use triage::*;
-pub use vault::*;
 
 /// Shared engine state managed by Tauri.
 ///

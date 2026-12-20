@@ -105,6 +105,11 @@ impl From<SyncError> for FfiError {
     }
 }
 
+/// The answer of every credential-vault stub.
+fn vault_removed() -> FfiError {
+    FfiError::Engine("Cloud backup of credentials was removed.".into())
+}
+
 impl From<serde_json::Error> for FfiError {
     fn from(e: serde_json::Error) -> Self {
         FfiError::Engine(e.to_string())
@@ -339,16 +344,15 @@ pub struct FfiDomainKey {
     pub secret_key: String,
 }
 
-#[uniffi::export]
 impl InboxEngine {
-    /// Open the local store under `data_dir`, start the engine (poll loop +
-    /// write-back drain) and boot every stored account. Events flow to `listener`.
-    #[uniffi::constructor]
-    pub fn new(
+    /// Shared body of the two constructors. `credential_key` is the host's
+    /// keystore-held key, or `None` for the key file.
+    fn open(
         data_dir: String,
         listener: Box<dyn EngineEventListener>,
         llm: Option<Box<dyn OnDeviceLlm>>,
         cloud_api_base: Option<String>,
+        credential_key: Option<[u8; 32]>,
     ) -> Result<Arc<Self>, FfiError> {
         init_logging();
         let rt = tokio::runtime::Builder::new_multi_thread()
@@ -356,7 +360,7 @@ impl InboxEngine {
             .build()?;
 
         let dir = PathBuf::from(&data_dir);
-        let store = Arc::new(SyncStore::new(&dir.join("inbox2.db"), &dir)?);
+        let store = Arc::new(SyncStore::new_with_host_key(&dir.join("inbox2.db"), &dir, credential_key.as_ref())?);
         let sink: Arc<dyn EventSink> = Arc::new(ListenerSink { listener });
         // The model manager shares the host's event bus (for `model-download`
         // progress) and the data dir's `models/` subtree.
@@ -403,6 +407,40 @@ impl InboxEngine {
         });
 
         Ok(Arc::new(Self { engine, rt, local, models }))
+    }
+}
+
+#[uniffi::export]
+impl InboxEngine {
+    /// Open the local store under `data_dir`, start the engine (poll loop +
+    /// write-back drain) and boot every stored account. Events flow to `listener`.
+    #[uniffi::constructor]
+    pub fn new(
+        data_dir: String,
+        listener: Box<dyn EngineEventListener>,
+        llm: Option<Box<dyn OnDeviceLlm>>,
+        cloud_api_base: Option<String>,
+    ) -> Result<Arc<Self>, FfiError> {
+        Self::open(data_dir, listener, llm, cloud_api_base, None)
+    }
+
+    /// Like `new`, with the key that encrypts stored sign-ins supplied by the
+    /// host: 32 random bytes it keeps in the iOS Keychain or the Android Keystore
+    /// and passes on every start. The `.credential_key` file is then never
+    /// written; one left by an earlier version is moved to this key once and
+    /// deleted. The same key must come back each time, or stored sign-ins are lost.
+    #[uniffi::constructor]
+    pub fn new_with_credential_key(
+        data_dir: String,
+        listener: Box<dyn EngineEventListener>,
+        llm: Option<Box<dyn OnDeviceLlm>>,
+        cloud_api_base: Option<String>,
+        credential_key: Vec<u8>,
+    ) -> Result<Arc<Self>, FfiError> {
+        let key: [u8; 32] = credential_key
+            .try_into()
+            .map_err(|_| FfiError::Engine("The credential key must be 32 bytes.".into()))?;
+        Self::open(data_dir, listener, llm, cloud_api_base, Some(key))
     }
 
     // ---- Bridge: shared brief + agent (generation routed per `config`) ----
@@ -1125,13 +1163,8 @@ impl InboxEngine {
 
         let key = self.engine.store().create_account(&account)?;
         self.engine.store().store_credentials(&key, &credentials)?;
-        // Cloud credential backup (docs/E2EE.md): flag the account + mark it dirty so
-        // the engine's backup drain uploads it once the vault is unlocked. No-op if
-        // backup is off / not opted in.
-        if cloud_backup.unwrap_or(false) {
-            let _ = self.engine.store().set_account_backup_enabled(&key, true);
-            let _ = self.engine.store().mark_backup_dirty(&key);
-        }
+        // The vault is gone; the argument stays so the mobile callers still compile.
+        let _ = cloud_backup;
         log::info!("[ffi] add_account {email} ({provider_type}) -> {key}");
 
         // Register (or, on a *reconnect*, re-register) the live account state from
@@ -1272,10 +1305,7 @@ impl InboxEngine {
         let credentials = ProviderCredentials::Meta(creds);
         let key = self.engine.store().create_account(&account)?;
         self.engine.store().store_credentials(&key, &credentials)?;
-        if cloud_backup.unwrap_or(false) {
-            let _ = self.engine.store().set_account_backup_enabled(&key, true);
-            let _ = self.engine.store().mark_backup_dirty(&key);
-        }
+        let _ = cloud_backup;
         log::info!("[ffi] add_meta_account {} -> {key}", pt.as_str());
 
         self.rt.block_on(self.engine.add_account(&key, &pt, "", 0, false, credentials))?;
@@ -1299,70 +1329,61 @@ impl InboxEngine {
         Ok(())
     }
 
+    /// End the account's sign-in at the provider, on every device. Returns
+    /// `"revoked"`, or `"not_supported"` when the provider has no such endpoint
+    /// (everything but Google). Separate from `remove_account`, which never
+    /// revokes: ask the person first, and call this BEFORE removing.
+    pub fn revoke_account_grant(&self, account_key: String) -> Result<String, FfiError> {
+        Ok(self.rt.block_on(self.engine.revoke_account_grant(&account_key))?.to_string())
+    }
+
     // -----------------------------------------------------------------------
-    // Credential vault — zero-knowledge cloud backup (see docs/E2EE.md)
+    // Credential vault: removed 2026-12-20. These stubs keep the current mobile
+    // builds compiling; drop them once the apps no longer call them.
     // -----------------------------------------------------------------------
 
-    /// Enable cloud backup with the inbox2 account password (creates the vault +
-    /// backs up existing accounts). Returns the vault public id.
     pub fn enable_cloud_backup(&self, password: String) -> Result<String, FfiError> {
-        Ok(self.rt.block_on(self.engine.enable_cloud_backup(&password))?)
+        let _ = password;
+        Err(vault_removed())
     }
 
-    /// Turn off cloud backup: delete the vault + all blobs server-side, clear local.
     pub fn disable_cloud_backup(&self) -> Result<(), FfiError> {
-        self.rt.block_on(self.engine.disable_cloud_backup())?;
-        Ok(())
+        Err(vault_removed())
     }
 
-    /// Unlock the vault on this device with the inbox2 password.
     pub fn unlock_vault(&self, password: String) -> Result<(), FfiError> {
-        self.rt.block_on(self.engine.unlock_vault(&password))?;
-        Ok(())
+        let _ = password;
+        Err(vault_removed())
     }
 
-    /// Re-encrypt all backed-up credentials under a new password (call after the
-    /// inbox2 account password changes).
     pub fn rotate_vault(&self, new_password: String) -> Result<(), FfiError> {
-        self.rt.block_on(self.engine.rotate_vault(&new_password))?;
-        Ok(())
+        let _ = new_password;
+        Err(vault_removed())
     }
 
-    /// Drop the vault session (DEK + local state). Call on sign-out / account switch.
-    pub fn clear_vault_session(&self) {
-        self.engine.clear_vault_session();
-    }
+    /// No-op: there is no vault session any more.
+    pub fn clear_vault_session(&self) {}
 
-    /// `{ enabled, unlocked, accountCount }` JSON for UI gating.
     pub fn vault_status_json(&self) -> Result<String, FfiError> {
-        let status = self.engine.vault_status()?;
-        serde_json::to_string(&status).map_err(|e| FfiError::Engine(e.to_string()))
+        Err(vault_removed())
     }
 
-    /// Metadata of every cloud-backed credential (JSON array) — drives the restore
-    /// offer + management UI.
     pub fn list_cloud_backed_credentials_json(&self) -> Result<String, FfiError> {
-        let metas = self.rt.block_on(self.engine.list_cloud_backups())?;
-        serde_json::to_string(&metas).map_err(|e| FfiError::Engine(e.to_string()))
+        Err(vault_removed())
     }
 
-    /// Restore all cloud-backed credentials with the inbox2 password (a new device).
-    /// Returns how many accounts were restored. No OAuth needed.
     pub fn restore_from_cloud(&self, password: String) -> Result<u32, FfiError> {
-        Ok(self.rt.block_on(self.engine.restore_from_cloud(&password))?)
+        let _ = password;
+        Err(vault_removed())
     }
 
-    /// Toggle cloud backup for a single already-connected account.
     pub fn set_account_cloud_backup(
         &self,
         account_key: String,
         enabled: bool,
     ) -> Result<(), FfiError> {
-        self.engine.store().set_account_backup_enabled(&account_key, enabled)?;
-        if enabled {
-            self.engine.store().mark_backup_dirty(&account_key)?;
-        }
-        Ok(())
+        let _ = (account_key, enabled);
+        Err(vault_removed())
     }
 
     /// Enable/disable open tracking for a local channel + set its custom tracking

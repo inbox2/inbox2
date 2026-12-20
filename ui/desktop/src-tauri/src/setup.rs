@@ -736,7 +736,7 @@ pub fn register_oauth_deeplink_listener(app: &tauri::App) {
                     .find(|(k, _)| k == "state")
                     .map(|(_, v)| v.to_string())
                     .unwrap_or_default();
-                let payload = serde_json::json!({ "code": code, "state": state });
+                let payload = serde_json::json!({ "code": code, "state": state, "url": url_str });
                 // The URL doesn't identify the provider, so emit to both — only
                 // the active listener consumes it.
                 let _ = app_handle.emit("gmail-oauth-callback", payload.clone());

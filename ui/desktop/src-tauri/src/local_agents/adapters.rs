@@ -40,7 +40,10 @@ impl AgentAdapter for ClaudeCode {
         match mode {
             PermissionMode::Allowlist => {
                 cmd.args(["--permission-mode", "dontAsk"]);
-                cmd.args(["--allowedTools", "Read,Write,Edit,Bash"]);
+                // No shell in this posture: file tools only, and Bash named as
+                // denied so no user or project setting can grant it back.
+                cmd.args(["--allowedTools", "Read,Write,Edit"]);
+                cmd.args(["--disallowedTools", "Bash"]);
             }
             PermissionMode::ApprovalFirst | PermissionMode::FullAuto => {
                 cmd.arg("--dangerously-skip-permissions");
@@ -133,6 +136,9 @@ impl AgentAdapter for OpenCode {
         cmd.arg("--dir").arg(&ctx.scratch_dir);
         if mode.is_full_access() {
             cmd.arg("--dangerously-skip-permissions");
+        } else {
+            // OpenCode allows its shell tool by default; deny it for this run.
+            cmd.env("OPENCODE_PERMISSION", r#"{"bash":"deny"}"#);
         }
         if let Some(model) = &ctx.model {
             cmd.args(["--model", model]);
@@ -254,6 +260,31 @@ mod tests {
         assert!(contains_seq(&args, &["--permission-mode", "dontAsk"]));
         assert!(args.iter().any(|a| a == "--allowedTools"));
         assert!(!args.contains(&"--dangerously-skip-permissions".to_string()));
+    }
+
+    #[test]
+    fn allowlist_grants_no_shell_tool() {
+        let allow = |ad: &dyn AgentAdapter| ad.build_command(&ctx(), PermissionMode::Allowlist);
+        // Claude Code: file tools only, Bash denied by name.
+        let claude = argv(&allow(&ClaudeCode));
+        assert!(contains_seq(&claude, &["--allowedTools", "Read,Write,Edit"]));
+        assert!(contains_seq(&claude, &["--disallowedTools", "Bash"]));
+        // OpenCode: the shell tool is denied through its permission setting.
+        let opencode = allow(&OpenCode);
+        let denied = opencode.get_envs().any(|(k, v)| {
+            k == "OPENCODE_PERMISSION" && v.is_some_and(|v| v.to_string_lossy().contains(r#""bash":"deny""#))
+        });
+        assert!(denied);
+        // No adapter passes a flag that lifts its permission checks or sandbox.
+        for ad in all_adapters() {
+            let args = argv(&allow(ad.as_ref()));
+            for lifted in ["--dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox", "--yolo"] {
+                assert!(!args.iter().any(|a| a == lifted), "{} passes {lifted}", ad.id());
+            }
+        }
+        // The wider postures are unchanged: OpenCode's shell is not denied there.
+        let full = OpenCode.build_command(&ctx(), PermissionMode::FullAuto);
+        assert_eq!(full.get_envs().count(), 0);
     }
 
     #[test]

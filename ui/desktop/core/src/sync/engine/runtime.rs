@@ -66,9 +66,6 @@ impl SyncEngine {
                     }
                     let _ = self.writeback.cleanup_completed();
                     let _ = self.outbox.cleanup_sent();
-                    // Mirror any dirty (created / refreshed) credentials to the cloud
-                    // vault. No-op when backup is off or the vault is locked.
-                    self.drain_backup_dirty().await;
                     // Reclaim the WAL frequently and non-blockingly (PASSIVE), so the
                     // UI's read connection never scans a large WAL and is never
                     // stalled by a checkpoint's exclusive lock.

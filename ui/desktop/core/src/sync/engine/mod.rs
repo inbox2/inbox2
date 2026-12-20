@@ -152,12 +152,8 @@ pub struct SyncEngine {
     /// the brief's facts so it's reused only while the inputs are unchanged; new mail
     /// changes the key and the next pre-warm refreshes it.
     brief_cache: parking_lot::Mutex<Option<(String, String)>>,
-    /// The unlocked credential-vault DEK, in memory only (see docs/E2EE.md +
-    /// `sync::vault_sync`). `None` until the vault is unlocked (device-key copy at
-    /// boot, or the inbox2 password). Zeroized on drop; cleared on sign-out /
-    /// identity switch. parking_lot (sync) so the backup drain snapshots it without
-    /// an await.
-    dek: parking_lot::RwLock<Option<zeroize::Zeroizing<[u8; 32]>>>,
+    /// Consent screens that are open, by their `state` (see `sync::oauth_flow`).
+    pub(crate) pending_oauth: parking_lot::Mutex<HashMap<String, crate::sync::oauth_flow::PendingOAuth>>,
     /// E2EE domain keys the signed-in member unlocked, per org — memory only,
     /// handed over by the client that holds the identity key (docs/MX-Sync.md).
     pub(crate) mx_domain_keys: parking_lot::RwLock<std::collections::HashMap<String, Vec<crate::sync::seal::DomainKey>>>,
@@ -377,7 +373,7 @@ impl SyncEngine {
             bridge_dialog: parking_lot::Mutex::new(Vec::new()),
             bridge_current_conv: parking_lot::Mutex::new(None),
             brief_cache: parking_lot::Mutex::new(None),
-            dek: parking_lot::RwLock::new(None),
+            pending_oauth: parking_lot::Mutex::new(HashMap::new()),
             mx_domain_keys: parking_lot::RwLock::new(std::collections::HashMap::new()),
             mx_alerts: std::sync::atomic::AtomicBool::new(false),
         }
@@ -684,16 +680,6 @@ impl SyncEngine {
         &self.api_context
     }
 
-    /// Set (or clear) the in-memory credential-vault DEK. See `sync::vault_sync`.
-    pub(crate) fn set_dek(&self, dek: Option<zeroize::Zeroizing<[u8; 32]>>) {
-        *self.dek.write() = dek;
-    }
-
-    /// A clone of the unlocked vault DEK, if the vault is unlocked.
-    pub(crate) fn dek_snapshot(&self) -> Option<zeroize::Zeroizing<[u8; 32]>> {
-        self.dek.read().clone()
-    }
-
     /// Emit a refresh event through the configured sink. Best-effort.
     pub(crate) fn emit<S: serde::Serialize>(&self, event: &str, payload: S) {
         let value = serde_json::to_value(payload).unwrap_or(serde_json::Value::Null);
@@ -769,15 +755,6 @@ impl SyncEngine {
         // its credentials are gone.
         let _ = self.deregister_push(account_key).await;
         let _ = self.deregister_meta_push(account_key).await;
-        // Delete the cloud-vault blob (if any) so a removed account isn't restored
-        // on a new device. Capture provider+email before the row is gone.
-        if self.store.account_backup_enabled(account_key).unwrap_or(false) {
-            if let Ok(Some(acct)) = self.store.get_account(account_key) {
-                let _ = self
-                    .delete_account_backup(acct.provider_type.as_str(), &acct.email_address)
-                    .await;
-            }
-        }
         let state = {
             let mut accounts = self.accounts.lock().await;
             accounts.remove(account_key)
@@ -876,11 +853,6 @@ impl SyncEngine {
     /// Boot all stored accounts: connect + initial/incremental sync. Shared by
     /// the desktop app's setup and the headless daemon.
     pub async fn boot_all_accounts(&self) {
-        // Transparent same-device unlock of the credential vault via the keychain
-        // copy, so token-refresh backups + restores work without a password prompt.
-        if self.try_device_unlock() {
-            log::info!("[engine] boot: credential vault unlocked via device key");
-        }
         let accounts = match self.store.list_accounts() {
             Ok(a) => a,
             Err(e) => {

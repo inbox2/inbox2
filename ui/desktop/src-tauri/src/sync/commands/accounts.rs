@@ -25,10 +25,6 @@ pub struct AddAccountRequest {
     pub password: Option<String>,
     pub access_token: Option<String>,
     pub refresh_token: Option<String>,
-    /// Mirror this account's credentials to the zero-knowledge cloud vault
-    /// (docs/E2EE.md). On by default in the UI; gated on a signed-in inbox2 account.
-    #[serde(default)]
-    pub cloud_backup: Option<bool>,
 }
 
 /// BYOK Meta connection. The customer's app secret + System User token stay
@@ -50,9 +46,6 @@ pub struct AddMetaAccountRequest {
     /// only supplies the new channel's asset id. The secrets are copied from the
     /// source account's on-device encrypted bundle and never leave the device.
     pub reuse_credentials_from: Option<String>,
-    /// Mirror this account's credentials to the cloud vault (docs/E2EE.md).
-    #[serde(default)]
-    pub cloud_backup: Option<bool>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -179,13 +172,6 @@ pub async fn create_account_on_engine(
 
     // Store encrypted credentials
     engine.store().store_credentials(&account_key, &credentials)?;
-
-    // Cloud credential backup (docs/E2EE.md): flag + mark dirty so the engine's
-    // backup drain uploads it once the vault is unlocked. No-op if not opted in.
-    if request.cloud_backup.unwrap_or(false) {
-        let _ = engine.store().set_account_backup_enabled(&account_key, true);
-        let _ = engine.store().mark_backup_dirty(&account_key);
-    }
 
     // Register with engine
     engine
@@ -333,10 +319,6 @@ pub async fn create_meta_account_on_engine(
 
     let account_key = engine.store().create_account(&account)?;
     engine.store().store_credentials(&account_key, &credentials)?;
-    if request.cloud_backup.unwrap_or(false) {
-        let _ = engine.store().set_account_backup_enabled(&account_key, true);
-        let _ = engine.store().mark_backup_dirty(&account_key);
-    }
     engine
         .add_account(&account_key, &provider_type, "", 0, false, credentials)
         .await?;
@@ -434,6 +416,56 @@ pub async fn remove_external_account(
 ) -> Result<(), SyncError> {
     let engine = &state.engine;
     engine.remove_account(&account_key).await
+}
+
+/// End the account's sign-in at the provider, on every device: `{ "status":
+/// "revoked" | "not_supported" }` (only Google can revoke). Removing an account
+/// never does this; the UI asks first and calls this BEFORE the removal.
+#[tauri::command]
+pub async fn revoke_account_grant(
+    state: State<'_, SyncState>,
+    account_key: String,
+) -> Result<serde_json::Value, SyncError> {
+    // Reads the stored token, which the shared database holds for client mode too.
+    let status = state.engine.revoke_account_grant(&account_key).await?;
+    Ok(serde_json::json!({ "status": status }))
+}
+
+/// Finish a Rust-side sign-in (`SyncEngine::oauth_finish`) and add the account.
+/// The tokens go from the exchange into the encrypted store; the caller gets the
+/// account only. Shared by the Tauri command and the bus RPC.
+pub async fn finish_oauth_connect_on_engine(
+    engine: &SyncEngine,
+    callback_url: &str,
+) -> Result<AccountResponse, SyncError> {
+    let grant = engine.oauth_finish(callback_url).await?;
+    create_account_on_engine(
+        engine,
+        AddAccountRequest {
+            display_name: grant.display_name,
+            email_address: grant.email.clone(),
+            provider_type: grant.provider.as_str().to_string(),
+            host: None,
+            port: None,
+            use_tls: None,
+            smtp_host: None,
+            smtp_port: None,
+            smtp_use_tls: None,
+            auth_method: Some("oauth2".into()),
+            username: grant.email,
+            password: None,
+            access_token: Some(grant.access_token),
+            refresh_token: grant.refresh_token,
+        },
+    )
+    .await
+}
+
+/// The credential vault is removed. This no-op stays until the web sign-out stops
+/// calling it: a missing command would throw there and skip the Disk sign-out.
+#[tauri::command]
+pub async fn clear_vault_session() -> Result<(), SyncError> {
+    Ok(())
 }
 
 // ── Open tracking (docs/Open-Tracking.md) — per-channel opt-in + open history ──
