@@ -43,7 +43,7 @@ final class MailActivityManager {
         note("observing (foreground=\(AppActivity.isForeground))")
         Task {
             for await token in Activity<MailActivityAttributes>.pushToStartTokenUpdates {
-                note("push-to-start token \(Self.hex(token).prefix(8))…")
+                note("push-to-start token received")
                 await PushRegistrar.reportLiveActivity(startToken: Self.hex(token))
             }
         }
@@ -71,7 +71,7 @@ final class MailActivityManager {
         guard tracked.insert(activity.id).inserted else { return }
         Task {
             for await token in activity.pushTokenUpdates {
-                note("card \(activity.id) token \(Self.hex(token).prefix(8))…")
+                note("card \(activity.id) token received")
                 await PushRegistrar.reportLiveActivity(activityToken: Self.hex(token))
             }
         }
@@ -106,7 +106,7 @@ final class MailActivityManager {
             }
             return
         }
-        note("refresh: newest unread \(state.conversationKey) '\(state.subject)' cards=\(activities.count)")
+        note("refresh: newest unread \(state.conversationKey) cards=\(activities.count)")
         let content = ActivityContent(state: state, staleDate: nil)
         if let current = activities.first {
             await current.update(content)

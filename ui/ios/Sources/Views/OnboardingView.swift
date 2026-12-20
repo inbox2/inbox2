@@ -23,6 +23,7 @@ struct OnboardingView: View {
     @State private var oauthTask: Task<Void, Never>?
     @State private var error: String?
     private let oauth = OAuthService()
+    @State private var showGoogle = false
     private var p: ThemePalette { theme.palette }
 
     private enum Kind {
@@ -124,11 +125,14 @@ struct OnboardingView: View {
         .sheet(isPresented: $showIMAP) {
             IMAPConnectView { req in await req.connect(via: engine) }
         }
+        .sheet(isPresented: $showGoogle) { AddAccountView(reauth: .google) }
         .authBrowser(item: $safari)
     }
 
     private func tap(_ provider: Provider) {
         switch provider.kind {
+        // Google opens through Add account, which shows what inbox2 reads first.
+        case .oauth(.google): showGoogle = true
         case .oauth(let p): startOAuth(p)
         case .imap: showIMAP = true
         }

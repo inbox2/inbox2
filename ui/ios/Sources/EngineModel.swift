@@ -156,6 +156,7 @@ final class EngineModel: ObservableObject {
             .urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("inbox2", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        Self.keepOnDevice(dir)
         self.dataDir = dir
         self.store = InboxStore(dbPath: dir.appendingPathComponent("inbox2.db").path)
         self.hfToken = Keychain.get(Self.hfTokenAccount) ?? ""
@@ -164,6 +165,39 @@ final class EngineModel: ObservableObject {
     }
 
     private let dataDir: URL
+
+    /// The mail database, the downloaded models and the logs stay out of iCloud and
+    /// computer backups, and are readable only after the first unlock since a restart.
+    /// Nothing outside the app reads this folder: the share extension and the widgets
+    /// use the App Group container.
+    private static func keepOnDevice(_ dir: URL) {
+        var dir = dir
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
+        let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+        // New files take the folder's class; the walk covers the ones already there.
+        try? FileManager.default.setAttributes(protection, ofItemAtPath: dir.path)
+        let path = dir.path
+        Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            guard let walker = fm.enumerator(atPath: path) else { return }
+            while let file = walker.nextObject() as? String {
+                try? fm.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                                      ofItemAtPath: path + "/" + file)
+            }
+        }
+    }
+
+    /// Accounts whose stored sign-in this device can no longer open, because the
+    /// Keychain key went missing while the database stayed (a restore onto a new
+    /// device). The core logs the failure and leaves their status alone, so the app
+    /// shows them as needing sign-in until the person connects them again.
+    private var lostSignIns = Set(UserDefaults.standard.stringArray(forKey: EngineModel.lostSignInsKey) ?? []) {
+        didSet { UserDefaults.standard.set(Array(lostSignIns), forKey: Self.lostSignInsKey) }
+    }
+    private static let lostSignInsKey = "inbox2_lost_sign_ins"
+    private static let keyLostKey = "inbox2_credential_key_lost"
 
     /// Engine events that mean "the local store changed → re-read it".
     private static let dataChangingEvents: Set<String> = ["sync", "new-message", "calendar-changed"]
@@ -242,9 +276,27 @@ final class EngineModel: ObservableObject {
         self.listener = listener
 
         do {
+            let fm = FileManager.default
+            let hadDatabase = fm.fileExists(atPath: dataDir.appendingPathComponent("inbox2.db").path)
+            let hadKeyFile = fm.fileExists(atPath: dataDir.appendingPathComponent(".credential_key").path)
+            let key: Data
+            switch CredentialKey.load() {
+            case .existing(let k): key = k
+            case .created(let k):
+                key = k
+                // A database with no key file and no Keychain key: its sign-ins are unreadable.
+                if hadDatabase && !hadKeyFile { UserDefaults.standard.set(true, forKey: Self.keyLostKey) }
+            case .unavailable:
+                // Retried when the app comes to the foreground (refreshDeviceProfile).
+                self.status = "error: keychain unavailable"
+                Log.engine.error("engine not started: the Keychain did not give the credential key")
+                return
+            }
             // Pass the device's reachable Rails base so the engine refreshes OAuth
             // tokens against it — not the `localhost` URL seeded from a desktop dump.
-            let engine = try InboxEngine(dataDir: dataDir.path, listener: listener, llm: BridgeLLM(dataDir: dataDir), cloudApiBase: AppConfig.apiBase)
+            // A `.credential_key` file from an earlier version (or a desktop seed) is
+            // moved to the Keychain key by the core and deleted.
+            let engine = try InboxEngine.newWithCredentialKey(dataDir: dataDir.path, listener: listener, llm: BridgeLLM(dataDir: dataDir), cloudApiBase: AppConfig.apiBase, credentialKey: key)
             self.engine = engine
             #if os(visionOS)
             // The panel needs MX mail too, and has no ActionCable client: the mirror raises it.
@@ -298,7 +350,7 @@ final class EngineModel: ObservableObject {
     /// Re-evaluate device capabilities (call on foreground): the On-device lane is no
     /// longer pinned to whatever was true at the instant the engine first booted.
     func refreshDeviceProfile() {
-        guard let engine else { return }
+        guard let engine else { start(); return }
         pushDeviceProfile(to: engine)
     }
 
@@ -313,7 +365,12 @@ final class EngineModel: ObservableObject {
                 guard let self else { return }
                 switch result {
                 case .success(let json):
-                    let rows = AccountRow.parse(json)
+                    var rows = AccountRow.parse(json)
+                    if UserDefaults.standard.bool(forKey: Self.keyLostKey) {
+                        UserDefaults.standard.removeObject(forKey: Self.keyLostKey)
+                        self.lostSignIns = Set(rows.map(\.id))
+                    }
+                    rows = rows.map { self.lostSignIns.contains($0.id) ? $0.needingSignIn() : $0 }
                     self.accounts = rows
                     self.detectReauth(rows)
                     Log.engine.info("accounts: \(rows.count)")
@@ -710,8 +767,7 @@ final class EngineModel: ObservableObject {
     func addAccount(providerType: String, email: String, displayName: String, authMethod: String,
                     accessToken: String? = nil, refreshToken: String? = nil, password: String? = nil,
                     host: String? = nil, port: UInt16? = nil, useTls: Bool? = nil,
-                    smtpHost: String? = nil, smtpPort: UInt16? = nil, smtpUseTls: Bool? = nil,
-                    cloudBackup: Bool? = nil) async -> (ok: Bool, value: String) {
+                    smtpHost: String? = nil, smtpPort: UInt16? = nil, smtpUseTls: Bool? = nil) async -> (ok: Bool, value: String) {
         guard let engine else { return (false, "engine unavailable") }
         Log.engine.info("addAccount \(email) provider=\(providerType, privacy: .public)")
         let result: (Bool, String) = await Task.detached {
@@ -721,7 +777,7 @@ final class EngineModel: ObservableObject {
                     authMethod: authMethod, accessToken: accessToken, refreshToken: refreshToken,
                     password: password, host: host, port: port, useTls: useTls,
                     smtpHost: smtpHost, smtpPort: smtpPort, smtpUseTls: smtpUseTls,
-                    cloudBackup: cloudBackup)
+                    cloudBackup: false)
                 return (true, key)
             } catch {
                 Log.engine.error("addAccount failed: \(String(describing: error), privacy: .public)")
@@ -729,6 +785,7 @@ final class EngineModel: ObservableObject {
             }
         }.value
         if result.0 {
+            lostSignIns.remove(result.1)
             store.reopenIfNeeded()
             refreshAccounts()
             dataVersion += 1
@@ -744,8 +801,7 @@ final class EngineModel: ObservableObject {
                         systemUserToken: String, facebookPageId: String? = nil,
                         instagramAccountId: String? = nil, whatsappPhoneNumberId: String? = nil,
                         whatsappBusinessAccountId: String? = nil,
-                        reuseCredentialsFrom: String? = nil,
-                        cloudBackup: Bool? = nil) async -> (ok: Bool, value: String) {
+                        reuseCredentialsFrom: String? = nil) async -> (ok: Bool, value: String) {
         guard let engine else { return (false, "engine unavailable") }
         Log.engine.info("addMetaAccount channel=\(channel, privacy: .public)")
         let result: (Bool, String) = await Task.detached {
@@ -756,7 +812,7 @@ final class EngineModel: ObservableObject {
                     instagramAccountId: instagramAccountId, whatsappPhoneNumberId: whatsappPhoneNumberId,
                     whatsappBusinessAccountId: whatsappBusinessAccountId,
                     reuseCredentialsFrom: reuseCredentialsFrom,
-                    cloudBackup: cloudBackup)
+                    cloudBackup: false)
                 return (true, key)
             } catch {
                 Log.engine.error("addMetaAccount failed: \(String(describing: error), privacy: .public)")
@@ -764,6 +820,7 @@ final class EngineModel: ObservableObject {
             }
         }.value
         if result.0 {
+            lostSignIns.remove(result.1)
             store.reopenIfNeeded()
             refreshAccounts()
             dataVersion += 1
@@ -771,62 +828,18 @@ final class EngineModel: ObservableObject {
         return result
     }
 
-    // MARK: - Credential vault (zero-knowledge cloud backup — see docs/E2EE.md)
-
-    /// Enable cloud backup with the inbox2 password (creates the vault + uploads
-    /// existing backup-flagged accounts). Returns the vault id on success.
-    func enableCloudBackup(password: String) async -> (ok: Bool, value: String) {
+    /// End the account's sign-in at Google, on every device. Call before
+    /// `removeAccount`, and only when the person asked. `value` is `revoked`,
+    /// `not_supported` (any provider but Google), or the error text.
+    func revokeAccountGrant(accountKey: String) async -> (ok: Bool, value: String) {
         guard let engine else { return (false, "engine unavailable") }
         return await Task.detached {
-            do { return (true, try engine.enableCloudBackup(password: password)) }
-            catch { return (false, "\(error)") }
-        }.value
-    }
-
-    /// Unlock the vault on this device with the inbox2 password.
-    func unlockVault(password: String) async -> Bool {
-        guard let engine else { return false }
-        return await Task.detached {
-            do { try engine.unlockVault(password: password); return true } catch { return false }
-        }.value
-    }
-
-    /// Re-encrypt all backed-up credentials under a new password (after a change).
-    func rotateVault(newPassword: String) async -> Bool {
-        guard let engine else { return false }
-        return await Task.detached {
-            do { try engine.rotateVault(newPassword: newPassword); return true } catch { return false }
-        }.value
-    }
-
-    /// Restore all cloud-backed credentials with the inbox2 password (new device).
-    /// Returns the count restored. Refreshes the account list on success.
-    func restoreFromCloud(password: String) async -> (ok: Bool, count: UInt32) {
-        guard let engine else { return (false, 0) }
-        let result: (Bool, UInt32) = await Task.detached {
-            do { return (true, try engine.restoreFromCloud(password: password)) }
+            do { return (true, try engine.revokeAccountGrant(accountKey: accountKey)) }
             catch {
-                Log.engine.error("restoreFromCloud failed: \(String(describing: error), privacy: .public)")
-                return (false, 0)
+                Log.engine.error("revokeAccountGrant failed: \(String(describing: error), privacy: .public)")
+                return (false, "\(error)")
             }
         }.value
-        if result.0 {
-            store.reopenIfNeeded()
-            refreshAccounts()
-            dataVersion += 1
-        }
-        return result
-    }
-
-    /// Drop the vault session (DEK + local state). Call on sign-out / account switch.
-    func clearVaultSession() {
-        engine?.clearVaultSession()
-    }
-
-    /// `{ enabled, unlocked, account_count }` JSON, or nil if unavailable.
-    func vaultStatusJson() -> String? {
-        guard let engine else { return nil }
-        return try? engine.vaultStatusJson()
     }
 
     /// Remove a connected account and all its local data. Refreshes the account
@@ -842,6 +855,7 @@ final class EngineModel: ObservableObject {
             }
         }.value
         if ok {
+            lostSignIns.remove(accountKey)
             store.reopenIfNeeded()
             refreshAccounts()
             dataVersion += 1
@@ -1625,6 +1639,12 @@ struct AccountRow: Identifiable {
     var needsReauth: Bool { status == AccountStatusValue.needsReauth }
     /// Any failed state (transient error or dead credentials).
     var isFailing: Bool { status == AccountStatusValue.error || needsReauth }
+
+    /// The same account, shown as needing sign-in (its stored sign-in cannot be opened).
+    func needingSignIn() -> AccountRow {
+        AccountRow(id: id, email: email, provider: provider, status: AccountStatusValue.needsReauth,
+                   errorMessage: nil, avatarURL: avatarURL, metaAppId: metaAppId)
+    }
 
     static func parse(_ json: String) -> [AccountRow] {
         guard let data = json.data(using: .utf8),

@@ -9,9 +9,9 @@ import uniffi.inbox2_core.FfiBridgeReply
  * Bridge's spoken turns and the worker that classifies/summarizes the backlog must run
  * on the same model, or summaries drift from what the assistant says.
  *
- * `generation` is `openai` only when the NLU lane resolves to OpenAI (a key is present
- * and the lane preference selects it); otherwise the on-device path (`apple` is the FFI's
- * name for "use the host's OnDeviceLlm" — on Android that's LiteRT/Qwen).
+ * `generation` is `openai` only when [nluUsesOpenAI] says so; otherwise the on-device
+ * path (`apple` is the FFI's name for "use the host's OnDeviceLlm" — on Android that's
+ * LiteRT/Qwen), which never calls a cloud provider.
  */
 // `concise` (default false) requests the terse headline brief — set only on the daily
 // brief call from non-car mode. `weather` (default null) is the short line the core
@@ -23,16 +23,15 @@ fun nluBridgeConfig(
     concise: Boolean = false,
     weather: String? = null,
 ): FfiBridgeConfig {
-    val lane = engine.effectiveLane(BridgeCapability.NLU.raw, prefs.lane(BridgeCapability.NLU), prefs.hasKey)
-    return if (lane == BridgeLane.OPENAI.raw)
+    return if (nluUsesOpenAI(engine, prefs))
         FfiBridgeConfig(
             generation = "openai", openaiKey = prefs.openAIKey, model = null, onDeviceModel = null,
             concise = concise, weather = weather,
         )
     else
         FfiBridgeConfig(
-            // The key rides along, as on iOS: when the on-device model is missing or
-            // fails, the core falls back to OpenAI instead of an error.
+            // The key rides along for the OpenAI voice only: the core never sends
+            // on-device text generation to OpenAI.
             generation = "apple", openaiKey = prefs.openAIKey.takeIf { prefs.hasKey }, model = null,
             // The engine BridgeLLM will actually run (variant choice, resolved against
             // what's installed) — handed back per call and recorded as triage provenance.
@@ -40,6 +39,18 @@ fun nluBridgeConfig(
             concise = concise, weather = weather,
         )
 }
+
+/**
+ * Whether briefs, summaries and replies are written by OpenAI. An on-device choice is
+ * strict; with no choice made, OpenAI is used only when a key is stored and no free
+ * model is on this phone (Android has no system model for text).
+ */
+fun nluUsesOpenAI(engine: EngineModel, prefs: VoicePrefs): Boolean = usesOpenAIForText(
+    pickedOpenAI = prefs.lane(BridgeCapability.NLU) == BridgeLane.OPENAI,
+    chosen = prefs.laneChosen(BridgeCapability.NLU),
+    hasKey = prefs.hasKey,
+    onDeviceReady = engine.effectiveLane(BridgeCapability.NLU.raw, BridgeLane.FREE, false) == BridgeLane.FREE.raw,
+)
 
 /**
  * The free NLU variant that would actually run: the chosen one when installed, else the
@@ -55,13 +66,6 @@ fun resolvedFreeNluModel(engine: EngineModel, prefs: VoicePrefs): String {
         else -> chosen
     }
 }
-
-/**
- * A stable key that changes whenever the resolved NLU config would change. Drives the
- * app-startup re-push so the triage worker stays in sync without the Bridge ever being
- * opened (iOS `aiConfigKey`).
- */
-fun VoicePrefs.aiConfigKey(): String = "${lane(BridgeCapability.NLU).raw}|$hasKey|$freeNluModel"
 
 /**
  * Map a Bridge reply to the text to speak. An OpenAI error with no text becomes spoken

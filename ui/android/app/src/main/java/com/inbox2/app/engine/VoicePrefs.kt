@@ -29,6 +29,9 @@ class VoicePrefs(context: Context) {
         return BridgeLane.entries.firstOrNull { it.raw == raw } ?: defaultLane(cap)
     }
 
+    /** True once the person picked a lane for [cap] themselves. */
+    fun laneChosen(cap: BridgeCapability): Boolean = sp.contains("lane_${cap.raw}")
+
     fun setLane(cap: BridgeCapability, lane: BridgeLane) {
         sp.edit().putString("lane_${cap.raw}", lane.raw).apply()
     }

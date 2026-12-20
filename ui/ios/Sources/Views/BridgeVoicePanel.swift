@@ -30,10 +30,33 @@ struct BridgeVoicePanel: View {
                 panel { capabilityBody(cap) }
             }
 
-            Text("On-device is free and private. A named model downloads a better engine. OpenAI uses your key and sends mail off the phone. If a choice isn't ready, another takes over.")
+            Text("When you pick On-device or a downloaded model, nothing is sent to a cloud provider. OpenAI uses your key.")
                 .font(AppFont.xs2).foregroundStyle(p.textTertiary)
-                .padding(.horizontal, Space.s5).padding(.top, Space.s2).padding(.bottom, Space.s5)
+                .padding(.horizontal, Space.s5).padding(.top, Space.s2)
+
+            // Who gets mail text with the settings above, read from the live configuration.
+            SettingsHeader(text: "Who receives mail text")
+            panel {
+                ForEach(AiTextLane.recipients(openAI: openAIReceivesMail, jev: engine.hasJevKey), id: \.self) { line in
+                    Text(line).font(AppFont.sm).foregroundStyle(p.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.bottom, Space.s5)
         }
+    }
+
+    /// OpenAI gets mail text when it writes (briefs, summaries, replies) or when it
+    /// speaks them (the OpenAI voice).
+    private var openAIReceivesMail: Bool {
+        voice.usesOpenAIForText
+            || engine.effectiveLane("tts", pref: voice.ttsPref, hasKey: voice.canUseOpenAI) == BridgeLane.openai.rawValue
+    }
+
+    /// The lane to show as picked. Brief writing with no choice made shows the lane
+    /// the app uses (OpenAI when a key is stored and Apple Intelligence is not ready).
+    private func shownLane(_ cap: BridgeCapability) -> BridgeLane {
+        cap == .nlu && voice.usesOpenAIForText ? .openai : voice.pref(cap)
     }
 
     /// The app's standard panel surface (`.insetCard()` — same as onboarding cards,
@@ -65,9 +88,9 @@ struct BridgeVoicePanel: View {
                         },
                         onReset: { voice.removeKey() })
 
-            Text(voice.hasKey
-                ? "Key saved and checked. You can pick OpenAI below."
-                : "Optional. Without a key, everything runs on this phone.")
+            Text((voice.hasKey
+                ? "Key saved and checked. "
+                : "Optional. Without a key, everything runs on this phone. ") + LegalCopy.openAIKeyNote)
                 .font(AppFont.xs2).foregroundStyle(p.textTertiary)
         }
     }
@@ -164,7 +187,12 @@ struct BridgeVoicePanel: View {
             // pre-flighting Apple Intelligence, which reported unavailable too eagerly.
             // Note the requirement so a user on a device without it knows why it may
             // fall back at runtime.
-            if voice.pref(cap) == .native {
+            if cap == .nlu, !voice.nluChosen, voice.usesOpenAIForText {
+                Label("Apple Intelligence is not ready on this phone. OpenAI writes your briefs until you pick another choice.",
+                      systemImage: "cloud")
+                    .font(AppFont.xs2).foregroundStyle(p.textTertiary)
+            }
+            if shownLane(cap) == .native {
                 Label("Needs Apple Intelligence. Turn it on in Settings › Apple Intelligence & Siri.",
                       systemImage: "sparkles")
                     .font(AppFont.xs2).foregroundStyle(p.textTertiary)
@@ -383,7 +411,7 @@ struct BridgeVoicePanel: View {
     /// short name; Brief writing shows one pill per variant (4 items). Unavailable
     /// lanes are dimmed + non-tappable; the reason shows below.
     private func laneControl(_ cap: BridgeCapability, byLane: [BridgeLane: FfiLaneInfo]) -> some View {
-        let selected = voice.pref(cap)
+        let selected = shownLane(cap)
         return HStack(spacing: Space.s1) {
             ForEach(lanePills(cap, byLane: byLane)) { pill in
                 let info = byLane[pill.lane]

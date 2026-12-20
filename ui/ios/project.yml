@@ -135,13 +135,6 @@ targets:
         # cleartext, so allow local networking (does not weaken HTTPS elsewhere).
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-          # Dev: a physical device reaches the dev Rails server over the tailnet by
-          # the Mac's Tailscale name on plaintext http:4000 (see AppConfig). The hop
-          # is already encrypted by Tailscale/WireGuard, so allow cleartext for just
-          # this host — it does not weaken HTTPS anywhere else.
-          NSExceptionDomains:
-            seem.tailbca3e8.ts.net:
-              NSExceptionAllowsInsecureHTTPLoads: true
         # The Bridge cockpit listens to the mic for push-to-talk voice commands.
         NSMicrophoneUsageDescription: Inbox2 listens while you hold the Bridge orb so you can talk to your team by voice.
         # Push-to-talk transcription runs on-device (Speech framework).
@@ -295,6 +288,8 @@ targets:
       - path: Sources/Views/EmailReaderCSS.swift
       # Which navigations the mail body web view allows: Foundation + WebKit types only.
       - path: Sources/Views/MailBodyNavigation.swift
+      # Who receives mail text, and the disclosure wording: pure Foundation.
+      - path: Sources/Models/DataUse.swift
       # Meeting-alarm selection rules + the model they read. Both are pure
       # Foundation/SwiftUI, so they compile in the hostless target (MeetingAlarms
       # itself isn't here — it needs the notification centre and the engine).

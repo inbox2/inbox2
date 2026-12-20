@@ -7,10 +7,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import com.inbox2.app.SecureStore
+import androidx.compose.foundation.border
+import androidx.compose.ui.text.withLink
+import com.inbox2.app.engine.LegalCopy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -46,19 +47,13 @@ fun AddAccountScreen(
     val p = theme
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var mode by remember { mutableStateOf<String?>(if (presetImap) "imap" else null) }   // null = picker, "imap" = form
+    // null = picker, "imap" = form, "google" = what inbox2 reads, shown before Google's consent.
+    var mode by remember { mutableStateOf<String?>(if (presetImap) "imap" else if (presetProvider == OAuthProvider.GOOGLE) "google" else null) }
     // Reconnect: one obvious thing to retry, so the picker shows just that provider.
     val isReauth = presetProvider != null || presetImap
     var lastProvider by remember { mutableStateOf(presetProvider) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    // Cloud credential backup (docs/E2EE.md). On by default; only effective when a
-    // cloud bearer exists (signed into inbox2) — the vault unlocks with that password.
-    var cloudBackup by remember { mutableStateOf(true) }
-    val canBackup = remember {
-        SecureStore.get(ctx, SecureStore.MX_TOKEN) != null || SecureStore.get(ctx, SecureStore.INK_API_KEY) != null
-    }
-    val effectiveBackup = canBackup && cloudBackup
 
     fun startOAuth(provider: OAuthProvider, loginHint: String? = null) {
         busy = true; error = null
@@ -68,16 +63,19 @@ fun AddAccountScreen(
                 val (ok, value) = engine.addAccount(
                     providerType = provider.providerType, email = tokens.email, displayName = tokens.email,
                     authMethod = "xoauth2", accessToken = tokens.accessToken, refreshToken = tokens.refreshToken,
-                    cloudBackup = effectiveBackup,
                 )
                 if (!ok) error = value else onClose()
             }.onFailure { error = friendlyMessage(it) }
             busy = false
         }
     }
-    fun start(provider: OAuthProvider, hint: String? = null) { lastProvider = provider; startOAuth(provider, hint) }
+    // Google goes through its disclosure step first; Microsoft opens consent at once.
+    fun start(provider: OAuthProvider, hint: String? = null) {
+        lastProvider = provider
+        if (provider == OAuthProvider.GOOGLE) mode = "google" else startOAuth(provider, hint)
+    }
 
-    LaunchedEffect(presetProvider) { presetProvider?.let { startOAuth(it, presetLoginHint) } }
+    LaunchedEffect(presetProvider) { presetProvider?.takeIf { it != OAuthProvider.GOOGLE }?.let { startOAuth(it, presetLoginHint) } }
 
     Column(Modifier.fillMaxSize().background(p.bgBase).verticalScroll(rememberScrollState())) {
         ScreenHeader(title = if (isReauth) "Reconnect${presetLoginHint?.let { " $it" } ?: ""}" else title, showBack = showBack, onBack = onClose)
@@ -87,7 +85,7 @@ fun AddAccountScreen(
         error?.let {
             Text(it, color = p.accentDanger, style = AppFont.xs, modifier = Modifier.padding(horizontal = Space.s4))
             // In reconnect there's one obvious thing to retry; in "add" the chooser is right there.
-            if (isReauth && !busy && lastProvider != null) Text("Try again", color = p.accentViolet, style = AppFont.ui(13, androidx.compose.ui.text.font.FontWeight.SemiBold),
+            if (isReauth && !busy && lastProvider != null && mode != "google") Text("Try again", color = p.accentViolet, style = AppFont.ui(13, androidx.compose.ui.text.font.FontWeight.SemiBold),
                 modifier = Modifier.padding(horizontal = Space.s4, vertical = Space.s1).noRippleClickable { start(lastProvider!!, presetLoginHint) })
         }
 
@@ -108,31 +106,76 @@ fun AddAccountScreen(
                 MetaLogoButton("Messenger", com.inbox2.app.R.drawable.ch_messenger) { mode = "meta:messenger" }
                 MetaLogoButton("Instagram", com.inbox2.app.R.drawable.ch_instagram) { mode = "meta:instagram" }
                 onCloudSignIn?.let { ProviderButton("inbox2 mx · your domain's inbox", "person.2") { it() } }
-
-                // Cloud credential backup toggle (docs/E2EE.md).
-                Row(
-                    Modifier.insetCard().padding(Space.s4),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Save logins to your inbox2 account", color = p.textPrimary, style = AppFont.body)
-                        Text(
-                            if (canBackup) "We encrypt them. On a new phone, you skip signing in again."
-                            else "Sign in to inbox2 to turn this on.",
-                            color = p.textSecondary, style = AppFont.xs,
-                        )
-                    }
-                    Spacer(Modifier.width(Space.s3))
-                    Switch(colors = com.inbox2.app.ui.components.inboxSwitchColors(), checked = effectiveBackup, enabled = canBackup, onCheckedChange = { cloudBackup = it })
-                }
             }
-            "imap" -> ImapForm(engine, onClose, cloudBackup = effectiveBackup, setBusy = { busy = it }, setError = { error = it })
+            "google" -> GoogleDisclosure(
+                busy = busy,
+                onContinue = { startOAuth(OAuthProvider.GOOGLE, presetLoginHint) },
+                onBack = if (isReauth) null else ({ mode = null; error = null }),
+            )
+            "imap" -> ImapForm(engine, onClose, setBusy = { busy = it }, setError = { error = it })
             else -> if (mode!!.startsWith("meta:")) {
                 MetaForm(engine, channel = mode!!.removePrefix("meta:"), onClose = onClose,
-                    cloudBackup = effectiveBackup, setBusy = { busy = it }, setError = { error = it })
+                    setBusy = { busy = it }, setError = { error = it })
             }
         }
         Spacer(Modifier.height(40.dp))
+    }
+}
+
+/**
+ * What a person reads before Google's consent screen opens: what inbox2 reads and
+ * changes, what stays on the device, what reaches inbox2's servers. The same text as
+ * the desktop and iOS apps ([LegalCopy]).
+ */
+@Composable
+private fun GoogleDisclosure(busy: Boolean, onContinue: () -> Unit, onBack: (() -> Unit)?) {
+    val p = theme
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val link = androidx.compose.ui.text.SpanStyle(color = p.accentViolet, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)
+    // Google's sentence, unchanged, with the policy's name as the link.
+    val limitedUse = androidx.compose.ui.text.buildAnnotatedString {
+        val text = LegalCopy.GOOGLE_LIMITED_USE
+        val at = text.indexOf(LegalCopy.GOOGLE_POLICY_NAME)
+        append(text.substring(0, at))
+        withLink(androidx.compose.ui.text.LinkAnnotation.Url(LegalCopy.GOOGLE_USER_DATA_POLICY_URL, androidx.compose.ui.text.TextLinkStyles(link))) {
+            append(LegalCopy.GOOGLE_POLICY_NAME)
+        }
+        append(text.substring(at + LegalCopy.GOOGLE_POLICY_NAME.length))
+    }
+    Column(Modifier.padding(horizontal = Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s3)) {
+        Text(LegalCopy.GOOGLE_TITLE, color = p.textPrimary, style = AppFont.lg)
+        Text(LegalCopy.GOOGLE_ACCESS, color = p.textSecondary, style = AppFont.sm)
+        Text(LegalCopy.GOOGLE_SERVERS, color = p.textSecondary, style = AppFont.sm)
+        Text(limitedUse, color = p.textSecondary, style = AppFont.sm)
+        Text("Privacy policy", color = p.accentViolet, style = AppFont.sm,
+            modifier = Modifier.noRippleClickable { uri.openUri(LegalCopy.PRIVACY_URL) })
+        GoogleSignInButton(enabled = !busy, onClick = onContinue)
+        if (onBack != null && !busy) Text("Back", color = p.textSecondary, style = AppFont.sm,
+            modifier = Modifier.align(Alignment.CenterHorizontally).noRippleClickable { onBack() })
+    }
+}
+
+/**
+ * Google's own sign-in button (Sign in with Google branding guidelines): the standard
+ * G on a white button with Google's wording. The mark and the white surface are
+ * Google's and stay the same in every theme.
+ */
+@Composable
+private fun GoogleSignInButton(enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).alpha(if (enabled) 1f else 0.55f)
+            .clip(RoundedCornerShape(Radius.full))
+            .background(androidx.compose.ui.graphics.Color.White)
+            .border(1.dp, theme.borderDefault, RoundedCornerShape(Radius.full))
+            .noRippleClickable(enabled = enabled) { onClick() },
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(com.inbox2.app.R.drawable.google_g),
+            contentDescription = null, modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(Space.s3))
+        Text("Continue with Google", color = androidx.compose.ui.graphics.Color.Black, style = AppFont.body)
     }
 }
 
@@ -209,7 +252,7 @@ fun metaAppGroups(accounts: List<AccountRow>): List<MetaAppGroup> {
 /** BYOK Meta connect form. Shared app-secret bundle + per-channel asset ids.
  *  When other Meta channels exist, their app credentials can be reused. */
 @Composable
-private fun MetaForm(engine: EngineModel, channel: String, onClose: () -> Unit, cloudBackup: Boolean = false, setBusy: (Boolean) -> Unit, setError: (String?) -> Unit) {
+private fun MetaForm(engine: EngineModel, channel: String, onClose: () -> Unit, setBusy: (Boolean) -> Unit, setError: (String?) -> Unit) {
     val p = theme
     val scope = rememberCoroutineScope()
     val accounts by engine.accounts.collectAsState()
@@ -291,7 +334,6 @@ private fun MetaForm(engine: EngineModel, channel: String, onClose: () -> Unit, 
                     facebookPageId = pageId.ifBlank { null }, instagramAccountId = igId.ifBlank { null },
                     whatsappPhoneNumberId = phoneId.ifBlank { null }, whatsappBusinessAccountId = wabaId.ifBlank { null },
                     reuseCredentialsFrom = if (reusing) reuseFrom else null,
-                    cloudBackup = cloudBackup,
                 )
                 setBusy(false)
                 if (ok) onClose() else setError(value)
@@ -331,7 +373,7 @@ private fun MetaAppDropdown(apps: List<MetaAppGroup>, selectedKey: String, onSel
 }
 
 @Composable
-private fun ImapForm(engine: EngineModel, onClose: () -> Unit, cloudBackup: Boolean = false, setBusy: (Boolean) -> Unit, setError: (String?) -> Unit) {
+private fun ImapForm(engine: EngineModel, onClose: () -> Unit, setBusy: (Boolean) -> Unit, setError: (String?) -> Unit) {
     val p = theme
     val scope = rememberCoroutineScope()
     var email by remember { mutableStateOf("") }
@@ -359,7 +401,6 @@ private fun ImapForm(engine: EngineModel, onClose: () -> Unit, cloudBackup: Bool
                     providerType = "imap", email = email, displayName = email, authMethod = "plain",
                     password = password, host = host, port = port.toUShortOrNull(), useTls = true,
                     smtpHost = smtpHost.ifBlank { null }, smtpPort = smtpPort.toUShortOrNull(), smtpUseTls = true,
-                    cloudBackup = cloudBackup,
                 )
                 setBusy(false)
                 if (ok) onClose() else setError(value)

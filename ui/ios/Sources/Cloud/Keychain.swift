@@ -30,7 +30,11 @@ enum Keychain {
         if status != errSecSuccess { Log.cloud.error("keychain set failed: \(status)") }
     }
 
-    static func get(_ key: String) -> String? {
+    static func get(_ key: String) -> String? { read(key).value }
+
+    /// The value with the Keychain's own answer, so a caller can tell "no such item"
+    /// (`errSecItemNotFound`) from "locked right now".
+    static func read(_ key: String) -> (value: String?, status: OSStatus) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -39,9 +43,9 @@ enum Keychain {
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
         var out: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
-              let data = out as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(query as CFDictionary, &out)
+        guard status == errSecSuccess, let data = out as? Data else { return (nil, status) }
+        return (String(data: data, encoding: .utf8), status)
     }
 
     static func delete(_ key: String) {
@@ -51,6 +55,35 @@ enum Keychain {
             kSecAttrAccount as String: key,
         ]
         SecItemDelete(query as CFDictionary)
+    }
+}
+
+/// The 32-byte key that encrypts the stored sign-ins in the engine's database. It
+/// lives in the Keychain (this device only, in no backup) and goes to the core on
+/// every start, so a copy of the database alone opens no mailbox.
+enum CredentialKey {
+    private static let account = "credential_key"
+
+    enum Outcome: Equatable {
+        case existing(Data)
+        /// First run, or the Keychain item is gone: a new key.
+        case created(Data)
+        /// The Keychain did not answer (locked before first unlock) or did not keep
+        /// the new key. No key is made up: a wrong one would strand every sign-in.
+        case unavailable
+    }
+
+    static func load() -> Outcome {
+        let (stored, status) = Keychain.read(account)
+        if let stored, let key = Data(base64Encoded: stored), key.count == 32 { return .existing(key) }
+        guard status == errSecItemNotFound || status == errSecSuccess else { return .unavailable }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { return .unavailable }
+        let encoded = Data(bytes).base64EncodedString()
+        Keychain.set(encoded, for: account)
+        // Only a key that reads back is used: the core deletes the old key file once it has this one.
+        guard Keychain.get(account) == encoded else { return .unavailable }
+        return .created(Data(bytes))
     }
 }
 

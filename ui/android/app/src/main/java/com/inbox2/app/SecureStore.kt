@@ -22,6 +22,9 @@ object SecureStore {
     const val HF_TOKEN = "hf_token"
     /** The user's own TypeSafe (Jev) key for local-channel triage (docs/Triage.md). */
     const val TYPESAFE_KEY = "typesafe_api_key"
+    /** The 32-byte key (base64) that encrypts stored sign-ins in the engine's database.
+     *  Wrapped by the Keystore master key like every value here, and in no backup. */
+    const val CREDENTIAL_KEY = "credential_key"
 
     @Volatile private var cached: SharedPreferences? = null
 

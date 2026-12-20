@@ -95,13 +95,45 @@ fun ConnectedAccountsScreen(
     }
 
     removeTarget?.let { a ->
+        // A Google mailbox gets one more choice, off by default: end the grant at
+        // Google, which signs every device out of it (iOS RemoveAccountSheet).
+        var alsoRevoke by remember(a.id) { mutableStateOf(false) }
+        var revokeFailed by remember(a.id) { mutableStateOf(false) }
+        var working by remember(a.id) { mutableStateOf(false) }
         AlertDialog(
-            onDismissRequest = { removeTarget = null },
-            title = { Text("Remove account?") },
-
-            text = { Text("This removes ${a.email} and its mail from this phone.") },
-            confirmButton = { PillButton("Remove", compact = true, tint = theme.accentDanger) { removeTarget = null; scope.launch { engine.removeAccount(a.id) } } },
-            dismissButton = { PillTextButton("Cancel") { removeTarget = null } },
+            onDismissRequest = { if (!working) removeTarget = null },
+            title = { Text("Remove ${a.email}?") },
+            text = {
+                Column {
+                    Text("Its mail, calendars and sign-in leave this device. The mailbox itself keeps everything.")
+                    if (a.provider == com.inbox2.app.oauth.OAuthProvider.GOOGLE.providerType) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = Space.s3)) {
+                            Text(com.inbox2.app.engine.LegalCopy.REVOKE_CHOICE, modifier = Modifier.weight(1f))
+                            Spacer(Modifier.width(Space.s3))
+                            androidx.compose.material3.Switch(colors = com.inbox2.app.ui.components.inboxSwitchColors(),
+                                checked = alsoRevoke, enabled = !working, onCheckedChange = { alsoRevoke = it })
+                        }
+                    }
+                    if (revokeFailed) Text("Google did not end the access. You can still remove the account from this device.",
+                        color = theme.accentDanger, style = AppFont.xs, modifier = Modifier.padding(top = Space.s2))
+                }
+            },
+            confirmButton = {
+                PillButton("Remove account", compact = true, busy = working, tint = theme.accentDanger) {
+                    working = true
+                    scope.launch {
+                        // Revoke first: it needs the stored sign-in that the removal deletes.
+                        if (alsoRevoke && engine.revokeAccountGrant(a.id) == null) {
+                            // The person decides: the next tap removes without asking Google again.
+                            alsoRevoke = false; revokeFailed = true; working = false
+                            return@launch
+                        }
+                        engine.removeAccount(a.id)
+                        removeTarget = null
+                    }
+                }
+            },
+            dismissButton = { PillTextButton("Cancel", enabled = !working) { removeTarget = null } },
         )
     }
 }
@@ -223,9 +255,6 @@ fun Inbox2MxScreen(
                 Row(
                     Modifier.fillMaxWidth().noRippleClickable(enabled = !signingOut) {
                         signingOut = true
-                        // Tear down the credential vault session too (docs/E2EE.md), so a
-                        // different inbox2 account can't upload into this one's vault.
-                        engine.clearVaultSession()
                         scope.launch { cloud.signOut(); signingOut = false }
                     },
                     verticalAlignment = Alignment.CenterVertically,

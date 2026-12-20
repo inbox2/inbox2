@@ -32,6 +32,18 @@ final class AppleLLM: OnDeviceLlm {
         return false
     }
 
+    /// Whether Apple Intelligence can answer right now. Stricter than `isAvailable`:
+    /// it decides the lane for a person who never picked one, and a model that is
+    /// switched off must not leave them with no answers.
+    static var isReadyNow: Bool {
+        #if canImport(FoundationModels)
+        if #available(iOS 26, *) {
+            if case .available = SystemLanguageModel.default.availability { return true }
+        }
+        #endif
+        return false
+    }
+
     // `model` (the core's per-call engine hint) is moot here — this engine IS
     // Apple Foundation Models; routing between engines happens in BridgeLLM.
     func generate(system: String, user: String, model: String?) throws -> String {

@@ -55,13 +55,15 @@ fun ModelPanelScreen(engine: EngineModel, onBack: () -> Unit) {
     var hf by remember { mutableStateOf(prefs.hfToken) }
     // Re-push the AI/NLU config to the engine whenever a lane or the key changes, so the
     // background triage worker tracks the Bridge's model (iOS reactive aiConfigKey).
-    val pushAi = { engine.setAiConfig(com.inbox2.app.engine.nluBridgeConfig(engine, prefs)) }
+    // Bumped on every lane change, so what this screen derives from the lanes is read again.
+    var laneTick by remember { mutableStateOf(0) }
+    val pushAi = { laneTick++; engine.setAiConfig(com.inbox2.app.engine.nluBridgeConfig(engine, prefs)) }
 
     Column(Modifier.fillMaxSize().background(p.bgBase).verticalScroll(rememberScrollState())) {
         ScreenHeader("On-device AI", showBack = true, onBack = onBack)
 
         Text(
-            "Bridge runs on your phone when it can. Pick OpenAI to use your own key.",
+            "When you pick Device or Free, nothing is sent to a cloud provider. OpenAI uses your key.",
             color = p.textTertiary, style = AppFont.xs, modifier = Modifier.padding(horizontal = Space.s4, vertical = Space.s2),
         )
 
@@ -70,13 +72,13 @@ fun ModelPanelScreen(engine: EngineModel, onBack: () -> Unit) {
             BridgeCapability.STT to "Listening",
             BridgeCapability.NLU to "Understanding",
         ).forEach { (cap, title) ->
-            CapabilitySection(engine, prefs, cap, title, hasKey, hf.isNotBlank(), downloads, pushAi)
+            CapabilitySection(engine, prefs, cap, title, hasKey, hf.isNotBlank(), downloads) { if (cap == BridgeCapability.NLU) pushAi() else laneTick++ }
         }
 
         // OpenAI key. Save IS the test: the key is validated against OpenAI and only
         // persisted when it checks out; an invalid key surfaces inline (iOS ApiKeyField).
         val scope = rememberCoroutineScope()
-        var keyStatus by remember { mutableStateOf(if (prefs.keyValidated && prefs.hasKey) "Key saved and checked. You can pick OpenAI above." else "") }
+        var keyStatus by remember { mutableStateOf(if (prefs.keyValidated && prefs.hasKey) "Key saved and checked." else "") }
         var draftKey by remember { mutableStateOf("") }
         Text("OPENAI KEY", color = p.textTertiary, style = AppFont.ui(12, FontWeight.SemiBold),
             modifier = Modifier.padding(horizontal = Space.s5, vertical = Space.s2).padding(top = Space.s3))
@@ -106,7 +108,7 @@ fun ModelPanelScreen(engine: EngineModel, onBack: () -> Unit) {
                                 val err = engine.bridgeValidateOpenAI(draftKey.trim())
                                 if (err == null) {
                                     key = draftKey.trim(); prefs.openAIKey = key; prefs.keyValidated = true; draftKey = ""
-                                    keyStatus = "Key saved and checked. You can pick OpenAI above."
+                                    keyStatus = "Key saved and checked."
                                     pushAi()
                                 } else keyStatus = err
                             }
@@ -117,9 +119,25 @@ fun ModelPanelScreen(engine: EngineModel, onBack: () -> Unit) {
                 if (keyStatus.isNotEmpty()) keyStatus else "Optional. Without a key, everything runs on this phone.",
                 color = if (keyStatus.startsWith("Key saved")) p.accentSuccess else if (keyStatus == "Checking…" || keyStatus.isEmpty()) p.textTertiary else p.accentDanger,
                 style = AppFont.xs2, modifier = Modifier.padding(top = Space.s1))
+            Text(com.inbox2.app.engine.LegalCopy.OPENAI_KEY_NOTE, color = p.textTertiary, style = AppFont.xs2,
+                modifier = Modifier.padding(top = Space.s1))
         }
 
-        JevSection(engine)
+        val jevSaved = JevSection(engine)
+
+        // Who gets mail text with the settings on this screen, read from the live
+        // configuration. OpenAI gets it when it writes or when it speaks (its voice).
+        val openAIReceivesMail = remember(key, downloads, laneTick) {
+            com.inbox2.app.engine.nluUsesOpenAI(engine, prefs) ||
+                engine.effectiveLane(BridgeCapability.TTS.raw, prefs.lane(BridgeCapability.TTS), prefs.hasKey) == BridgeLane.OPENAI.raw
+        }
+        Text("WHO RECEIVES MAIL TEXT", color = p.textTertiary, style = AppFont.ui(12, FontWeight.SemiBold),
+            modifier = Modifier.padding(horizontal = Space.s5, vertical = Space.s2).padding(top = Space.s3))
+        Column(Modifier.insetCard().padding(Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
+            com.inbox2.app.engine.aiRecipients(openAIReceivesMail, jevSaved).forEach {
+                Text(it, color = p.textSecondary, style = AppFont.sm)
+            }
+        }
 
         // HuggingFace token — only the Gemma variant needs it (gated repo; its
         // download 401s without a bearer token). Everything else is ungated.
@@ -151,7 +169,7 @@ fun ModelPanelScreen(engine: EngineModel, onBack: () -> Unit) {
  * pushes it to the engine; Remove clears both (docs/Triage.md "Local channels").
  */
 @Composable
-private fun JevSection(engine: EngineModel) {
+private fun JevSection(engine: EngineModel): Boolean {
     val p = theme
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -225,6 +243,7 @@ private fun JevSection(engine: EngineModel) {
             color = p.textTertiary, style = AppFont.xs2, modifier = Modifier.padding(top = Space.s2),
         )
     }
+    return saved
 }
 
 @Composable
@@ -236,7 +255,13 @@ private fun CapabilitySection(
     val p = theme
     var lanePref by remember { mutableStateOf(prefs.lane(cap)) }
     val lanes = remember(hasKey, downloads) { engine.modelLanes(cap.raw, hasKey) }
-    val effective = remember(lanePref, hasKey, downloads) { engine.effectiveLane(cap.raw, lanePref, hasKey) }
+    // Understanding with no choice made runs on OpenAI when a key is stored and no free
+    // model is on the phone; a choice the person made is kept as it is.
+    var chosen by remember { mutableStateOf(prefs.laneChosen(cap)) }
+    val defaultsToOpenAI = cap == BridgeCapability.NLU && !chosen &&
+        remember(hasKey, downloads) { com.inbox2.app.engine.nluUsesOpenAI(engine, prefs) }
+    val effective = if (defaultsToOpenAI) BridgeLane.OPENAI.raw
+        else remember(lanePref, hasKey, downloads) { engine.effectiveLane(cap.raw, lanePref, hasKey) }
 
     // Only offer lanes the platform actually has (native may be absent on Android).
     val laneOptions = lanes.map { it.lane }.distinct()
@@ -250,10 +275,11 @@ private fun CapabilitySection(
             // Unavailable lanes are dimmed and untappable, with the core's reason shown in
             // amber below (iOS lanePills) — "why is Device greyed out?" is the common question.
             val availability = laneOptions.associateWith { lane -> lanes.firstOrNull { it.lane == lane }?.available ?: true }
-            LanePills(laneOptions.map { it to (labels[it] ?: it) }, lanePref.raw, availability) { raw ->
+            LanePills(laneOptions.map { it to (labels[it] ?: it) }, if (defaultsToOpenAI) BridgeLane.OPENAI.raw else lanePref.raw, availability) { raw ->
                 lanePref = BridgeLane.entries.firstOrNull { it.raw == raw } ?: lanePref
                 prefs.setLane(cap, lanePref)
-                if (cap == BridgeCapability.NLU) onConfigChanged()
+                chosen = true
+                onConfigChanged()
             }
             lanes.firstOrNull { !it.available && it.reason != null }?.reason?.let { reason ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = Space.s2)) {

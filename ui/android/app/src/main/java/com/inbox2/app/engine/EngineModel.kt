@@ -144,7 +144,14 @@ class EngineModel(context: Context) {
             // OpenAI — the same contract as iOS BridgeLLM.
             val llm = BridgeLLM(appContext) { this }
             bridgeLlm = llm
-            val e = InboxEngine(dataDir.path, listener, llm, AppConfig.apiBase)
+            val hadDatabase = File(dataDir, "inbox2.db").exists()
+            val hadKeyFile = File(dataDir, ".credential_key").exists()
+            val (key, created) = credentialKey() ?: error("the secure store did not keep the credential key")
+            // A database with no key file and no stored key: its sign-ins are unreadable.
+            if (created && hadDatabase && !hadKeyFile) enginePrefs.edit().putBoolean(KEY_LOST, true).apply()
+            // A `.credential_key` file from an earlier version is moved to this key by
+            // the core and deleted.
+            val e = InboxEngine.newWithCredentialKey(dataDir.path, listener, llm, AppConfig.apiBase, key)
             engine = e
             // Search: the FTS5 MATCH runs in the core (Android's SQLite has no fts5 module).
             store.ftsKeys = { match, limit ->
@@ -170,6 +177,33 @@ class EngineModel(context: Context) {
         }
     }
 
+    /** The key that encrypts stored sign-ins, kept in [com.inbox2.app.SecureStore]
+     *  (Keystore-wrapped). Returns it with `true` when it was made just now, or null
+     *  when the store did not keep it: a key that is not stored must never reach the
+     *  core, which deletes the old key file once it has this one. */
+    private fun credentialKey(): Pair<ByteArray, Boolean>? {
+        val sp = com.inbox2.app.SecureStore.prefs(appContext)
+        sp.getString(com.inbox2.app.SecureStore.CREDENTIAL_KEY, null)
+            ?.let { runCatching { android.util.Base64.decode(it, android.util.Base64.NO_WRAP) }.getOrNull() }
+            ?.takeIf { it.size == 32 }?.let { return it to false }
+        val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val stored = sp.edit()
+            .putString(com.inbox2.app.SecureStore.CREDENTIAL_KEY, android.util.Base64.encodeToString(key, android.util.Base64.NO_WRAP))
+            .commit()
+        return if (stored) key to true else null
+    }
+
+    /** Accounts whose stored sign-in this phone can no longer open, because the key
+     *  went missing while the database stayed. The core logs the failure and leaves
+     *  their status alone, so the app shows them as needing sign-in until the person
+     *  connects them again (iOS `lostSignIns`). */
+    private val enginePrefs get() = appContext.getSharedPreferences("inbox2_engine", Context.MODE_PRIVATE)
+    private fun lostSignIns(): Set<String> = enginePrefs.getStringSet(LOST_SIGN_INS, emptySet()) ?: emptySet()
+    private fun forgetLostSignIn(accountKey: String) {
+        val left = lostSignIns() - accountKey
+        enginePrefs.edit().putStringSet(LOST_SIGN_INS, left).apply()
+    }
+
     private fun pushDeviceProfile(e: InboxEngine) {
         // Android has no native on-device LLM lane; android_native_speech reports whether
         // a SpeechRecognizer is present (drives the native STT lane availability).
@@ -193,7 +227,14 @@ class EngineModel(context: Context) {
         // mutex, so while the sync/triage workers are writing it can wait on them —
         // callers include the engine's own event callback, which must never block.
         scope.launch(Dispatchers.IO) {
-            runCatching { _accounts.value = AccountRow.parse(e.listAccountsJson()) }
+            runCatching {
+                val rows = AccountRow.parse(e.listAccountsJson())
+                if (enginePrefs.getBoolean(KEY_LOST, false)) {
+                    enginePrefs.edit().remove(KEY_LOST).putStringSet(LOST_SIGN_INS, rows.map { it.id }.toSet()).apply()
+                }
+                val lost = lostSignIns()
+                _accounts.value = rows.map { if (it.id in lost) it.copy(status = AccountStatusValue.NEEDS_REAUTH, errorMessage = null) else it }
+            }
                 .onFailure { Log.e(TAG, "listAccounts failed: ${it.message}") }
         }
     }
@@ -405,13 +446,12 @@ class EngineModel(context: Context) {
         accessToken: String? = null, refreshToken: String? = null, password: String? = null,
         host: String? = null, port: UShort? = null, useTls: Boolean? = null,
         smtpHost: String? = null, smtpPort: UShort? = null, smtpUseTls: Boolean? = null,
-        cloudBackup: Boolean? = null,
     ): Pair<Boolean, String> {
         val r = io { e ->
             true to e.addAccount(providerType, email, displayName, authMethod, accessToken, refreshToken,
-                password, host, port, useTls, smtpHost, smtpPort, smtpUseTls, cloudBackup)
+                password, host, port, useTls, smtpHost, smtpPort, smtpUseTls, false)
         } ?: (false to "the app is still starting")
-        if (r.first) { store.reopenIfNeeded(); refreshAccounts(); bump() }
+        if (r.first) { forgetLostSignIn(r.second); store.reopenIfNeeded(); refreshAccounts(); bump() }
         return r
     }
 
@@ -423,44 +463,15 @@ class EngineModel(context: Context) {
         facebookPageId: String? = null, instagramAccountId: String? = null,
         whatsappPhoneNumberId: String? = null, whatsappBusinessAccountId: String? = null,
         reuseCredentialsFrom: String? = null,
-        cloudBackup: Boolean? = null,
     ): Pair<Boolean, String> {
         val r = io { e ->
             true to e.addMetaAccount(channel, displayName, appId, appSecret, systemUserToken,
                 facebookPageId, instagramAccountId, whatsappPhoneNumberId, whatsappBusinessAccountId,
-                reuseCredentialsFrom, cloudBackup)
+                reuseCredentialsFrom, false)
         } ?: (false to "the app is still starting")
-        if (r.first) { store.reopenIfNeeded(); refreshAccounts(); bump() }
+        if (r.first) { forgetLostSignIn(r.second); store.reopenIfNeeded(); refreshAccounts(); bump() }
         return r
     }
-
-    // ── Credential vault (zero-knowledge cloud backup — see docs/E2EE.md) ──
-
-    /** Enable cloud backup with the inbox2 password; returns (ok, vaultId-or-error). */
-    suspend fun enableCloudBackup(password: String): Pair<Boolean, String> =
-        (io { true to it.enableCloudBackup(password) } ?: (false to "the app is still starting"))
-            .also { if (it.first) bump() }
-
-    /** Unlock the vault on this device with the inbox2 password. */
-    suspend fun unlockVault(password: String): Boolean =
-        io { it.unlockVault(password); true } ?: false
-
-    /** Re-encrypt all backed-up credentials under a new password (after a change). */
-    suspend fun rotateVault(newPassword: String): Boolean =
-        io { it.rotateVault(newPassword); true } ?: false
-
-    /** Restore all cloud-backed credentials with the inbox2 password; returns count. */
-    suspend fun restoreFromCloud(password: String): Pair<Boolean, UInt> {
-        val r = io { true to it.restoreFromCloud(password) } ?: (false to 0u)
-        if (r.first) { store.reopenIfNeeded(); refreshAccounts(); bump() }
-        return r
-    }
-
-    /** Drop the vault session (DEK + local state) on sign-out / account switch. */
-    fun clearVaultSession() { engine?.clearVaultSession() }
-
-    /** `{ enabled, unlocked, account_count }` JSON, or null if unavailable. */
-    fun vaultStatusJson(): String? = runCatching { engine?.vaultStatusJson() }.getOrNull()
 
     /** Ingest a buffered Meta webhook event (silent `meta_event` push): fetch the raw
      *  payload, verify the HMAC against the local app_secret, normalize, apply.
@@ -507,9 +518,14 @@ class EngineModel(context: Context) {
 
     suspend fun removeAccount(accountKey: String): Boolean {
         val ok = io { it.removeAccount(accountKey); true } ?: false
-        if (ok) { store.reopenIfNeeded(); refreshAccounts(); bump() }
+        if (ok) { forgetLostSignIn(accountKey); store.reopenIfNeeded(); refreshAccounts(); bump() }
         return ok
     }
+
+    /** End the account's sign-in at Google, on every device. Call before
+     *  [removeAccount], and only when the person asked. Returns `revoked`,
+     *  `not_supported` (any provider but Google), or null when Google did not end it. */
+    suspend fun revokeAccountGrant(accountKey: String): String? = io { it.revokeAccountGrant(accountKey) }
 
     suspend fun retryOutbox(accountKey: String, outboxKey: String): Boolean {
         val ok = io { it.retryOutbox(accountKey, outboxKey); true } ?: false
@@ -894,6 +910,8 @@ class EngineModel(context: Context) {
         private val DATA_CHANGING = setOf("sync", "new-message", "calendar-changed")
         /** Shortest gap between two event-driven dataVersion bumps (mirrors iOS). */
         private const val DATA_BUMP_MS = 1000L
+        private const val KEY_LOST = "credential_key_lost"
+        private const val LOST_SIGN_INS = "lost_sign_ins"
 
         // Process-wide singleton so the UI and the background SyncWorker share one engine
         // (one writer on inbox2.db). Opened lazily on first use.

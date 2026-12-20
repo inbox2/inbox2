@@ -267,16 +267,28 @@ final class VoiceEngineManager: ObservableObject {
     /// a bad key degrades gracefully (the Bridge speaks/surfaces the OpenAI error).
     var canUseOpenAI: Bool { hasKey }
 
+    /// True once the person picked a brief-writing lane themselves. Until then the
+    /// stored default is `native` and the app decides (see `usesOpenAIForText`).
+    var nluChosen: Bool { UserDefaults.standard.string(forKey: Self.laneKey(.nlu)) != nil }
+
+    /// Whether briefs, summaries and replies are written by OpenAI. An on-device
+    /// choice is strict; with no choice, OpenAI is used only when a key is stored
+    /// and Apple Intelligence is not ready (the engine the default would run).
+    var usesOpenAIForText: Bool {
+        AiTextLane.usesOpenAI(pickedOpenAI: nluPref == .openai, chosen: nluChosen,
+                              hasKey: canUseOpenAI, onDeviceReady: AppleLLM.isReadyNow)
+    }
+
     /// The AI generation lane to use for NLU — both the Bridge's spoken turns and
     /// the background triage worker. Single source so both stay in lockstep. NLU
-    /// runs on OpenAI only when the user picked that lane and a key is present;
-    /// otherwise on-device (Apple Foundation Models / the free LLM lane).
+    /// runs on OpenAI when `usesOpenAIForText` says so; otherwise on-device
+    /// (Apple Foundation Models / the free LLM lane), which never calls a cloud provider.
     /// `concise` (default false) requests the terse headline brief — set it only on the
     /// daily-brief call from non-car mode. `weather` (default nil) is the short line the
     /// core appends to a morning brief. Both are ignored by every non-brief Bridge call
     /// and by the background triage worker, so the shared config stays unchanged for them.
     func bridgeConfig(engine: EngineModel, concise: Bool = false, weather: String? = nil) -> FfiBridgeConfig {
-        let useOpenAI = nluPref == .openai && canUseOpenAI
+        let useOpenAI = usesOpenAIForText
         return FfiBridgeConfig(
             generation: useOpenAI ? "openai" : "apple",
             openaiKey: openAIKey.isEmpty ? nil : openAIKey,

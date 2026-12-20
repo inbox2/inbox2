@@ -231,6 +231,13 @@ struct SettingsView: View {
                     menuLink("terminal", "App logs") { AppLogsPanel() }
                         .settingsGroup()
 
+                    SettingsHeader(text: "About")
+                    Link(destination: LegalCopy.privacyURL) {
+                        SettingsMenuRow(icon: "hand.raised", title: "Privacy policy")
+                    }
+                    .buttonStyle(.plain)
+                    .settingsGroup()
+
                     SettingsHeader(text: nil)
                     NavigationLink { DevModePanel() } label: {
                         HStack(spacing: Space.s2) {
@@ -479,7 +486,6 @@ struct ConnectedAccountsPanel: View {
     @State private var showAddAccount = false
     @State private var reconnectTarget: AccountRow?
     @State private var pendingRemove: AccountRow?
-    @State private var removing = false
     private var p: ThemePalette { theme.palette }
 
     /// Map an account's stored provider type back to the OAuth provider so reconnect
@@ -552,23 +558,63 @@ struct ConnectedAccountsPanel: View {
                            reauthIMAP: oauthProvider(for: acct) == nil,
                            reauthEmail: acct.email)
         }
-        .confirmationDialog(
-            pendingRemove.map { "Remove \($0.email)?" } ?? "",
-            isPresented: Binding(get: { pendingRemove != nil }, set: { if !$0 { pendingRemove = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Remove account", role: .destructive) {
-                guard let acct = pendingRemove else { return }
-                pendingRemove = nil
-                removing = true
-                Task {
-                    _ = await engine.removeAccount(accountKey: acct.id)
-                    removing = false
-                }
-            }
-            Button("Cancel", role: .cancel) { pendingRemove = nil }
-        } message: {
+        .sheet(item: $pendingRemove) { RemoveAccountSheet(acct: $0) }
+    }
+}
+
+/// Confirm removing a connected account. A Google mailbox gets one more choice, off
+/// by default: end the grant at Google, which signs every device out of it.
+private struct RemoveAccountSheet: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var engine: EngineModel
+    let acct: AccountRow
+    @State private var alsoRevoke = false
+    @State private var revokeFailed = false
+    @State private var working = false
+    private var p: ThemePalette { theme.palette }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            Text("Remove \(acct.email)?").font(AppFont.lg).foregroundStyle(p.textPrimary)
             Text("Its mail, calendars and sign-in leave this device. The mailbox itself keeps everything.")
+                .font(AppFont.sm).foregroundStyle(p.textSecondary)
+            if acct.provider == OAuthProvider.google.providerType {
+                Toggle(isOn: $alsoRevoke) {
+                    Text(LegalCopy.revokeChoice).font(AppFont.sm).foregroundStyle(p.textPrimary)
+                }
+                .tint(p.toggle).disabled(working)
+            }
+            if revokeFailed {
+                Text("Google did not end the access. You can still remove the account from this device.")
+                    .font(AppFont.xs).foregroundStyle(p.accentDanger)
+            }
+            HStack(spacing: Space.s4) {
+                Spacer()
+                if working { ProgressView() }
+                Button("Cancel") { dismiss() }.foregroundStyle(p.textSecondary)
+                Button("Remove account", role: .destructive) { remove() }.foregroundStyle(p.accentDanger)
+            }
+            .font(AppFont.base(.semibold)).disabled(working)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(Space.s5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(p.bgBase.ignoresSafeArea())
+        .presentationDetents([.medium])
+    }
+
+    private func remove() {
+        working = true
+        Task {
+            // Revoke first: it needs the stored sign-in that the removal deletes.
+            if alsoRevoke, !(await engine.revokeAccountGrant(accountKey: acct.id)).ok {
+                // The person decides: the next tap removes without asking Google again.
+                alsoRevoke = false; revokeFailed = true; working = false
+                return
+            }
+            _ = await engine.removeAccount(accountKey: acct.id)
+            dismiss()
         }
     }
 }
@@ -579,8 +625,6 @@ struct ConnectedAccountsPanel: View {
 struct CloudAccountPanel: View {
     @Environment(\.theme) private var theme
     @EnvironmentObject private var cloud: CloudSession
-    // Sign-out also tears down the credential-vault session on the engine.
-    @EnvironmentObject private var engine: EngineModel
     @State private var showLogin = false
     @State private var signingOut = false
     private var p: ThemePalette { theme.palette }
@@ -655,9 +699,6 @@ struct CloudAccountPanel: View {
                 VStack(spacing: 0) {
                     Button(role: .destructive) {
                         signingOut = true
-                        // Tear down the credential vault session too (docs/E2EE.md), so a
-                        // different inbox2 account can't upload into this one's vault.
-                        engine.clearVaultSession()
                         Task { await cloud.signOut(); await MainActor.run { signingOut = false } }
                     } label: {
                         HStack(spacing: Space.s3) {

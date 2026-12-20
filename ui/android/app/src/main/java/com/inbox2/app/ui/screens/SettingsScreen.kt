@@ -98,6 +98,10 @@ fun SettingsScreen(
             Text("Shared Rust core via UniFFI · Compose UI", color = p.textTertiary, style = AppFont.xs2,
                 modifier = Modifier.padding(top = Space.s1))
         }
+        val uri = androidx.compose.ui.platform.LocalUriHandler.current
+        SettingsGroup {
+            SettingsMenuRow("Privacy policy", "lock.fill") { uri.openUri(com.inbox2.app.engine.LegalCopy.PRIVACY_URL) }
+        }
         Spacer(Modifier.height(100.dp))
     }
 }

@@ -565,7 +565,7 @@ struct RootTabs: View {
 
     /// Changes whenever the NLU lane, free-model variant, or OpenAI key changes, so
     /// the `.task(id:)` re-pushes the AI config to the triage worker.
-    private var aiConfigKey: String { "\(voice.nluPref.rawValue)|\(voice.freeNluModel)|\(voice.canUseOpenAI)" }
+    private var aiConfigKey: String { "\(voice.nluPref.rawValue)|\(voice.freeNluModel)|\(voice.canUseOpenAI)|\(voice.usesOpenAIForText)" }
 
     // Compose sits in the middle of the bar (added by FloatingNavBar); the four
     // tabs split two-and-two around it.

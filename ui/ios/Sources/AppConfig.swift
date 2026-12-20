@@ -7,7 +7,7 @@ import Foundation
 /// works because the provider webhooks point at the same host. To develop against
 /// a local Rails instead, set the `inbox2_cloud_api_base` UserDefault override
 /// (full URL incl. `/api/v1`) — e.g. `http://localhost:4000/api/v1` on the
-/// simulator, or the Mac's Tailscale name on a device.
+/// simulator, or an `https://` host on a device.
 enum AppConfig {
     /// UserDefaults key for a manual API-base override (full URL incl. `/api/v1`).
     static let baseURLKey = "inbox2_cloud_api_base"

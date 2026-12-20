@@ -159,7 +159,6 @@ struct AddAccountView: View {
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var engine: EngineModel
-    @EnvironmentObject private var cloud: CloudSession
     @State private var safari: IdentifiableURL?
     @State private var connecting = false
     @State private var error: String?
@@ -168,11 +167,9 @@ struct AddAccountView: View {
     @State private var didAutoStart = false
     /// The in-flight OAuth flow, cancelled if this view goes away mid-flow.
     @State private var oauthTask: Task<Void, Never>?
-    // Cloud credential backup (docs/E2EE.md). On by default; only effective when
-    // signed into an inbox2 account (the vault unlocks with that password).
-    @State private var cloudBackup = true
-    private var canBackup: Bool { cloud.isSignedIn }
-    private var effectiveBackup: Bool { canBackup && cloudBackup }
+    /// The Google step: what inbox2 reads and where it goes, shown before the
+    /// consent screen opens. Its button is the only way into Google's sign-in.
+    @State private var googleDisclosure = false
     private let oauth = OAuthService()
     private var p: ThemePalette { theme.palette }
 
@@ -191,7 +188,14 @@ struct AddAccountView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s4) {
-                    if isReauth {
+                    if googleDisclosure {
+                        GoogleDisclosure(busy: connecting) { startOAuth(.google) }
+                        if !isReauth && !connecting {
+                            Button("Back") { googleDisclosure = false; error = nil }
+                                .font(AppFont.sm).foregroundStyle(p.textSecondary)
+                                .frame(maxWidth: .infinity)
+                        }
+                    } else if isReauth {
                         // Reconnect: a single card for the known provider.
                         SectionLabel(text: "Reconnect\(reauthEmail.map { " \($0)" } ?? "")")
                         VStack(spacing: 0) {
@@ -224,19 +228,6 @@ struct AddAccountView: View {
                             }
                         }
                         .insetCard()
-
-                        // Cloud credential backup toggle (docs/E2EE.md).
-                        Toggle(isOn: $cloudBackup) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Save logins to your inbox2 account").font(AppFont.base).foregroundStyle(p.textPrimary)
-                                Text(canBackup
-                                    ? "Encrypted so only you can read them. A new device gets them back without signing in."
-                                    : "Sign in to inbox2 to keep an encrypted backup.")
-                                    .font(AppFont.xs).foregroundStyle(p.textSecondary)
-                            }
-                        }
-                        .disabled(!canBackup)
-                        .padding(.horizontal, Space.s4)
                     }
 
                     if connecting {
@@ -248,7 +239,7 @@ struct AddAccountView: View {
                             Text(error).font(AppFont.xs).foregroundStyle(p.accentDanger)
                             // In reconnect there's one obvious thing to retry; in
                             // "add" the chooser is right there, so no retry button.
-                            if isReauth && !connecting {
+                            if isReauth && !connecting && !googleDisclosure {
                                 Button { retry() } label: {
                                     Text("Try again").font(AppFont.xs).fontWeight(.semibold).foregroundStyle(p.accentViolet)
                                 }
@@ -280,7 +271,7 @@ struct AddAccountView: View {
                 // Let this sheet (and the alert it came from) finish animating, or
                 // the nested Safari sheet can be dropped the moment it appears.
                 guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
-                if let provider = reauth { startOAuth(provider) }
+                if let provider = reauth { begin(provider) }
                 else if reauthIMAP { showIMAP = true }
             }
             .onDisappear { oauthTask?.cancel() }
@@ -288,7 +279,7 @@ struct AddAccountView: View {
     }
 
     private func providerButton(_ provider: OAuthProvider) -> some View {
-        Button { startOAuth(provider) } label: { FormRow { providerRow(provider) } }
+        Button { begin(provider) } label: { FormRow { providerRow(provider) } }
             .buttonStyle(PressableStyle())
             .disabled(connecting)
     }
@@ -335,8 +326,13 @@ struct AddAccountView: View {
     /// Re-run the reconnect flow after a failure (provider OAuth or IMAP form).
     private func retry() {
         error = nil
-        if let provider = reauth { startOAuth(provider) }
+        if let provider = reauth { begin(provider) }
         else if reauthIMAP { showIMAP = true }
+    }
+
+    /// Google goes through its disclosure step first; Microsoft opens consent at once.
+    private func begin(_ provider: OAuthProvider) {
+        if provider == .google { googleDisclosure = true } else { startOAuth(provider) }
     }
 
     private func startOAuth(_ provider: OAuthProvider) {
@@ -348,8 +344,7 @@ struct AddAccountView: View {
                 safari = nil
                 let result = await engine.addAccount(
                     providerType: provider.providerType, email: tokens.email, displayName: tokens.email,
-                    authMethod: "xoauth2", accessToken: tokens.accessToken, refreshToken: tokens.refreshToken,
-                    cloudBackup: effectiveBackup)
+                    authMethod: "xoauth2", accessToken: tokens.accessToken, refreshToken: tokens.refreshToken)
                 if result.ok { finish(error: nil) }
                 else { finish(error: result.value) }
             } catch {
@@ -376,7 +371,7 @@ struct AddAccountView: View {
     }
 
     private func connectIMAP(_ req: IMAPRequest) async -> String? {
-        await req.connect(via: engine, cloudBackup: effectiveBackup)
+        await req.connect(via: engine)
     }
 
     @MainActor private func finish(error: String?) {
@@ -384,6 +379,64 @@ struct AddAccountView: View {
         connecting = false
         self.error = error
         if error == nil { dismiss() }
+    }
+}
+
+/// What a person reads before Google's consent screen opens: what inbox2 reads and
+/// changes, what stays on the device, what reaches inbox2's servers. The same text
+/// as the desktop and Android apps (`LegalCopy`).
+private struct GoogleDisclosure: View {
+    @Environment(\.theme) private var theme
+    let busy: Bool
+    let onContinue: () -> Void
+    private var p: ThemePalette { theme.palette }
+
+    /// Google's sentence, unchanged, with the policy's name as the link.
+    private var limitedUse: AttributedString {
+        var text = AttributedString(LegalCopy.googleLimitedUse)
+        if let range = text.range(of: LegalCopy.googlePolicyName) {
+            text[range].link = LegalCopy.googleUserDataPolicyURL
+            text[range].underlineStyle = .single
+        }
+        return text
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s3) {
+            Text(LegalCopy.googleTitle).font(AppFont.lg).foregroundStyle(p.textPrimary)
+            Group {
+                Text(LegalCopy.googleAccess)
+                Text(LegalCopy.googleServers)
+                Text(limitedUse)
+            }
+            .font(AppFont.sm).foregroundStyle(p.textSecondary).tint(p.accentViolet)
+            .fixedSize(horizontal: false, vertical: true)
+            Link("Privacy policy", destination: LegalCopy.privacyURL)
+                .font(AppFont.sm(.semibold)).foregroundStyle(p.accentViolet)
+            GoogleSignInButton(action: onContinue).disabled(busy).padding(.top, Space.s2)
+        }
+        .padding(.horizontal, Space.s4)
+    }
+}
+
+/// Google's own sign-in button (Sign in with Google branding guidelines): the
+/// standard G on a white button with Google's wording. The mark and the white
+/// surface are Google's and stay the same in every theme.
+struct GoogleSignInButton: View {
+    @Environment(\.theme) private var theme
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Space.s3) {
+                Image("google-g").resizable().frame(width: 20, height: 20)
+                Text("Continue with Google").font(AppFont.base(.medium)).foregroundStyle(Color.black)
+            }
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(Color.white, in: Capsule())
+            .overlay(Capsule().stroke(theme.palette.borderDefault, lineWidth: 1))
+        }
+        .buttonStyle(PressableStyle())
     }
 }
 
@@ -398,12 +451,11 @@ struct IMAPRequest {
     let smtpPort: UInt16
 
     /// Store the account through the engine; returns nil on success or an error message.
-    @MainActor func connect(via engine: EngineModel, cloudBackup: Bool = false) async -> String? {
+    @MainActor func connect(via engine: EngineModel) async -> String? {
         let result = await engine.addAccount(
             providerType: "imap", email: email, displayName: email, authMethod: "plain",
             password: password, host: host, port: port, useTls: true,
-            smtpHost: smtpHost?.isEmpty == false ? smtpHost : nil, smtpPort: smtpPort, smtpUseTls: true,
-            cloudBackup: cloudBackup)
+            smtpHost: smtpHost?.isEmpty == false ? smtpHost : nil, smtpPort: smtpPort, smtpUseTls: true)
         return result.ok ? nil : result.value
     }
 }
