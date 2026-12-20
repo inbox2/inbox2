@@ -5,7 +5,7 @@ import styles from '../setup.module.css'
 const STANDALONE = [
   ['Welcome', ['welcome']],
   ['Look', ['look']],
-  ['Channels', ['account-select', 'account-configure', 'meta-configure', 'oauth-waiting', 'oauth-exchanging']],
+  ['Channels', ['account-select', 'account-configure', 'meta-configure', 'google-disclosure', 'oauth-waiting', 'oauth-exchanging']],
   ['AI', ['ai']],
   ['Extras', ['enrich']],
   ['Ready', ['complete']],

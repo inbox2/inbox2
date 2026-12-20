@@ -30,6 +30,17 @@ export function setNluFreeModel(id) {
 }
 
 /**
+ * Where generation runs for a lane choice: 'openai' or 'apple' (on this device).
+ * A chosen on-device lane stays on the device even with a stored key; only a
+ * person who never chose (`auto`) gets OpenAI from a stored key.
+ */
+export function resolveGeneration(lane, hasKey) {
+  if (lane === 'openai') return 'openai';
+  if (lane === 'native' || lane === 'free') return 'apple';
+  return hasKey ? 'openai' : 'apple';
+}
+
+/**
  * Apply the lane choice to the engine: push the triage-worker config
  * (`set_ai_config`) and, for on-device lanes, warm the matching generative
  * backend so background triage can generate without a Settings visit.
@@ -42,10 +53,7 @@ export async function applyNluLane(lane = getNluLane()) {
     const { getSecret } = await import('../secretStore');
     const key = await getSecret('openai_api_key');
     const { invoke } = await import('@tauri-apps/api/core');
-    const generation =
-      lane === 'openai' ? 'openai'
-        : lane === 'native' || lane === 'free' ? 'apple'
-          : key ? 'openai' : 'apple';
+    const generation = resolveGeneration(lane, !!key);
     // The exact on-device engine, recorded as triage provenance (`triage_source`).
     // `auto` stays null (backend resolved engine-side) → the bare lane tag.
     const onDeviceModel =

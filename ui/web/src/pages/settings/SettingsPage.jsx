@@ -25,7 +25,7 @@ import PrivacySettings from './PrivacySettings';
 import AboutSettings from './AboutSettings';
 import AddAccountModal from '../../components/AddAccountModal/AddAccountModal';
 import AccountTracking from '../../components/AccountTracking/AccountTracking';
-import ConfirmDialog from '../../components/ConfirmDialog/ConfirmDialog';
+import RemoveAccountDialog from './RemoveAccountDialog';
 import Icon from '../../components/Icon';
 import Button from '../../components/Button/Button';
 import DotMatrix from '../../components/DotMatrix';
@@ -116,8 +116,8 @@ function ConnectedAccountsSection({ devMode }) {
     await markConnectedAndSync(result);
   };
 
-  // OAuth (Gmail/Microsoft) success. useOAuthFlow has already called
-  // add_external_account, so the account exists — run the same connect tail the
+  // OAuth (Gmail/Microsoft) success. finish_oauth_connect has already added
+  // the account, so it exists. Run the same connect tail the
   // IMAP form does. Without this the OAuth reconnect never triggered a sync, so
   // the engine stayed `Disconnected` and the row/dot stayed red until restart.
   const handleOAuthConnected = (result) => {
@@ -125,10 +125,7 @@ function ConnectedAccountsSection({ devMode }) {
     return markConnectedAndSync(result);
   };
 
-  const handleRemove = async (key) => {
-    if (!isTauri()) return;
-    const { invoke } = await import('@tauri-apps/api/core');
-    await invoke('remove_external_account', { accountKey: key });
+  const handleRemoved = (key) => {
     setAccounts(prev => prev.filter(a => a.key !== key));
     window.dispatchEvent(new CustomEvent('external-account-removed', { detail: { key } }));
     setConfirmRemove(null);
@@ -264,16 +261,10 @@ function ConnectedAccountsSection({ devMode }) {
         <PrivacySettings />
       </section>
       </div>
-      <ConfirmDialog
-        open={!!confirmRemove}
-        title="Remove this account?"
-        message={
-          confirmRemove
-            ? `${confirmRemove.email_address || confirmRemove.display_name} leaves this device with its mail, calendar and attachments. The mailbox itself keeps everything.`
-            : ''
-        }
-        confirmLabel="Remove account"
-        onConfirm={() => handleRemove(confirmRemove.key)}
+      <RemoveAccountDialog
+        key={confirmRemove?.key}
+        account={confirmRemove}
+        onRemoved={handleRemoved}
         onCancel={() => setConfirmRemove(null)}
       />
     </>

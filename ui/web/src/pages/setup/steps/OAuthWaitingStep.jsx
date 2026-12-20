@@ -7,7 +7,7 @@ export default function OAuthWaitingStep({ step, provider, onCancel, devMode, au
     <div className={styles.centered}>
       <img src={provider?.icon} alt="" width="64" height="64" />
       <h2 className={styles.title}>
-        {step === 'oauth-exchanging' ? 'Connecting…' : 'Sign in with Google'}
+        {step === 'oauth-exchanging' ? 'Connecting…' : `Sign in with ${provider?.label || 'your provider'}`}
       </h2>
       <p className={styles.subtitle}>
         {step === 'oauth-exchanging'

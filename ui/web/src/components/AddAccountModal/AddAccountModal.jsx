@@ -5,7 +5,7 @@ import DiscordConnect from './DiscordConnect'
 import Button from '../Button/Button'
 import useOAuthFlow from '../../hooks/useOAuthFlow'
 import useAuth from '../../hooks/useAuth'
-import Switch from '../Switch/Switch'
+import GoogleDisclosure from '../GoogleSignIn/GoogleSignIn'
 import OAuthDevUrl from '../OAuthDevUrl/OAuthDevUrl'
 import DevModeIndicator from '../DevModeIndicator/DevModeIndicator'
 import ImapConfigureForm from './ImapConfigureForm'
@@ -34,13 +34,7 @@ export default function AddAccountModal({ open, onClose, onSubmit, onMetaSubmit,
   const [error, setError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const [animating, setAnimating] = useState(false)
-  // Cloud credential backup (docs/E2EE.md). On by default, but only effective when
-  // signed into an inbox2 (MX) account — the vault is unlocked with that password.
-  const [cloudBackup, setCloudBackup] = useState(true)
   const { login, user } = useAuth()
-  // Only an MX session (not an API-key-only device) can unlock the vault.
-  const canBackup = !!user
-  const effectiveBackup = canBackup && cloudBackup
 
   const handleClose = () => {
     setStep('select')
@@ -51,14 +45,13 @@ export default function AddAccountModal({ open, onClose, onSubmit, onMetaSubmit,
     onClose()
   }
 
-  const { startOAuth, oauthError, resetOAuth, devMode, authUrl, openAuthUrl } = useOAuthFlow({
+  const { startOAuth, retryOAuth, oauthError, resetOAuth, devMode, authUrl, openAuthUrl } = useOAuthFlow({
     step, setStep,
-    cloudBackup: effectiveBackup,
-    onConnected: (providerType, result, tokens, email) => {
+    onConnected: (providerType, result) => {
       if (providerType === PROVIDER.GMAIL && onGmailConnected) {
-        onGmailConnected(result, tokens.access_token, tokens.refresh_token, email)
+        onGmailConnected(result)
       } else if (providerType === PROVIDER.MICROSOFT && onMicrosoftConnected) {
-        onMicrosoftConnected(result, tokens.access_token, tokens.refresh_token, email)
+        onMicrosoftConnected(result)
       }
       setAnimating(true)
       setTimeout(() => {
@@ -105,6 +98,14 @@ export default function AddAccountModal({ open, onClose, onSubmit, onMetaSubmit,
       return
     }
 
+    // Google: say what inbox2 reads before the consent screen opens. A reconnect
+    // skips it, the person agreed when they first connected.
+    if (p.type === PROVIDER.GMAIL && !reconnecting) {
+      setProvider(p)
+      setStep('google-disclosure')
+      return
+    }
+
     if (p.type === PROVIDER.GMAIL || p.type === PROVIDER.MICROSOFT) {
       setProvider(p)
       await startOAuth(p.type, { loginHint: reconnecting ? reconnectEmail : undefined })
@@ -133,7 +134,7 @@ export default function AddAccountModal({ open, onClose, onSubmit, onMetaSubmit,
     setError(null)
     setSubmitting(true)
     try {
-      const req = { ...request, cloud_backup: effectiveBackup }
+      const req = request
       if (onMetaSubmit) {
         await onMetaSubmit(req)
       } else {
@@ -191,7 +192,6 @@ export default function AddAccountModal({ open, onClose, onSubmit, onMetaSubmit,
         smtp_use_tls: form.smtp_use_tls,
         username: form.username || form.email_address,
         password: form.password,
-        cloud_backup: effectiveBackup,
       })
       finishWithAnimation()
     } catch (err) {
@@ -250,10 +250,11 @@ export default function AddAccountModal({ open, onClose, onSubmit, onMetaSubmit,
                 </p>
               )}
               <ErrorMessage>{displayError}</ErrorMessage>
+              {/* A permission was unticked on Google's screen: the same sign-in again. */}
+              {retryOAuth && <Button onClick={retryOAuth}>Try again</Button>}
 
               {/* One inbox2 (MX) account per client: hide the MX sign-in once already
-                  signed in. Switching accounts requires an explicit Sign out first
-                  (which clears the credential-vault session — docs/E2EE.md). */}
+                  signed in. Switching accounts requires an explicit Sign out first. */}
               {onConnectMx && !reconnecting && !user && (
                 <div className={styles.group}>
                   <span className={styles.groupLabel}>Your domain</span>
@@ -326,24 +327,6 @@ export default function AddAccountModal({ open, onClose, onSubmit, onMetaSubmit,
                   </div>
                 </>
               )}
-
-              {/* Cloud credential backup toggle (docs/E2EE.md). Disabled until the
-                  user is signed into their inbox2 account — the vault is unlocked
-                  with that password, so an API-key-only device can't use it. */}
-              {isTauri() && !reconnecting && (
-                <div className={styles.backupToggle}>
-                  <Switch
-                    id="cloud-backup"
-                    checked={effectiveBackup}
-                    disabled={!canBackup}
-                    onChange={setCloudBackup}
-                    label="Save this login to your inbox2 account"
-                    description={canBackup
-                      ? 'Encrypted so only you can read it. New devices skip this sign-in.'
-                      : 'Sign in to your inbox2 account to turn this on.'}
-                  />
-                </div>
-              )}
             </div>
             <div className={styles.selectRight}>
               <img src="/channels/inbox2-box-open.png" alt="" className={styles.heroLogo} />
@@ -357,6 +340,14 @@ export default function AddAccountModal({ open, onClose, onSubmit, onMetaSubmit,
             onSubmit={handleMxSubmit}
             submitting={submitting}
             error={displayError}
+          />
+        )}
+
+        {step === 'google-disclosure' && (
+          <GoogleDisclosure
+            error={displayError}
+            onBack={() => { setStep('select'); setError(null); resetOAuth() }}
+            onContinue={() => startOAuth(PROVIDER.GMAIL)}
           />
         )}
 

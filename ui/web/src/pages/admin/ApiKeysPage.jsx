@@ -7,7 +7,6 @@ import useCopyToClipboard from '../../hooks/useCopyToClipboard';
 import api from '../../lib/api';
 import log from '../../lib/log';
 import { platformLabel } from '../../lib/deviceLink';
-import StoredCredentialsCard from './StoredCredentialsCard';
 import styles from './ApiKeysPage.module.css';
 import { consolePath } from '../../lib/consoleHost';
 
@@ -195,9 +194,6 @@ export default function ApiKeysPage() {
               </ul>
             </section>
           )}
-
-          {/* Saved logins (zero-knowledge credential vault — docs/E2EE.md). */}
-          <StoredCredentialsCard />
 
           {/* Key list. */}
           <section className={styles.section}>

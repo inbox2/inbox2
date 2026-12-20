@@ -33,7 +33,7 @@ export default function AiStep({ onDone }) {
     ...m.variantRows.map(v => ({ key: v.id, logo: aiLogo('free', v.id), name: v.name, tag: `On this ${deviceWord()} · free`, desc: v.desc,
       enabled: true, selected: m.pref === 'free' && m.freeModel === v.id, pick: () => m.chooseVariant(v) })),
     { key: 'openai', logo: aiLogo('openai'), name: 'OpenAI', tag: 'Cloud · your key',
-      desc: m.hasKey ? 'Uses your API key. Mail text is sent to OpenAI.' : 'Add your API key below.',
+      desc: m.hasKey ? 'Uses your API key. Mail text is sent to OpenAI.' : 'Add your API key below. Mail text is sent to OpenAI with your key.',
       enabled: true, selected: m.pref === 'openai', pick: () => m.choose('openai') },
   ].filter(Boolean)
 

@@ -1,18 +1,15 @@
-"""Accounts modal + the browser-loopback OAuth plumbing — no real network:
-a local HTTP server stands in for the Rails OAuth proxy."""
+"""Accounts modal + the browser-loopback OAuth plumbing. No real network:
+a stub stands in for the engine host's two sign-in calls."""
 
 from __future__ import annotations
 
-import json
 import threading
 import urllib.parse
 import urllib.request
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from textual.widgets import DataTable
 
-from inbox2_cli import accounts
 from inbox2_cli.accounts import AccountsModal, ImapModal, imap_request, oauth_account, parse_callback
 from inbox2_cli.modals import PickerModal
 
@@ -32,40 +29,6 @@ def test_imap_request_shape():
     assert req["username"] == "me@x.com" and req["password"] == "pw"
 
 
-@pytest.fixture
-def fake_proxy(monkeypatch):
-    """A stand-in for /api/v1/auth/google/{authorize,token}."""
-    seen = {}
-
-    class H(BaseHTTPRequestHandler):
-        def _send(self, body):
-            data = json.dumps(body).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-        def do_GET(self):  # noqa: N802
-            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            seen["authorize"] = q
-            self._send({"auth_url": f"https://accounts.example/consent?state={q['state'][0]}&redirect_uri={q['redirect_uri'][0]}"})
-
-        def do_POST(self):  # noqa: N802
-            seen["token"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            self._send({"access_token": "at", "refresh_token": "rt"})
-
-        def log_message(self, *a):
-            pass
-
-    srv = HTTPServer(("127.0.0.1", 0), H)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    monkeypatch.setenv("INBOX2_API_ORIGIN", f"http://127.0.0.1:{srv.server_port}")
-    monkeypatch.setattr(accounts, "fetch_email", lambda provider, token: ("me@gmail.com", "me"))
-    yield seen
-    srv.shutdown()
-
-
 def _browser(url: str) -> None:
     """Play the browser: follow the consent URL straight back to the loopback."""
     q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
@@ -73,18 +36,27 @@ def _browser(url: str) -> None:
     threading.Thread(target=lambda: urllib.request.urlopen(back, timeout=5).read(), daemon=True).start()
 
 
-def test_oauth_account_end_to_end(fake_proxy):
-    req = oauth_account("gmail", _browser, open_browser=False)
-    assert req == {"display_name": "me", "email_address": "me@gmail.com", "provider_type": "gmail", "auth_method": "oauth2",
-                   "username": "me@gmail.com", "access_token": "at", "refresh_token": "rt"}
-    assert fake_proxy["token"]["code"] == "the-code"
-    assert fake_proxy["token"]["redirect_uri"] == fake_proxy["authorize"]["redirect_uri"][0]
+@pytest.mark.asyncio
+async def test_oauth_account_runs_on_the_engine_host():
+    """The CLI only relays: the consent URL comes from `oauth_connect_start`, the
+    callback goes to `oauth_connect_finish`, and no token passes through here."""
+    calls = []
 
+    async def rpc(method, params):
+        calls.append((method, params))
+        if method == "oauth_connect_start":
+            return {"auth_url": f"https://accounts.example/consent?state=s1&redirect_uri={params['redirect_uri']}"}
+        return {"key": "acc_orchard", "email_address": "post@orchard.example", "provider_type": "gmail"}
 
-def test_oauth_reconnect_refuses_other_account(fake_proxy):
-    with pytest.raises(ValueError, match="pick other@gmail.com"):
-        oauth_account("gmail", _browser, login_hint="other@gmail.com", open_browser=False)
-    assert fake_proxy["authorize"]["login_hint"] == ["other@gmail.com"]
+    res = await oauth_account("gmail", rpc, _browser, login_hint="post@orchard.example", open_browser=False)
+
+    assert res["key"] == "acc_orchard"
+    (start, start_params), (finish, finish_params) = calls
+    assert start == "oauth_connect_start" and finish == "oauth_connect_finish"
+    assert start_params["provider_type"] == "gmail" and start_params["login_hint"] == "post@orchard.example"
+    assert start_params["redirect_uri"].startswith("http://localhost:")
+    assert finish_params == {"callback_url": "/oauth-callback?code=the-code&state=s1"}
+    assert "token" not in str(res)
 
 
 async def _open(pilot):

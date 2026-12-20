@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router'
 import log from '../lib/log'
 import { saveApiKey } from '../lib/inbox2ApiKey'
@@ -10,43 +10,7 @@ import { PROVIDER } from '../lib/providerTypes'
 import { groupMetaApps } from '../lib/metaApps'
 import syncManager from '../lib/sync-manager'
 import useDevMode from './useDevMode'
-
-// Providers that connect via OAuth (loopback redirect) rather than the IMAP
-// username/password form. Mirrors the config in hooks/useOAuthFlow.js so the
-// onboarding wizard and the in-app "add account" flow behave identically.
-const OAUTH_PROVIDERS = {
-  [PROVIDER.GMAIL]: {
-    tauriCommand: 'start_gmail_oauth',
-    oauthModule: () => import('../lib/gmail-oauth.js'),
-    eventName: 'gmail-oauth-callback',
-    buildAccount: (profile, tokens) => ({
-      display_name: profile.emailAddress.split('@')[0],
-      email_address: profile.emailAddress,
-      provider_type: PROVIDER.GMAIL,
-      auth_method: 'oauth2',
-      username: profile.emailAddress,
-      access_token: tokens.access_token,
-      refresh_token: tokens.refresh_token,
-    }),
-  },
-  [PROVIDER.MICROSOFT]: {
-    tauriCommand: 'start_microsoft_oauth',
-    oauthModule: () => import('../lib/microsoft-oauth.js'),
-    eventName: 'microsoft-oauth-callback',
-    buildAccount: (profile, tokens) => {
-      const email = profile.mail || profile.userPrincipalName
-      return {
-        display_name: profile.displayName || email.split('@')[0],
-        email_address: email,
-        provider_type: PROVIDER.MICROSOFT,
-        auth_method: 'oauth2',
-        username: email,
-        access_token: tokens.access_token,
-        refresh_token: tokens.refresh_token,
-      }
-    },
-  },
-}
+import { OAUTH_PROVIDERS, startOAuthConnect, onOAuthCallback, oauthErrorText } from '../lib/oauthConnect'
 
 // The setup wizard's whole state machine: step/progress, the account/Meta/
 // enrichment forms, OAuth handshake, and the keyboard-advance behavior. Returns
@@ -79,9 +43,8 @@ export default function useSetupWizardState() {
   const [reuseMode, setReuseMode] = useState('new')
   const [reuseFrom, setReuseFrom] = useState('')
   const metaApps = groupMetaApps(metaAccounts)
-  const [oauthState, setOauthState] = useState(null)
-  const [oauthRedirectUri, setOauthRedirectUri] = useState(null)
-  const oauthRedirectUriRef = useRef(null)
+  // The Tauri event the open consent screen answers on.
+  const [oauthEvent, setOauthEvent] = useState(null)
   // Global dev mode (toggle anywhere with `): show the auth URL instead of
   // auto-opening it, so it can be pasted into a different browser. The loopback
   // callback still returns to the app regardless of which browser completes it.
@@ -143,6 +106,24 @@ export default function useSetupWizardState() {
 
   // ── Account setup ──────────────────────────────────────
 
+  // Open the provider's consent screen. Rust keeps the state and the PKCE
+  // verifier and stores the tokens (lib/oauthConnect.js).
+  const startOauth = async () => {
+    setAccountError(null)
+    try {
+      const started = await startOAuthConnect(provider.type)
+      setAuthUrl(started.auth_url)
+      if (!devMode) {
+        const { invoke } = await import('@tauri-apps/api/core')
+        await invoke('plugin:opener|open_url', { url: started.auth_url })
+      }
+      setOauthEvent(started.event_name)
+      setStep('oauth-waiting')
+    } catch (err) {
+      setAccountError(oauthErrorText(err))
+    }
+  }
+
   const handleProviderNext = async () => {
     if (!provider) return
     // Meta BYOK channels collect their app-secret bundle + asset ids on a
@@ -152,29 +133,15 @@ export default function useSetupWizardState() {
       setStep('meta-configure')
       return
     }
-    const oauthConfig = OAUTH_PROVIDERS[provider.type]
-    if (oauthConfig) {
+    if (OAUTH_PROVIDERS.includes(provider.type)) {
       if (!isTauri()) {
         setAccountError(`Sign in to ${provider.label} from the desktop app`)
         return
       }
       setAccountError(null)
-      try {
-        const { invoke } = await import('@tauri-apps/api/core')
-        const { state: csrfState, redirect_uri: redirectUri } = await invoke(oauthConfig.tauriCommand)
-        const { getAuthUrl } = await oauthConfig.oauthModule()
-        const { auth_url: authUrl } = await getAuthUrl(csrfState, redirectUri)
-        setAuthUrl(authUrl)
-        if (!devMode) {
-          await invoke('plugin:opener|open_url', { url: authUrl })
-        }
-        setOauthState(csrfState)
-        setOauthRedirectUri(redirectUri)
-        oauthRedirectUriRef.current = redirectUri
-        setStep('oauth-waiting')
-      } catch (err) {
-        setAccountError(err.message || "Couldn't start sign-in")
-      }
+      // Google: say what inbox2 reads before the consent screen opens.
+      if (provider.type === PROVIDER.GMAIL) setStep('google-disclosure')
+      else await startOauth()
       return
     }
     setStep('account-configure')
@@ -307,64 +274,36 @@ export default function useSetupWizardState() {
 
   // OAuth callback listener (Gmail + Office 365 / Microsoft)
   useEffect(() => {
-    if (!isTauri() || step !== 'oauth-waiting') return
-    const oauthConfig = provider && OAUTH_PROVIDERS[provider.type]
-    if (!oauthConfig) return
-    let unlisten = null;
-    (async () => {
-      const { listen } = await import('@tauri-apps/api/event')
-      unlisten = await listen(oauthConfig.eventName, async (event) => {
-        try {
-          const { code, state } = event.payload || {}
-          if (!code) {
-            setAccountError("Sign-in didn't finish. Try again.")
-            setStep('account-select')
-            return
-          }
-          if (oauthState && state !== oauthState) {
-            setAccountError("Sign-in didn't match. Try again.")
-            setStep('account-select')
-            return
-          }
+    if (!isTauri() || step !== 'oauth-waiting' || !oauthEvent) return undefined
+    let unlisten = null
+    let gone = false
+    onOAuthCallback(oauthEvent, {
+      onStart: () => setStep('oauth-exchanging'),
+      onAccount: async (account) => {
+        // Hand the engine the API context (Rails proxy base + JWT) and start
+        // bridging events BEFORE syncing. This mirrors the main app's
+        // startProviderSync. Without this the setup screen never calls
+        // set_api_context, so OAuth token refresh fails ("API context not
+        // set") and the account shows disconnected until a restart.
+        await syncManager.init()
+        syncManager.register(account.key)
 
-          setStep('oauth-exchanging')
+        // Kick off sync in the Rust engine (mail + calendar).
+        const { invoke } = await import('@tauri-apps/api/core')
+        invoke('start_sync', { accountKey: account.key })
+          .catch(e => log.warn('Sync', `Sync failed: ${e?.message || e}`))
 
-          const { exchangeCode, getProfile } = await oauthConfig.oauthModule()
-          log.info('OAuth', 'Exchanging authorization code')
-          const tokens = await exchangeCode(code, oauthRedirectUriRef.current)
-          log.info('OAuth', 'Token exchange OK, fetching profile')
-          const profile = await getProfile(tokens.access_token)
-
-          const { invoke } = await import('@tauri-apps/api/core')
-          log.info('OAuth', 'Adding external account')
-          const account = await invoke('add_external_account', {
-            request: oauthConfig.buildAccount(profile, tokens),
-          })
-
-          // Hand the engine the API context (Rails proxy base + JWT) and start
-          // bridging events BEFORE syncing — mirrors the main app's
-          // startProviderSync. Without this the setup screen never calls
-          // set_api_context, so OAuth token refresh fails ("API context not
-          // set") and the account shows disconnected until a restart.
-          await syncManager.init()
-          syncManager.register(account.key)
-
-          // Kick off sync in the Rust engine (mail + calendar).
-          invoke('start_sync', { accountKey: account.key })
-            .catch(e => log.warn('Sync', `Sync failed: ${e?.message || e}`))
-
-          afterAccountSetup()
-        } catch (err) {
-          const msg = typeof err === 'string' ? err : (err?.message || String(err))
-          log.error('OAuth', `Error: ${msg}`)
-          setAccountError(msg || "Couldn't connect the account")
-          setStep('account-select')
-        }
-      })
-    })()
-    return () => { if (unlisten) unlisten() }
+        afterAccountSetup()
+      },
+      onError: (err) => {
+        log.error('OAuth', `Error: ${typeof err === 'string' ? err : (err?.message || err)}`)
+        setAccountError(oauthErrorText(err))
+        setStep('account-select')
+      },
+    }).then((fn) => { if (gone) fn(); else unlisten = fn })
+    return () => { gone = true; unlisten?.() }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, oauthState, oauthRedirectUri, provider])
+  }, [step, oauthEvent])
 
   const handleEnrichSave = async () => {
     if (apolloKey.trim()) {
@@ -441,7 +380,7 @@ export default function useSetupWizardState() {
     metaForm, handleMetaChange, handleMetaSubmit, metaApps,
     reuseMode, setReuseMode, reuseFrom, setReuseFrom,
     // oauth
-    authUrl, openAuthUrl, setOauthState, setOauthRedirectUri,
+    authUrl, openAuthUrl, startOauth,
     // ai + enrichment + finish
     afterAI, apolloKey, setApolloKey, inbox2Key, setInbox2Key,
     handleEnrichSave, signInToAccount, handleFinish,

@@ -381,11 +381,11 @@ export default function useExternalAccountSync({ orgId }) {
     }
   };
 
-  const handleGmailConnected = (accountResult, _accessToken, _refreshToken, email) =>
-    startProviderSync(accountResult, 'Gmail', email);
+  const handleGmailConnected = (accountResult) =>
+    startProviderSync(accountResult, 'Gmail', accountResult.email_address);
 
-  const handleMicrosoftConnected = (accountResult, _accessToken, _refreshToken, email) =>
-    startProviderSync(accountResult, 'Microsoft', email);
+  const handleMicrosoftConnected = (accountResult) =>
+    startProviderSync(accountResult, 'Microsoft', accountResult.email_address);
 
   const handleRefresh = useCallback(() => {
     addSyncLog('INFO', 'Manual resync triggered');

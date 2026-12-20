@@ -23,6 +23,7 @@
   "components/EmailCard/EmailCard.module.css": 8,
   "components/FilterBar/FilterBar.module.css": 4,
   "components/FormField/FormField.module.css": 2,
+  "components/GoogleSignIn/GoogleSignIn.module.css": 2,
   "components/InboxContextPanel/ApolloContact.module.css": 4,
   "components/ListViewColumns/ListViewColumns.module.css": 8,
   "components/MeetingAlert/MeetingAlert.module.css": 19,

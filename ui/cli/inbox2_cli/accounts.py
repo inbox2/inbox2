@@ -1,15 +1,16 @@
 """Accounts — the desktop's Settings › Accounts + add-account wizard in the terminal.
 
 Gmail/Microsoft connect through a browser loopback OAuth, exactly the desktop's
-flow (hooks/useOAuthFlow.js + lib/oauthProvider.js): a localhost listener, the
-consent URL from the Rails proxy (`/auth/{google|microsoft}/authorize`, which
-keeps the client secret server-side), the code exchanged through the same proxy,
-the profile read from the provider, then `add_external_account` on the engine
-host. IMAP takes the server form. Everything provider-side then runs on the host.
+flow (lib/oauthConnect.js): a localhost listener here, and two calls to the
+engine host. `oauth_connect_start` makes the state and the PKCE verifier and
+returns the consent URL; `oauth_connect_finish` takes the callback, exchanges
+the code, stores the tokens and adds the account. No token reaches this process.
+IMAP takes the server form. Everything provider-side then runs on the host.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -35,8 +36,7 @@ from .modals import PickerModal, SourceModal
 PROVIDER_GMAIL = "gmail"
 PROVIDER_MICROSOFT = "microsoft"
 PROVIDER_IMAP = "imap"
-# provider_type → the Rails proxy's path segment (createOAuthProvider('google'|'microsoft')).
-OAUTH_SEGMENT = {PROVIDER_GMAIL: "google", PROVIDER_MICROSOFT: "microsoft"}
+OAUTH_PROVIDERS = (PROVIDER_GMAIL, PROVIDER_MICROSOFT)
 DEFAULT_API_ORIGIN = "https://api.inbox2.com"
 DEFAULT_WEB_ORIGIN = "https://mail.inbox2.com"
 DEVICE_PLATFORM_CLI = "cli"
@@ -69,33 +69,8 @@ def _post(url: str, body: dict) -> dict:
     return _json(req)
 
 
-def authorize_url(provider_type: str, redirect_uri: str, state: str, login_hint: Optional[str] = None) -> str:
-    params = {"redirect_uri": redirect_uri, "state": state}
-    if login_hint:
-        params["login_hint"] = login_hint
-    data = _json(f"{api_base()}/auth/{OAUTH_SEGMENT[provider_type]}/authorize?{urllib.parse.urlencode(params)}")
-    return data["auth_url"]
-
-
-def exchange_code(provider_type: str, code: str, redirect_uri: str) -> dict:
-    return _post(f"{api_base()}/auth/{OAUTH_SEGMENT[provider_type]}/token", {"code": code, "redirect_uri": redirect_uri})
-
-
 def _bearer(url: str, token: str) -> dict:
     return _json(urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"}))
-
-
-def fetch_email(provider_type: str, access_token: str) -> tuple[str, str]:
-    """(email, display name) for a fresh token (gmail-oauth.js / microsoft-oauth.js getProfile)."""
-    if provider_type == PROVIDER_MICROSOFT:
-        me = _bearer("https://graph.microsoft.com/v1.0/me", access_token)
-        email = me.get("mail") or me.get("userPrincipalName") or ""
-        return email, me.get("displayName") or email.split("@")[0]
-    try:
-        email = _bearer("https://gmail.googleapis.com/gmail/v1/users/me/profile", access_token)["emailAddress"]
-    except Exception:  # noqa: BLE001 — fall back like the web does
-        email = _bearer("https://www.googleapis.com/oauth2/v3/userinfo", access_token).get("email") or ""
-    return email, email.split("@")[0]
 
 
 def parse_callback(path: str, expected_state: str) -> str:
@@ -150,32 +125,28 @@ class LoopbackServer:
         return self.path
 
 
-def oauth_account(provider_type: str, on_url: Callable[[str], None], login_hint: Optional[str] = None,
-                  open_browser: bool = True) -> dict:
-    """Run the whole browser sign-in (blocking — call from a thread) and return
-    the `add_external_account` request. Raises ValueError with a user-facing message."""
+async def oauth_account(provider_type: str, rpc: Callable, on_url: Callable[[str], None],
+                        login_hint: Optional[str] = None, open_browser: bool = True) -> dict:
+    """Run the whole browser sign-in through the engine host and return the
+    account it added. `rpc` is the bus call. The host checks the state and, for a
+    reconnect (`login_hint`), that the same mailbox signed in. Raises with a
+    user-facing message."""
     server = LoopbackServer()
-    state = secrets.token_urlsafe(24)
-    url = authorize_url(provider_type, server.redirect_uri, state, login_hint)
+    params = {"provider_type": provider_type, "redirect_uri": server.redirect_uri, "api_base": api_base()}
+    if login_hint:
+        params["login_hint"] = login_hint
+    try:
+        url = (await rpc("oauth_connect_start", params))["auth_url"]
+    except Exception:
+        server.wait(0)  # close the listener
+        raise
     on_url(url)
     if open_browser:
         webbrowser.open(url)
-    path = server.wait()
+    path = await asyncio.to_thread(server.wait)
     if not path:
         raise ValueError("Sign-in timed out. Try again.")
-    code = parse_callback(path, state)
-    tokens = exchange_code(provider_type, code, server.redirect_uri)
-    email, name = fetch_email(provider_type, tokens["access_token"])
-    if not email:
-        raise ValueError("Couldn't read the account's address.")
-    # Reconnect: a different account would add a NEW channel and leave the expired one broken.
-    if login_hint and email.lower() != login_hint.lower():
-        raise ValueError(f"You signed in as {email}. Try again and pick {login_hint}.")
-    return {
-        "display_name": name, "email_address": email, "provider_type": provider_type,
-        "auth_method": "oauth2", "username": email,
-        "access_token": tokens["access_token"], "refresh_token": tokens.get("refresh_token"),
-    }
+    return await rpc("oauth_connect_finish", {"callback_url": path})
 
 
 def device_link(on_url: Callable[[str], None], open_browser: bool = True) -> dict:
@@ -423,7 +394,7 @@ class AccountsModal(ModalScreen[None]):
         a = self._account()
         if not a:
             return
-        if a.get("provider_type") in OAUTH_SEGMENT:
+        if a.get("provider_type") in OAUTH_PROVIDERS:
             self._oauth(a["provider_type"], login_hint=a.get("email_address"))
         elif a.get("provider_type") == PROVIDER_IMAP:
             self.app.push_screen(ImapModal(a.get("email_address") or ""), lambda req: self._connect(req) if req else None)
@@ -434,17 +405,20 @@ class AccountsModal(ModalScreen[None]):
         self._say("Opening your browser for sign-in…")
 
         def _show_url(url: str) -> None:
-            self.app.call_from_thread(self._say, f"Finish signing in in your browser (waiting up to 5 min). If it didn't open:\n{url}")
+            self._say(f"Finish signing in in your browser (waiting up to 5 min). If it didn't open:\n{url}")
 
-        def _work() -> None:
+        async def _go() -> None:
             try:
-                req = oauth_account(provider_type, _show_url, login_hint)
+                res = await oauth_account(provider_type, self.app.bus.call, _show_url, login_hint)
             except Exception as e:  # noqa: BLE001 — every failure is shown, nothing half-added
-                self.app.call_from_thread(self._say, f"[b]Couldn't connect:[/b] {e}")
+                self._say(f"[b]Couldn't connect:[/b] {e}")
                 return
-            self.app.call_from_thread(self._connect, req)
+            await self.app._rpc("start_sync", {"account_key": res.get("key")})
+            self._say(f"Connected {res.get('email_address')}. Syncing.")
+            self.app.reload_accounts()
+            self._fill()
 
-        self.run_worker(_work, thread=True, name="oauth", exclusive=True)
+        self.run_worker(_go(), name="oauth", exclusive=True)
 
     def _connect(self, request: dict) -> None:
         async def _go() -> None:

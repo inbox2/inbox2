@@ -13,6 +13,7 @@ import ProviderSelectStep from './steps/ProviderSelectStep'
 import AccountConfigureStep from './steps/AccountConfigureStep'
 import MetaConfigureStep from './steps/MetaConfigureStep'
 import OAuthWaitingStep from './steps/OAuthWaitingStep'
+import GoogleDisclosure from '../../components/GoogleSignIn/GoogleSignIn'
 import EnrichmentStep from './steps/EnrichmentStep'
 import CompleteStep from './steps/CompleteStep'
 import styles from './setup.module.css'
@@ -26,7 +27,7 @@ export default function SetupWizardPage() {
     handleProviderNext, handleAccountChange, handleAccountSubmit,
     metaForm, handleMetaChange, handleMetaSubmit, metaApps,
     reuseMode, setReuseMode, reuseFrom, setReuseFrom,
-    authUrl, openAuthUrl, setOauthState, setOauthRedirectUri,
+    authUrl, openAuthUrl, startOauth,
     afterAI, apolloKey, setApolloKey, inbox2Key, setInbox2Key,
     handleEnrichSave, signInToAccount, handleFinish,
   } = useSetupWizardState()
@@ -61,8 +62,11 @@ export default function SetupWizardPage() {
         {step === 'meta-configure' && (
           <MetaConfigureStep provider={provider} form={metaForm} onChange={handleMetaChange} error={accountError} loading={accountLoading} onSubmit={handleMetaSubmit} onBack={() => setStep('account-select')} metaApps={metaApps} reuseMode={reuseMode} setReuseMode={setReuseMode} reuseFrom={reuseFrom} setReuseFrom={setReuseFrom} />
         )}
+        {step === 'google-disclosure' && (
+          <GoogleDisclosure error={accountError} onContinue={startOauth} onBack={() => { setAccountError(null); setStep('account-select') }} />
+        )}
         {(step === 'oauth-waiting' || step === 'oauth-exchanging') && (
-          <OAuthWaitingStep step={step} provider={provider} devMode={devMode} authUrl={authUrl} onOpenUrl={openAuthUrl} onCancel={() => { setStep('account-select'); setOauthState(null); setOauthRedirectUri(null) }} />
+          <OAuthWaitingStep step={step} provider={provider} devMode={devMode} authUrl={authUrl} onOpenUrl={openAuthUrl} onCancel={() => setStep('account-select')} />
         )}
         {step === 'ai' && (
           <AiStep onDone={afterAI} />

@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Button from '../../components/Button/Button';
 import Icon from '../../components/Icon';
+import ExternalLink from '../../components/ExternalLink';
+import { PRIVACY_URL } from '../../lib/legalLinks';
 import { invoke } from '@tauri-apps/api/core';
 import log from '../../lib/log';
 import { checkForUpdates } from '../../lib/updater';
@@ -132,6 +134,7 @@ export default function AboutSettings() {
           <Button variant="secondary" onClick={() => { setLogFailed(false); invoke('reveal_log_file').catch(e => { log.error('about', `log file: ${e}`); setLogFailed(true); }); }}>
             Show log file
           </Button>
+          <ExternalLink href={PRIVACY_URL} className={styles.legalLink}>Privacy policy</ExternalLink>
         </div>
       </div>
     </>

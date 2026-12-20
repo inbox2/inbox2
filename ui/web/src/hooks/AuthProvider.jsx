@@ -245,14 +245,10 @@ export default function AuthProvider({ children }) {
     const leaving = authStateRef.current.user?.id;
     loggingOutRef.current = true; // a request caught mid-logout gets a 401: that isn't being signed out on you
     try { await api.logout(); } catch { /* ignore logout errors */ }
-    // Tear down the credential vault session (drop the DEK + local state) so a
-    // different inbox2 account signing in next can't upload into this one's vault
-    // (docs/E2EE.md). Desktop-only; best-effort.
+    // Desktop-only; best-effort.
     try {
       const { isTauri } = await import('../lib/tauri');
       if (isTauri()) {
-        const { invoke } = await import('@tauri-apps/api/core');
-        await invoke('clear_vault_session');
         // Disk in Finder: the extension stops and the sealed key leaves this Mac.
         await (await import('../lib/diskFinder')).diskFinder.signOut().catch(() => {});
       }

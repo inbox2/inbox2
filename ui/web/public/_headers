@@ -8,6 +8,31 @@
 # disk-engine.html at /disk-engine too, so both paths are listed.
 # The Vite dev server sends the same headers (vite.config.js).
 
+# Every page. Rules that match the same path add up: /share/* and the engine
+# page keep their own headers below on top of these.
+# - frame-ancestors is the one enforced CSP directive here (with X-Frame-Options
+#   for old browsers): nothing frames the app. The mail and preview iframes use
+#   srcdoc, and the Disk engine page is a window, so neither is affected.
+# - The full policy is Report-Only first: a violation shows in the browser
+#   console and blocks nothing. There is no report endpoint yet, so it has no
+#   report-uri. Switch the header name to Content-Security-Policy once the
+#   console stays clean on mail, Disk, the console and the engine page.
+#   Sources: api.inbox2.com (API, cable, image proxy), errors.pushleft.dev
+#   (error reports), hd.inbox2.com (Disk engine files), r2.cloudflarestorage.com
+#   (Disk uploads and downloads), huggingface and raw.githubusercontent.com
+#   (on-device models), challenges.cloudflare.com (Turnstile on the waitlist
+#   and meeting pages), Google Fonts (management pages), jsdelivr (the calendar
+#   clock font). 'wasm-unsafe-eval': libsodium, pdfium and the model runtimes.
+#   A preview deploy with another API origin needs that origin added here.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Permissions-Policy: accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), publickey-credentials-get=(self), publickey-credentials-create=(self)
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https://api.inbox2.com https://*.r2.cloudflarestorage.com; media-src 'self' blob: data: https://*.r2.cloudflarestorage.com; connect-src 'self' https://api.inbox2.com wss://api.inbox2.com https://errors.pushleft.dev https://hd.inbox2.com https://*.r2.cloudflarestorage.com https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com; worker-src 'self' blob:; frame-src 'self' blob: data: https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+
 /disk-engine.html
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
@@ -19,6 +44,8 @@
 # Public link viewer (build guide 6.9): no third-party script and no referrer.
 # A sealed link's key sits in the URL fragment; this keeps other code off the page.
 # 'wasm-unsafe-eval': libsodium and the preview engines are WebAssembly.
+# The Referrer-Policy from /* is dropped first, so no-referrer is the only value.
 /share/*
+  ! Referrer-Policy
   Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
   Referrer-Policy: no-referrer

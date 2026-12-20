@@ -386,14 +386,6 @@
   }
 }
 
-/* Cloud credential backup toggle in the provider-select step (docs/E2EE.md). */
-.backupToggle {
-  margin-top: var(--space-5);
-  max-width: 420px;
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--border-subtle);
-}
-
 /* "Use WhatsApp on this Mac" — the local read-only WhatsApp, under Social channels. */
 .localLink {
   margin: 0;

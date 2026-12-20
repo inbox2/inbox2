@@ -4,6 +4,7 @@ import Switch from '../../components/Switch/Switch';
 import AISetup from '../../components/AISetup';
 import LocalAgentsCard from '../../components/LocalAgentsCard';
 import McpConnectCard from '../../components/McpConnectCard';
+import MailRecipients from './MailRecipients';
 import Button from '../../components/Button/Button';
 import { isTauri } from '../../lib/tauri';
 import {
@@ -123,6 +124,7 @@ function GenerationEngineSection() {
               Save key
             </button>
           </div>
+          <p className={aiStyles.note}>Mail text is sent to OpenAI with your key.</p>
           {keyStatus && (
             <p className={`${aiStyles.note} ${keyStatus.endsWith('✓') ? aiStyles.keyOk : ''}`}>{keyStatus}</p>
           )}
@@ -295,6 +297,14 @@ export default function AIFeaturesSettings() {
             </p>
           )}
       </section>
+
+      {/* Every recipient of mail text, with its state read from the settings. Desktop-only. */}
+      {isTauri() && (
+        <section className={styles.settingsPanel}>
+          <h1 className={styles.settingsTitle}>Where your mail text goes</h1>
+          <MailRecipients />
+        </section>
+      )}
 
       {/* Local agents is its own panel, distinct from the On-device AI panel
           (which owns the models + its danger zone above). Desktop-only. */}

@@ -13,6 +13,7 @@ export default function ConfirmDialog({
   variant = 'danger',
   onConfirm,
   onCancel,
+  children,
 }) {
   const confirmRef = useRef(null)
 
@@ -35,6 +36,9 @@ export default function ConfirmDialog({
       {message && (
         <p className={styles.message}>{message}</p>
       )}
+
+      {/* A choice that belongs to the confirmation, such as a checkbox. */}
+      {children && <div className={styles.extra}>{children}</div>}
 
       <div className={styles.actions}>
         {/* cancelLabel={null}: an alert, one button. */}

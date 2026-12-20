@@ -39,18 +39,6 @@ export default function ChangePasswordModal({ onClose }) {
         log.warn('E2EE', `identity re-wrap after password change failed: ${re?.message || re}`);
       }
       setKeyWarning(!rewrapped);
-      // Re-encrypt the credential vault under the new password (docs/E2EE.md), so
-      // backed-up tokens stay reachable and an exposed old password can't derive
-      // the new key. Desktop-only (runs through the local engine); best-effort.
-      try {
-        const { isTauri } = await import('../../lib/tauri');
-        if (isTauri()) {
-          const { invoke } = await import('@tauri-apps/api/core');
-          await invoke('rotate_vault', { newPassword: next });
-        }
-      } catch (re) {
-        log.warn('Vault', `rotate after password change failed: ${re?.message || re}`);
-      }
       setDone(true);
     } catch (e) {
       log.warn('Admin', `Change password failed: ${e?.message || e}`);

@@ -334,11 +334,6 @@ class ApiClient {
   // their mailbox is not necessarily an inbox2 user.
   getAppOauthConsent(flow) { return this.get(`/auth/app-oauth/consent?flow=${encodeURIComponent(flow)}`); }
 
-  // Zero-knowledge credential vault (docs/E2EE.md). Server returns only metadata
-  // (provider + email) — never the ciphertext blob — for the management card.
-  listStoredCredentials() { return this.get('/stored-credentials'); }
-  deleteStoredCredential(key) { return this.delete(`/stored-credentials/${key}`); }
-
   // Organisation data export (docs/Reference-Implementation.md "Data export").
   listDataExports(orgId) { return this.get(`/orgs/${orgId}/exports`); }
   // Mail import from Google Workspace / Microsoft 365 (docs/plans/mail-import.md)
