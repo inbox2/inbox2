@@ -7,7 +7,10 @@ RSpec.describe "Api::V1::OauthApps", type: :request do
   let(:org) { create(:organization, owner: admin) }
   let(:headers) { auth_headers(admin) }
 
-  before { create(:membership, user: admin, organization: org, role: "owner", status: "active") }
+  before do
+    allow(OauthApp).to receive(:enabled?).and_return(true)
+    create(:membership, user: admin, organization: org, role: "owner", status: "active")
+  end
 
   def valid_params(overrides = {})
     { name: "Partner CRM", redirect_uris: ["https://crm.example.com/oauth/inbox2"] }.merge(overrides)

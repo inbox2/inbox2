@@ -14,7 +14,7 @@ module Api
         imports = MailImport.where(organization: current_organization)
           .includes(:domain, :connection, owner: :user).order(:source_email)
         sources = MailImport::PROVIDERS.map do |p|
-          { provider: p, offered: ::Disk::ImportSource.offered?(p, current_organization), connected: connection(p).present? }
+          { provider: p, offered: MailImport.offered?(p, current_organization), connected: connection(p).present? }
         end
         render json: { imports: MailImportSerializer.new(imports).to_h, sources: sources }
       end
@@ -26,7 +26,8 @@ module Api
       def create
         provider = params.require(:provider).to_s
         domain = current_organization.domains.find_by!(key: params.require(:domain_id))
-        unless MailImport::PROVIDERS.include?(provider) && ::Disk::ImportSource.offered?(provider, current_organization)
+        return refuse_switched_off(provider) unless MailImport.enabled?(provider)
+        unless MailImport::PROVIDERS.include?(provider) && MailImport.offered?(provider, current_organization)
           return refuse("#{provider} import is not available for this organization", 422)
         end
         conn = connection(provider) or
@@ -53,6 +54,7 @@ module Api
       # import, or a finished one again (reads only what arrived since).
       def resume
         import = find_import
+        return refuse_switched_off(import.provider) unless MailImport.enabled?(import.provider)
         if import.provider == MailImport::TAKEOUT && import.source_node_id.nil?
           return refuse("A Takeout import resumes only from its file (rake mail_import:takeout)", 422)
         end
@@ -90,6 +92,10 @@ module Api
       def queue!(import)
         import.update!(state: MailImport::STATE_QUEUED, pause_reason: nil, error: nil, finished_at: nil)
         MailImportJob.perform_later(import.id)
+      end
+
+      def refuse_switched_off(provider)
+        refuse("Mail import from #{OauthProvider.label(provider)} is switched off for now", 403)
       end
 
       def refuse(message, status)

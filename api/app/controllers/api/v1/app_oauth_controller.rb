@@ -19,6 +19,7 @@ module Api
       # granting access to their Google/Microsoft mailbox is not (necessarily) an
       # inbox2 user. The flow's unguessable key is the only handle, and it buys
       # nothing without the app's API key at redemption.
+      prepend_before_action :require_app_oauth!
       skip_before_action :authenticate_user!, only: PUBLIC_ACTIONS
       skip_before_action :enforce_api_key_scope!, only: PUBLIC_ACTIONS
 

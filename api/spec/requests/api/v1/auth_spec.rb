@@ -136,6 +136,61 @@ RSpec.describe "Api::V1::Auth", type: :request do
       expect { post "/api/v1/auth/logout", headers: headers }.to change(Session, :count).by(-1)
       expect(response).to have_http_status(:no_content)
     end
+
+    # C4: signing out on a linked device ends that device's key.
+    it "revokes the device-link key that signed the request" do
+      device = user.api_keys.create!(name: "phone", scopes: ApiKey::SCOPES, device_platform: "ios")
+      post "/api/v1/auth/logout", headers: { "Authorization" => "Bearer #{device.raw_token}" }
+      expect(response).to have_http_status(:no_content)
+      expect(ApiKey.exists?(device.id)).to be(false)
+    end
+
+    it "keeps a personal API key that is not a linked device" do
+      key = user.api_keys.create!(name: "script", scopes: ApiKey::SCOPES)
+      post "/api/v1/auth/logout", headers: { "Authorization" => "Bearer #{key.raw_token}" }
+      expect(ApiKey.exists?(key.id)).to be(true)
+    end
+  end
+
+  # C3: a write that authenticates by the session cookie must come from a web
+  # origin on the CORS list. SameSite=Lax alone lets any same-site host through.
+  describe "Origin check on cookie-authenticated writes" do
+    let!(:user) { create(:user, username: "cookieuser", password: "secret123") }
+    let(:app_origin) { Rails.configuration.x.allowed_origins.first }
+
+    before { post "/api/v1/auth/login", params: { username: "cookieuser", password: "secret123" } }
+
+    it "refuses a cookie POST from a foreign origin" do
+      expect { post "/api/v1/auth/logout", headers: { "Origin" => "https://visit.lantern.example" } }
+        .not_to change(Session, :count)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body["errors"].first["message"]).to eq("Forbidden")
+    end
+
+    it "refuses a cookie POST with no Origin and no Referer" do
+      post "/api/v1/auth/logout"
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it "accepts a cookie POST from the app origin, or with the app as Referer" do
+      put "/api/v1/account/password", params: { current_password: "wrong", password: "x" },
+                                      headers: { "Referer" => "#{app_origin}/settings" }
+      expect(response).to have_http_status(:unprocessable_content)
+
+      post "/api/v1/auth/logout", headers: { "Origin" => app_origin }
+      expect(response).to have_http_status(:no_content)
+    end
+
+    it "leaves a bearer POST without Origin alone, cookie or not" do
+      post "/api/v1/auth/logout", headers: auth_headers(user)
+      expect(response).to have_http_status(:no_content)
+    end
+
+    it "leaves a login alone, stale cookie or not: it asks for no session" do
+      post "/api/v1/auth/login", params: { username: "cookieuser", password: "secret123" },
+                                 headers: { "Origin" => "https://visit.lantern.example" }
+      expect(response).to have_http_status(:ok)
+    end
   end
 
   # Spec 2.1.3, A1.4 — Password reset request
@@ -151,6 +206,36 @@ RSpec.describe "Api::V1::Auth", type: :request do
       expect(response).to have_http_status(:accepted)
       expect(user.reload.reset_token).to be_present
     end
+
+    # C6: job arguments are stored in the queue table and logged.
+    it "keeps the reset token out of the job's arguments and mails the link from the job" do
+      user = create(:user, billing_email: "owner@external.com")
+      post "/api/v1/auth/password/reset-request", params: { email: "owner@external.com" }
+
+      token = user.reload.reset_token
+      expect(enqueued_jobs.size).to eq(1)
+      expect(enqueued_jobs.to_json).not_to include(token)
+      expect(enqueued_jobs.first["arguments"]).to eq([user.id])
+
+      messy = instance_double(MessyClient)
+      allow(MessyClient).to receive(:new).and_return(messy)
+      expect(messy).to receive(:trigger).with(hash_including(to: "owner@external.com", data: hash_including(token: token)))
+      perform_enqueued_jobs
+    end
+
+    it "does not log the arguments of the jobs that carry mail, links or a password" do
+      expect([MessyTriggerJob, ImapImportJob, MobilePushDeliveryJob].map(&:log_arguments)).to all(be(false))
+    end
+  end
+
+  # C6: mail content and invite links stay out of the request log.
+  it "filters mail and secret params from the log" do
+    filter = ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters)
+    params = { "body" => "x", "body_html" => "x", "body_text" => "x", "subject" => "x", "snippet" => "x",
+               "sender" => "x", "content_state" => { "a" => "x" }, "token" => "x", "invite_token" => "x",
+               "invite_id" => "x", "text" => "x", "html" => "x", "raw_b64" => "x", "password" => "x" }
+    expect(filter.filter(params).values.uniq).to eq(["[FILTERED]"])
+    expect(filter.filter("context" => "kept", "folder" => "kept").values).to eq(%w[kept kept])
   end
 
   # Spec 2.1.3, A1.5 — Password reset
@@ -172,6 +257,14 @@ RSpec.describe "Api::V1::Auth", type: :request do
         token = user.generate_reset_token!
         expect { post "/api/v1/auth/password/reset", params: { token: token, password: "newpassword123" } }
           .to change { user.sessions.count }.to(0)
+      end
+
+      # C4: a reset also signs out the linked devices and scripts.
+      it "revokes the user's API keys on reset" do
+        user.api_keys.create!(name: "phone", device_platform: "ios")
+        token = user.generate_reset_token!
+        expect { post "/api/v1/auth/password/reset", params: { token: token, password: "newpassword123" } }
+          .to change { user.api_keys.count }.to(0)
       end
     end
 

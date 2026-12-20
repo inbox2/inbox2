@@ -35,7 +35,7 @@ RSpec.describe "Api::V1::Saas::Users", :saas, type: :request do
       user = create(:user, billing_email: "reset@me.test")
       expect {
         post "/api/v1/saas/users/#{user.key}/reset_password", headers: headers
-      }.to have_enqueued_job(MessyTriggerJob)
+      }.to have_enqueued_job(PasswordResetJob)
       expect(response).to have_http_status(:accepted)
       expect(user.reload.reset_token).to be_present
     end

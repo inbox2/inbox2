@@ -46,7 +46,9 @@ module Api
 
       def deliver(response)
         content_type = response["Content-Type"].to_s.split(";").first&.strip
-        unless content_type&.start_with?("image/")
+        # Raster types only: an SVG is an active document, and this answer is
+        # served from the API origin.
+        unless ImageAssets::INLINE_IMAGE_TYPES.include?(content_type&.downcase)
           return render json: ErrorSerializer.serialize("Not an image", status: 415),
                         status: :unsupported_media_type
         end
@@ -57,7 +59,9 @@ module Api
         return too_large_response if body.bytesize > MAX_BYTES
 
         expires_in 1.day, public: false
-        send_data body, type: content_type, disposition: "inline"
+        headers["X-Content-Type-Options"] = "nosniff"
+        headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        send_data body, type: content_type.downcase, disposition: "inline"
       end
 
       def too_large_response

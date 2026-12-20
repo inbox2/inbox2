@@ -6,6 +6,7 @@ module Api
     class OauthAppsController < BaseController
       include ImageAssets
 
+      prepend_before_action :require_app_oauth!
       skip_before_action :authenticate_user!, only: :icon
       skip_before_action :enforce_api_key_scope!, only: :icon
       before_action :require_organization!, except: :icon

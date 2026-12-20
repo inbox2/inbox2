@@ -46,9 +46,12 @@ module Api
     desktop_origins = %w[tauri://localhost http://tauri.localhost https://tauri.localhost]
     web_origins = ENV.fetch("FRONTEND_URL", "http://localhost:4173").split(",").map(&:strip).reject(&:empty?)
 
+    # Also the list ApplicationController checks a cookie-authenticated write against.
+    allowed_origins = config.x.allowed_origins = (web_origins + desktop_origins).freeze
+
     config.middleware.insert_before 0, Rack::Cors do
       allow do
-        origins(*web_origins, *desktop_origins)
+        origins(*allowed_origins)
         resource "*",
           headers: :any,
           methods: %i[get post put patch delete options head],

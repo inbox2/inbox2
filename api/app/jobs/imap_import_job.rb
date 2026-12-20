@@ -5,9 +5,10 @@
 #
 # Note: the IMAP password travels in the job args (and thus the queue store)
 # until the job completes — acceptable for this one-shot admin-triggered import,
-# but don't widen its retention.
+# but don't widen its retention. It is kept out of the log.
 class ImapImportJob < ApplicationJob
   queue_as :default
+  self.log_arguments = false
   discard_on ActiveJob::DeserializationError
 
   def perform(organization_id, config)

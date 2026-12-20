@@ -19,10 +19,20 @@ class PasswordResetService
   def call
     return false if @user.blank? || @user.billing_email.blank?
 
-    token = @user.generate_reset_token!
+    @user.generate_reset_token!
+    # The job gets the user id and reads the token itself, so the token is in
+    # no job row and no job log line.
+    PasswordResetJob.perform_later(@user.id)
+    true
+  end
 
-    MessyTriggerJob.perform_later(
-      "trigger",
+  # Runs in PasswordResetJob. Sends nothing when the token was used or replaced
+  # by a newer request's (that request has its own job).
+  def deliver
+    return unless @user&.reset_token_valid? && @user.billing_email.present?
+
+    token = @user.reset_token
+    MessyClient.new.trigger(
       trigger: TEMPLATE,
       to: @user.billing_email,
       channel: "email",
@@ -32,7 +42,6 @@ class PasswordResetService
         token: token
       }
     )
-    true
   end
 
   private

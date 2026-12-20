@@ -16,9 +16,10 @@ RSpec.describe "Mail imports", type: :request do
 
   around do |example|
     keys = %w[DISK_IMPORT_GOOGLE_CLIENT_ID DISK_IMPORT_GOOGLE_CLIENT_SECRET DISK_IMPORT_GOOGLE_ORGS
-              DISK_IMPORT_GOOGLE_SERVICE_ACCOUNT]
+              DISK_IMPORT_GOOGLE_SERVICE_ACCOUNT MAIL_IMPORT_GOOGLE_ENABLED]
     saved = keys.to_h { |k| [k, ENV.fetch(k, nil)] }
     ENV.update("DISK_IMPORT_GOOGLE_CLIENT_ID" => "g", "DISK_IMPORT_GOOGLE_CLIENT_SECRET" => "s", "DISK_IMPORT_GOOGLE_ORGS" => "*",
+               "MAIL_IMPORT_GOOGLE_ENABLED" => "true",
                "DISK_IMPORT_GOOGLE_SERVICE_ACCOUNT" => { client_email: "sa@x", private_key: OpenSSL::PKey::RSA.new(2048).to_pem }.to_json)
     example.run
   ensure
@@ -55,6 +56,26 @@ RSpec.describe "Mail imports", type: :request do
     get path, headers: auth_headers(owner_user)
     expect(response.parsed_body["imports"].size).to eq(1)
     expect(response.parsed_body["sources"]).to include({ "provider" => "google", "offered" => true, "connected" => true })
+  end
+
+  # D2: the server-side Gmail import is off unless MAIL_IMPORT_GOOGLE_ENABLED is set.
+  it "refuses to start or resume a Google import and does not offer it while the switch is off" do
+    connect!
+    post path, params: { provider: "google", domain_id: domain.key }, headers: auth_headers(owner_user), as: :json
+    import = MailImport.last
+    import.update!(state: MailImport::STATE_PAUSED)
+    clear_enqueued_jobs
+    ENV.delete("MAIL_IMPORT_GOOGLE_ENABLED")
+
+    post path, params: { provider: "google", domain_id: domain.key }, headers: auth_headers(owner_user), as: :json
+    expect(response).to have_http_status(:forbidden)
+    expect(response.parsed_body.dig("errors", 0, "message")).to eq("Mail import from Google is switched off for now")
+    post "#{path}/#{import.key}/resume", headers: auth_headers(owner_user), as: :json
+    expect(response).to have_http_status(:forbidden)
+    expect(MailImportJob).not_to have_been_enqueued
+
+    get path, headers: auth_headers(owner_user)
+    expect(response.parsed_body["sources"]).to include({ "provider" => "google", "offered" => false, "connected" => true })
   end
 
   it "asks again to re-run a finished import (the catch-up after the MX flip) without a second row" do

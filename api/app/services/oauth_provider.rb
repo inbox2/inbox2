@@ -13,14 +13,29 @@ module OauthProvider
   # conferencing and the brokered app flow never offer it.
   PROVIDERS = [GOOGLE, MICROSOFT].freeze
 
+  # The one definition of what a connected mailbox asks for. The consent screen
+  # in the Google Cloud console must list exactly these, and
+  # spec/services/oauth_provider_spec.rb fails when this list changes.
+  GOOGLE_SCOPES = %w[
+    https://www.googleapis.com/auth/gmail.modify
+    https://www.googleapis.com/auth/calendar.events
+    https://www.googleapis.com/auth/calendar.calendarlist.readonly
+    email
+    profile
+  ].freeze
+  # Google may answer the token call with the long forms of email and profile.
+  GOOGLE_SCOPE_ALIASES = {
+    "https://www.googleapis.com/auth/userinfo.email" => "email",
+    "https://www.googleapis.com/auth/userinfo.profile" => "profile"
+  }.freeze
+  MICROSOFT_SCOPES = %w[Mail.ReadWrite Mail.Send Calendars.ReadWrite User.Read offline_access openid].freeze
+
   CONFIG = {
     GOOGLE => {
       label: "Google",
       authorize_url: "https://accounts.google.com/o/oauth2/v2/auth",
       token_url: "https://oauth2.googleapis.com/token",
-      scopes: "https://www.googleapis.com/auth/gmail.modify " \
-              "https://www.googleapis.com/auth/calendar " \
-              "https://www.googleapis.com/auth/contacts.readonly email profile",
+      scopes: GOOGLE_SCOPES.join(" "),
       client_id_env: "GOOGLE_CLIENT_ID",
       client_secret_env: "GOOGLE_CLIENT_SECRET",
       # Google only returns a refresh token when offline access is requested.
@@ -34,7 +49,7 @@ module OauthProvider
       label: "Microsoft 365",
       authorize_url: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
       token_url: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-      scopes: "Mail.ReadWrite Mail.Send Calendars.ReadWrite Contacts.Read User.Read offline_access openid",
+      scopes: MICROSOFT_SCOPES.join(" "),
       client_id_env: "MICROSOFT_CLIENT_ID",
       client_secret_env: "MICROSOFT_CLIENT_SECRET",
       authorize_extra: { response_mode: "query" },
@@ -72,6 +87,11 @@ module OauthProvider
   def token_url(provider) = config(provider)[:token_url]
   def scopes(provider) = config(provider)[:scopes]
   def authorize_extra(provider) = config(provider)[:authorize_extra]
+
+  # The required Google scopes a token answer's `scope` field does not carry.
+  def missing_google_scopes(granted)
+    GOOGLE_SCOPES - granted.to_s.split.map { |scope| GOOGLE_SCOPE_ALIASES.fetch(scope, scope) }
+  end
   def client_id(provider) = ENV.fetch(config(provider)[:client_id_env])
   def client_secret(provider) = ENV.fetch(config(provider)[:client_secret_env])
 

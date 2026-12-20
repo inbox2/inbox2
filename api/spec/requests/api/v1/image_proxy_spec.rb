@@ -42,6 +42,23 @@ RSpec.describe "Api::V1::ImageProxy", type: :request do
         expect(response.body).to eq("\x89PNG\r\n")
       end
 
+      # C1: the answer is served from the API origin, so it must stay inert.
+      it "forbids sniffing and sandboxes the proxied answer" do
+        stub_fetch(http_ok(content_type: "image/png"))
+        get "/api/v1/image-proxy", params: { url: remote }, headers: headers
+
+        expect(response.headers["X-Content-Type-Options"]).to eq("nosniff")
+        expect(response.headers["Content-Security-Policy"]).to eq("default-src 'none'; sandbox")
+      end
+
+      it "refuses an SVG, which is an active document" do
+        stub_fetch(http_ok(content_type: "image/svg+xml", body: "<svg onload='x()'/>"))
+        get "/api/v1/image-proxy", params: { url: remote }, headers: headers
+
+        expect(response).to have_http_status(:unsupported_media_type)
+        expect(response.body).not_to include("<svg")
+      end
+
       it "authenticates with a personal API key (ink_ token) instead of a session" do
         api_key = user.api_keys.create!(name: "Desktop")
         stub_fetch(http_ok(content_type: "image/png"))

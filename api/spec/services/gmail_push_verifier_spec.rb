@@ -23,6 +23,27 @@ RSpec.describe GmailPushVerifier do
     end
   end
 
+  # C11: in production a missing setting refuses the push instead of waving it in.
+  describe "in production" do
+    before { allow(Rails.env).to receive(:production?).and_return(true) }
+
+    it "refuses and warns once when either expected value is unset" do
+      expect(Rails.logger).to receive(:warn).with(/must both be set/).twice
+      allow(PushConfig).to receive_messages(gmail_verification_token: nil, gmail_push_service_account: nil)
+      expect(described_class.verify(fake_request)).to be(false)
+
+      allow(PushConfig).to receive_messages(gmail_verification_token: "sekret", gmail_push_service_account: nil)
+      expect(described_class.verify(fake_request(token: "sekret"))).to be(false)
+    end
+
+    it "still accepts a push that passes both layers" do
+      allow(PushConfig).to receive_messages(gmail_verification_token: "sekret", gmail_push_service_account: "sa@proj.test",
+                                            gmail_push_audience: "https://api.lantern.example/push")
+      allow(Google::Auth::IDTokens).to receive(:verify_oidc).and_return({ "email" => "sa@proj.test", "email_verified" => true })
+      expect(described_class.verify(fake_request(token: "sekret", bearer: "jwt"))).to be(true)
+    end
+  end
+
   describe "OIDC layer" do
     before do
       allow(PushConfig).to receive_messages(

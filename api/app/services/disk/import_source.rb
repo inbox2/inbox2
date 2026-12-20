@@ -8,6 +8,7 @@ module Disk
   #   DISK_IMPORT_P_ORGS      comma-separated org keys or slugs offered the source
   #                           before approval ("*" for every org)
   #   DISK_IMPORT_P_APPROVED  "true" once the provider's approval is granted (G7)
+  #   DISK_IMPORT_GOOGLE_ENABLED  "true" to offer Google Drive at all (default off)
   #   DISK_IMPORT_GOOGLE_SERVICE_ACCOUNT  a service account's JSON key with
   #                           domain-wide delegation, for an admin importing
   #                           members' My Drives (optional)
@@ -91,7 +92,15 @@ module Disk
       list.include?("*") || list.include?(organization.key) || list.include?(organization.slug)
     end
 
-    def offered?(provider, organization) = known?(provider) && configured?(provider) && allowed?(provider, organization)
+    # The Google Drive source is off unless DISK_IMPORT_GOOGLE_ENABLED is set
+    # (owner decision 2026-12-20). The other sources have no switch.
+    def enabled?(provider)
+      provider.to_s != GOOGLE || ActiveModel::Type::Boolean.new.cast(ENV.fetch("DISK_IMPORT_GOOGLE_ENABLED", "false"))
+    end
+
+    def offered?(provider, organization)
+      known?(provider) && enabled?(provider) && configured?(provider) && allowed?(provider, organization)
+    end
 
     def scope(provider, reach) = SCOPES.fetch(provider).fetch(reach)
 

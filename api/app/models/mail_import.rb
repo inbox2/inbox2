@@ -22,6 +22,18 @@ class MailImport < ApplicationRecord
   TAKEOUT = "takeout".freeze # an .mbox (Google Takeout) from Disk or an operator's rake task (MailImporter::Takeout)
   STALE_AFTER = Disk::Import::STALE_AFTER
 
+  # The server-side Gmail import is off unless MAIL_IMPORT_GOOGLE_ENABLED is set
+  # (owner decision 2026-12-20). Microsoft and Takeout files have no switch.
+  def self.enabled?(provider)
+    provider.to_s != OauthProvider::GOOGLE || ActiveModel::Type::Boolean.new.cast(ENV.fetch("MAIL_IMPORT_GOOGLE_ENABLED", "false"))
+  end
+
+  # Offered to this org: switched on, and the source's app is configured and
+  # allowed (the Disk importer's own app and allow-list, gate G7).
+  def self.offered?(provider, organization)
+    enabled?(provider) && Disk::ImportSource.configured?(provider) && Disk::ImportSource.allowed?(provider, organization)
+  end
+
   belongs_to :organization
   belongs_to :membership
   belongs_to :owner, class_name: "Membership", foreign_key: :owner_membership_id

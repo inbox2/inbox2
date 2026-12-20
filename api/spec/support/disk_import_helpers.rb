@@ -50,7 +50,7 @@ RSpec.shared_context "disk import" do
   around do |example|
     keys = %w[GOOGLE MICROSOFT DROPBOX].flat_map do |p|
       %W[DISK_IMPORT_#{p}_CLIENT_ID DISK_IMPORT_#{p}_CLIENT_SECRET DISK_IMPORT_#{p}_ORGS DISK_IMPORT_#{p}_APPROVED]
-    end + %w[DISK_IMPORT_GOOGLE_SERVICE_ACCOUNT]
+    end + %w[DISK_IMPORT_GOOGLE_SERVICE_ACCOUNT DISK_IMPORT_GOOGLE_ENABLED MAIL_IMPORT_GOOGLE_ENABLED]
     saved = keys.to_h { |k| [k, ENV.fetch(k, nil)] }
     keys.each { |k| ENV.delete(k) }
     %w[GOOGLE MICROSOFT DROPBOX].each do |p|
@@ -58,6 +58,8 @@ RSpec.shared_context "disk import" do
       ENV["DISK_IMPORT_#{p}_CLIENT_SECRET"] = "#{p.downcase}-secret"
       ENV["DISK_IMPORT_#{p}_ORGS"] = "*"
     end
+    # Both Google switches are off by default (owner decision 2026-12-20).
+    ENV["DISK_IMPORT_GOOGLE_ENABLED"] = ENV["MAIL_IMPORT_GOOGLE_ENABLED"] = "true"
     example.run
   ensure
     saved.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }

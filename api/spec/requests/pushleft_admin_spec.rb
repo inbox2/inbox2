@@ -460,7 +460,7 @@ RSpec.describe "Pushleft admin", type: :request do
 
       body = nil
       expect { body = call("POST", "/users/#{user.key}/actions/reset_password", { input: {} }) }
-        .to have_enqueued_job(MessyTriggerJob)
+        .to have_enqueued_job(PasswordResetJob).with(user.id)
       expect(response).to have_http_status(:ok)
       expect(body).to include("message" => "A reset link was mailed to reset@me.test")
       expect(body).not_to have_key("reveal")
@@ -473,7 +473,7 @@ RSpec.describe "Pushleft admin", type: :request do
     it "reset_password refuses a person without an email address" do
       user = create(:user, billing_email: nil)
 
-      expect { call("POST", "/users/#{user.key}/actions/reset_password") }.not_to have_enqueued_job(MessyTriggerJob)
+      expect { call("POST", "/users/#{user.key}/actions/reset_password") }.not_to have_enqueued_job(PasswordResetJob)
       expect(response).to have_http_status(:conflict)
       expect(error_code).to eq("conflict")
       expect(SaasAuditLog.count).to eq(0)

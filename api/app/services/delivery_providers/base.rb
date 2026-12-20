@@ -29,17 +29,28 @@ module DeliveryProviders
     private
 
     def http_get(url, headers: {}, basic_auth: nil)
-      uri = URI(url)
-      http = Net::HTTP.new(uri.host, uri.port)
-      http.use_ssl = uri.scheme == "https"
-      http.open_timeout = 10
-      http.read_timeout = 20
+      uri, http = connection(url, read_timeout: 20)
 
       req = Net::HTTP::Get.new(uri.request_uri)
       req.basic_auth(*basic_auth) if basic_auth
       headers.each { |k, v| req[k] = v }
 
       http.request(req)
+    end
+
+    # Every provider request goes out here. A channel's base URL is set by an
+    # org admin, so it gets the same guard as the image proxy: https only, every
+    # resolved address public, and the socket pinned to the checked address.
+    def connection(url, read_timeout:)
+      uri, ip = PrivateAddressGuard.pinned_url(url)
+      raise ProviderError, "Provider URL is not allowed" unless uri&.scheme == "https"
+
+      http = Net::HTTP.new(uri.host, uri.port)
+      http.ipaddr = ip
+      http.use_ssl = true
+      http.open_timeout = 10
+      http.read_timeout = read_timeout
+      [uri, http]
     end
 
     def cfg(key)
@@ -56,11 +67,7 @@ module DeliveryProviders
     # POST a JSON body and hand the parsed response back. Network errors raise so
     # the adapter can map them to a transient Result.
     def post_json(url, body:, headers: {})
-      uri = URI(url)
-      http = Net::HTTP.new(uri.host, uri.port)
-      http.use_ssl = uri.scheme == "https"
-      http.open_timeout = 10
-      http.read_timeout = 30
+      uri, http = connection(url, read_timeout: 30)
 
       req = Net::HTTP::Post.new(uri.request_uri)
       req["Content-Type"] = "application/json"
@@ -72,11 +79,7 @@ module DeliveryProviders
 
     # POST a form-encoded body (Mailgun). Supports HTTP basic auth.
     def post_form(url, form:, basic_auth: nil, headers: {})
-      uri = URI(url)
-      http = Net::HTTP.new(uri.host, uri.port)
-      http.use_ssl = uri.scheme == "https"
-      http.open_timeout = 10
-      http.read_timeout = 30
+      uri, http = connection(url, read_timeout: 30)
 
       req = Net::HTTP::Post.new(uri.request_uri)
       req.basic_auth(*basic_auth) if basic_auth

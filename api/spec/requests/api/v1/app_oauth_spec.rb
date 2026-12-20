@@ -11,6 +11,7 @@ RSpec.describe "Api::V1::AppOauth", type: :request do
   let!(:registered) { create(:oauth_app, organization: org, name: "Partner CRM", redirect_uris: [redirect_uri]) }
 
   before do
+    allow(OauthApp).to receive(:enabled?).and_return(true)
     create(:membership, user: user, organization: org, role: "owner", status: "active")
     allow(OauthProvider).to receive(:client_id).and_return("test-client-id")
     allow(OauthProvider).to receive(:client_secret).and_return("test-secret")
@@ -21,6 +22,22 @@ RSpec.describe "Api::V1::AppOauth", type: :request do
          params: { app: registered.key, provider: "google", redirect_uri: redirect_uri }.merge(params),
          headers: headers
     response.parsed_body["flow"]
+  end
+
+  # D1: the broker is off unless APP_OAUTH_ENABLED is set.
+  it "answers 404 on every broker endpoint while the switch is off" do
+    allow(OauthApp).to receive(:enabled?).and_call_original
+    expect(OauthApp.enabled?).to be(false)
+
+    expect { authorize! }.not_to change(OauthGrant, :count)
+    expect(response).to have_http_status(:not_found)
+    expect(response.parsed_body["errors"].first["message"]).to eq("Not found")
+    get "/api/v1/auth/app-oauth/consent", params: { flow: "oag_x" }
+    expect(response).to have_http_status(:not_found)
+    post "/api/v1/orgs/#{org.key}/oauth-apps", params: { name: "Partner CRM", redirect_uris: [redirect_uri] }, headers: headers
+    expect(response).to have_http_status(:not_found)
+    get "/api/v1/orgs/#{org.key}/oauth-apps", headers: headers
+    expect(response).to have_http_status(:not_found)
   end
 
   describe "POST /api/v1/auth/app-oauth/authorize" do

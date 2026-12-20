@@ -121,6 +121,7 @@ module Api
         # POST /imports/:id/resume — after a quota, cap, authorisation or error pause.
         def resume
           import = find_import!
+          refuse_switched_off!(import.provider)
           raise ::Disk::Refused.new("This import is not paused", status: 409) unless import.resumable?
 
           import.update!(state: Import::STATE_QUEUED, pause_reason: nil, error: nil)
@@ -174,12 +175,19 @@ module Api
           provider = params[:provider].to_s
           raise ::Disk::Refused.new("Not found", status: 404) unless ::Disk::ImportSource.known?(provider)
 
+          refuse_switched_off!(provider)
           ::Disk::ImportSource.client(provider) # 503 when this server has no app for it
           unless offered?(provider)
             raise ::Disk::Refused.new("The #{OauthProvider.label(provider)} importer is not yet available " \
                                       "for this organization", status: 403)
           end
           provider
+        end
+
+        def refuse_switched_off!(provider)
+          return if ::Disk::ImportSource.enabled?(provider)
+
+          raise ::Disk::Refused.new("Import from #{personal_name(provider)} is switched off for now", status: 403)
         end
 
         def reach_param

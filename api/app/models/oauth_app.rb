@@ -13,6 +13,10 @@ class OauthApp < ApplicationRecord
   LOOPBACK_HOSTS = %w[localhost 127.0.0.1 ::1].freeze
   MAX_REDIRECT_URIS = 10
 
+  # The broker is off unless APP_OAUTH_ENABLED is set (owner decision
+  # 2026-12-20). Checked once, in BaseController#require_app_oauth!.
+  def self.enabled? = ActiveModel::Type::Boolean.new.cast(ENV.fetch("APP_OAUTH_ENABLED", "false"))
+
   belongs_to :organization
   belongs_to :created_by, class_name: "User", optional: true
   has_many :oauth_grants, dependent: :destroy

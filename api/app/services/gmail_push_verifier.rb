@@ -10,9 +10,17 @@
 #      GMAIL_PUBSUB_SERVICE_ACCOUNT names the expected SA.
 #
 # When neither is configured (dev/test), requests are accepted — the dev path
-# is a Tailscale Funnel tunnel, not the public internet.
+# is a Tailscale Funnel tunnel, not the public internet. Production needs both:
+# with either one unset every push is refused.
 class GmailPushVerifier
   def self.verify(request)
+    if Rails.env.production? &&
+       (PushConfig.gmail_verification_token.nil? || PushConfig.gmail_push_service_account.nil?)
+      Rails.logger.warn("[GmailPushVerifier] refused: GMAIL_PUBSUB_VERIFICATION_TOKEN and " \
+                        "GMAIL_PUBSUB_SERVICE_ACCOUNT must both be set in production")
+      return false
+    end
+
     token_ok?(request) && oidc_ok?(request)
   end
 

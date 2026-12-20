@@ -26,6 +26,9 @@ module DeliveryProviders
         msg = parse_json(resp).values_at("error", "errors").compact.first || resp.body.to_s
         Result.new(accepted: false, error: "Messy #{code}: #{msg}", permanent: permanent_status?(code))
       end
+    rescue ProviderError => e
+      # A refused base URL stays refused: no retry.
+      Result.new(accepted: false, error: e.message, permanent: true)
     rescue => e
       Result.transient(e.message)
     end

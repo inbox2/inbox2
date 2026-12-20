@@ -12,6 +12,8 @@ module Api
     class OauthProxyController < BaseController
       skip_before_action :authenticate_user!
 
+      INSUFFICIENT_SCOPE = "insufficient_scope".freeze
+
       ALLOWED_REDIRECT_PATTERNS = [
         %r{\Ahttp://localhost:\d+/oauth-callback\z},
         %r{\Ahttp://127\.0\.0\.1:\d+/oauth-callback\z}
@@ -50,6 +52,8 @@ module Api
         form = exchange_form(code, redirect_uri)
         form[:code_verifier] = params[:code_verifier] if params[:code_verifier].present?
         response = token_request(form)
+        return if response.is_a?(Net::HTTPSuccess) && reject_partial_grant!(response)
+
         render_token_response(response, "token exchange")
       end
 
@@ -104,6 +108,22 @@ module Api
       end
 
       # ── shared plumbing ─────────────────────────────────────────────────────
+      # Google lets a person untick single scopes on the consent screen. A grant
+      # without every required scope gets no tokens here, so a declined scope
+      # cannot fail later as a 403 in the middle of a sync. Exchange only: a
+      # refresh answer may leave `scope` out.
+      def reject_partial_grant!(response)
+        return false unless provider == OauthProvider::GOOGLE
+
+        missing = OauthProvider.missing_google_scopes(JSON.parse(response.body)["scope"])
+        return false if missing.empty?
+
+        render json: ErrorSerializer.serialize("Google did not grant: #{missing.join(', ')}",
+                                               status: 403, code: INSUFFICIENT_SCOPE),
+               status: :forbidden
+        true
+      end
+
       def render_token_response(response, action)
         if response.is_a?(Net::HTTPSuccess)
           render json: JSON.parse(response.body)

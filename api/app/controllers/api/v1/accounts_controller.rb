@@ -80,6 +80,8 @@ module Api
         end
 
         if current_user.update(password: params[:password])
+          # Every other browser session ends; this one and the linked devices stay.
+          current_user.sessions.where.not(id: current_session&.id).delete_all
           head :no_content
         else
           render json: ErrorSerializer.serialize(current_user.errors.full_messages, status: 422), status: :unprocessable_content

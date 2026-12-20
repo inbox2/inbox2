@@ -22,6 +22,12 @@ module Api
 
       private
 
+      # The App-OAuth broker (docs/App-OAuth.md) is off unless APP_OAUTH_ENABLED
+      # is set: its controllers answer 404 as if they were not there.
+      def require_app_oauth!
+        raise ActiveRecord::RecordNotFound unless OauthApp.enabled?
+      end
+
       # Block mutating requests made with a read-only personal API key. Session
       # (web) auth carries no key and is unaffected.
       def enforce_api_key_scope!

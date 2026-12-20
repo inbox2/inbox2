@@ -92,6 +92,9 @@ module Api
       def logout
         token = bearer_token.presence || cookies[SESSION_COOKIE].presence
         Session.find_by_token(token)&.destroy
+        # A linked device signs in with its own key: signing out ends that key.
+        # A key the person made by hand (no device) stays until they delete it.
+        current_api_key.destroy if current_api_key&.device_platform.present?
         clear_session_cookie
         head :no_content
       end
@@ -114,7 +117,7 @@ module Api
 
         if user.update(password: params[:password])
           user.clear_reset_token!
-          user.sessions.destroy_all
+          SessionRevoker.revoke_user!(user, reason: "password_reset")
           render json: { message: "Password reset successfully" }
         else
           render json: ErrorSerializer.serialize(user.errors.full_messages, status: 422), status: :unprocessable_content

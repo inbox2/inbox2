@@ -5,6 +5,8 @@ class MobilePushDeliveryJob < ApplicationJob
   class TransientDeliveryError < StandardError; end
 
   queue_as :default
+  # The spec holds the alert text and a Live Activity's content (sender, subject).
+  self.log_arguments = false
 
   retry_on TransientDeliveryError, wait: :polynomially_longer, attempts: 5
   discard_on ActiveJob::DeserializationError

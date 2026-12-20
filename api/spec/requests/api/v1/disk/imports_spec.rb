@@ -60,6 +60,26 @@ RSpec.describe "Disk imports", type: :request do
       expect(response.parsed_body["sources"].map { |s| s["provider"] }).to eq(%w[google microsoft])
     end
 
+    # D3: the Google Drive source is off unless DISK_IMPORT_GOOGLE_ENABLED is set.
+    it "hides Google Drive and refuses to connect or start it while the switch is off" do
+      connection_for(member, "google")
+      ENV.delete("DISK_IMPORT_GOOGLE_ENABLED")
+
+      get imports_path("/sources"), headers: member_h
+      expect(response.parsed_body["sources"].map { |s| s["provider"] }).to eq(%w[microsoft dropbox])
+
+      post imports_path("/google/connect"), headers: member_h, as: :json
+      expect(response).to have_http_status(:forbidden)
+      expect do
+        post imports_path, params: { provider: "google", spaces: ["personal"] }, headers: member_h, as: :json
+      end.not_to have_enqueued_job(Disk::ImportJob)
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body.dig("errors", 0, "message")).to eq("Import from Google Drive is switched off for now")
+
+      post imports_path("/dropbox/connect"), headers: member_h, as: :json
+      expect(response).to have_http_status(:ok)
+    end
+
     it "is 404 for another org" do
       get foreign_path("/sources"), headers: member_h
       expect(response).to have_http_status(:not_found)

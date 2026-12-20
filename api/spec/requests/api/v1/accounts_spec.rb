@@ -316,6 +316,19 @@ RSpec.describe "Api::V1::Accounts", type: :request do
         expect(response).to have_http_status(:no_content)
         expect(user.reload.authenticate("newpassword456")).to be_truthy
       end
+
+      # C4: other browsers are signed out; this session and linked devices stay.
+      it "ends every other session and keeps this one and the API keys" do
+        other = create(:session, user: user)
+        device = user.api_keys.create!(name: "phone", device_platform: "ios")
+        put "/api/v1/account/password",
+            params: { current_password: "password123", password: "newpassword456" }, headers: headers
+
+        expect(Session.exists?(other.id)).to be(false)
+        expect(ApiKey.exists?(device.id)).to be(true)
+        get "/api/v1/account", headers: headers
+        expect(response).to have_http_status(:ok)
+      end
     end
 
     context "negative" do

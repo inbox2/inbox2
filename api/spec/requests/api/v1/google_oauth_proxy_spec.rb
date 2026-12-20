@@ -12,6 +12,15 @@ RSpec.describe "Api::V1::GoogleOauthProxy", type: :request do
       .to receive(:client_secret).and_return("test-secret")
   end
 
+  # What Google answers when the person granted everything (long userinfo forms).
+  let(:full_scope) do
+    "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events " \
+      "https://www.googleapis.com/auth/calendar.calendarlist.readonly " \
+      "https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile openid"
+  end
+
+  def granted(scope, extra = {}) = http_success({ access_token: "at", refresh_token: "rt", scope: scope }.merge(extra).to_json)
+
   def http_success(body)
     Net::HTTPOK.new("1.1", "200", "OK").tap { |r| allow(r).to receive(:body).and_return(body) }
   end
@@ -88,7 +97,7 @@ RSpec.describe "Api::V1::GoogleOauthProxy", type: :request do
     context "positive" do
       it "returns the Google token response verbatim" do
         allow_any_instance_of(Api::V1::GoogleOauthProxyController)
-          .to receive(:token_request).and_return(http_success('{"access_token":"at","refresh_token":"rt"}'))
+          .to receive(:token_request).and_return(granted(full_scope))
 
         post "/api/v1/auth/google/token", params: { code: "auth_code", redirect_uri: valid_redirect }
         expect(response).to have_http_status(:ok)
@@ -99,7 +108,7 @@ RSpec.describe "Api::V1::GoogleOauthProxy", type: :request do
       it "forwards the PKCE code_verifier into the token request" do
         captured = nil
         allow_any_instance_of(Api::V1::GoogleOauthProxyController)
-          .to receive(:token_request) { |_instance, form| captured = form; http_success('{"access_token":"at"}') }
+          .to receive(:token_request) { |_instance, form| captured = form; granted(full_scope) }
 
         post "/api/v1/auth/google/token",
              params: { code: "auth_code", redirect_uri: valid_redirect, code_verifier: "ver123" }
@@ -110,7 +119,7 @@ RSpec.describe "Api::V1::GoogleOauthProxy", type: :request do
       it "omits code_verifier from the token request when not given" do
         captured = nil
         allow_any_instance_of(Api::V1::GoogleOauthProxyController)
-          .to receive(:token_request) { |_instance, form| captured = form; http_success('{"access_token":"at"}') }
+          .to receive(:token_request) { |_instance, form| captured = form; granted(full_scope) }
 
         post "/api/v1/auth/google/token", params: { code: "auth_code", redirect_uri: valid_redirect }
         expect(response).to have_http_status(:ok)
@@ -119,6 +128,29 @@ RSpec.describe "Api::V1::GoogleOauthProxy", type: :request do
     end
 
     context "negative" do
+      # G4: a person can untick single scopes on Google's consent screen.
+      it "refuses a grant without the mail scope, names it and returns no tokens" do
+        allow_any_instance_of(Api::V1::GoogleOauthProxyController)
+          .to receive(:token_request).and_return(granted(full_scope.sub("https://www.googleapis.com/auth/gmail.modify ", "")))
+
+        post "/api/v1/auth/google/token", params: { code: "auth_code", redirect_uri: valid_redirect }
+        expect(response).to have_http_status(:forbidden)
+        expect(response.parsed_body["code"]).to eq("insufficient_scope")
+        expect(response.parsed_body["errors"].first["message"]).to include("auth/gmail.modify")
+        expect(response.body).not_to include("access_token", "refresh_token")
+      end
+
+      it "refuses a grant without a calendar scope and names it" do
+        allow_any_instance_of(Api::V1::GoogleOauthProxyController)
+          .to receive(:token_request).and_return(granted(full_scope.sub("https://www.googleapis.com/auth/calendar.events ", "")))
+
+        post "/api/v1/auth/google/token", params: { code: "auth_code", redirect_uri: valid_redirect }
+        expect(response).to have_http_status(:forbidden)
+        expect(response.parsed_body["errors"].first["message"]).to include("auth/calendar.events")
+        expect(response.parsed_body["errors"].first["message"]).not_to include("gmail.modify")
+        expect(response.body).not_to include("refresh_token")
+      end
+
       it "returns 422 for a disallowed redirect_uri" do
         post "/api/v1/auth/google/token", params: { code: "auth_code", redirect_uri: "https://evil.com/oauth-callback" }
         expect(response).to have_http_status(:unprocessable_content)
@@ -149,6 +181,7 @@ RSpec.describe "Api::V1::GoogleOauthProxy", type: :request do
 
   describe "POST /api/v1/auth/google/refresh" do
     context "positive" do
+      # No scope check here: a refresh answer may leave `scope` out.
       it "returns the refreshed token response" do
         allow_any_instance_of(Api::V1::GoogleOauthProxyController)
           .to receive(:token_request).and_return(http_success('{"access_token":"new_at"}'))

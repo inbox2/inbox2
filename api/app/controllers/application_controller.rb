@@ -8,7 +8,8 @@ class ApplicationController < ActionController::Base # nosemgrep: ruby.lang.secu
   # "unverified", so null_session swaps in a NullCookieJar that SILENTLY DISCARDS the
   # Set-Cookie from `set_session_cookie` → the SPA never receives its session and
   # bounces back to login on refresh. CSRF is instead defended by the cookie's
-  # SameSite=Lax (never sent on cross-site POSTs) + the CORS allow-list.
+  # SameSite=Lax (never sent on cross-site POSTs) + the CORS allow-list, and by
+  # cookie_origin_ok? below for the same-site hosts Lax lets through.
   skip_forgery_protection
 
   # Web SPA session cookie. The browser stores the session token here (HttpOnly,
@@ -44,11 +45,32 @@ class ApplicationController < ActionController::Base # nosemgrep: ruby.lang.secu
     render json: ErrorSerializer.serialize(exception.message, status: 400), status: :bad_request
   end
 
+  # The session cookie counts on a write only when the request comes from one
+  # of our web origins. SameSite=Lax still sends the cookie on a form POST from
+  # any same-site host (the marketing site, a tracking host), so the Origin
+  # header decides. A bearer token is not sent by a browser on its own: no check.
+  def cookie_origin_ok?
+    return true if request.get? || request.head? || request.options?
+    return true if bearer_token.present? || cookies[SESSION_COOKIE].blank?
+
+    origin = request.headers["Origin"].presence || referer_origin
+    Rails.configuration.x.allowed_origins.include?(origin)
+  end
+
+  def referer_origin
+    uri = URI.parse(request.referer.to_s)
+    "#{uri.scheme}://#{uri.host}#{":#{uri.port}" unless uri.port == uri.default_port}" if uri.host
+  rescue URI::InvalidURIError
+    nil
+  end
+
   def current_user
     @current_user ||= authenticate_user
   end
 
   def authenticate_user!
+    return render json: ErrorSerializer.serialize("Forbidden", status: 403), status: :forbidden unless cookie_origin_ok?
+
     render json: ErrorSerializer.serialize("Unauthorized", status: 401), status: :unauthorized unless current_user
   end
 
@@ -56,7 +78,9 @@ class ApplicationController < ActionController::Base # nosemgrep: ruby.lang.secu
     # Header first (native clients + personal ink_ API keys); fall back to the
     # HttpOnly session cookie (web SPA). Only session tokens are ever set in the
     # cookie — ink_ keys are header-only.
-    token = bearer_token.presence || cookies[SESSION_COOKIE].presence
+    # The cookie is not a credential on a write from a foreign origin, so a
+    # public action that reads current_user sees nobody there either.
+    token = bearer_token.presence || (cookies[SESSION_COOKIE].presence if cookie_origin_ok?)
     return nil unless token
 
     # Web sessions first; then personal API keys (ink_…), which let standalone

@@ -56,6 +56,35 @@ RSpec.describe DeliveryProviders do
     end
   end
 
+  # C2: the base URL comes from the channel config, which an org admin sets.
+  describe DeliveryProviders::Messy do
+    def adapter(base_url) = described_class.new(DeliveryChannel.new(kind: "messy", config: { "api_key" => "k", "base_url" => base_url }))
+
+    it "refuses a base URL on a loopback or private address without connecting" do
+      allow(PrivateAddressGuard).to receive(:resolve).and_wrap_original do |orig, host|
+        host == "relay.orchard.example" ? ["10.0.0.7"] : orig.call(host)
+      end
+      expect(Net::HTTP).not_to receive(:new)
+
+      %w[https://127.0.0.1:4000 https://relay.orchard.example https://[::1] http://203.0.113.9].each do |url|
+        result = adapter(url).deliver(context)
+        expect(result.accepted).to be(false), url
+        expect(result.permanent).to be(true), url
+        expect(result.error).to eq("Provider URL is not allowed")
+      end
+    end
+
+    it "pins a public base URL to the checked address" do
+      allow(PrivateAddressGuard).to receive(:resolve).and_return(["203.0.113.9"])
+      http = instance_double(Net::HTTP, :ipaddr= => nil, :use_ssl= => nil, :open_timeout= => nil, :read_timeout= => nil,
+                                        request: fake_response(code: 202, body: '{"id":"m1"}'))
+      allow(Net::HTTP).to receive(:new).with("relay.orchard.example", 443).and_return(http)
+
+      expect(adapter("https://relay.orchard.example").deliver(context).accepted).to be(true)
+      expect(http).to have_received(:ipaddr=).with("203.0.113.9")
+    end
+  end
+
   describe DeliveryProviders::Sendgrid do
     subject(:adapter) { described_class.new(DeliveryChannel.new(kind: "sendgrid", config: { "api_key" => "SG.x" })) }
 
