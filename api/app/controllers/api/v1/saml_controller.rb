@@ -129,7 +129,7 @@ module Api
         return if performed?
 
         if json_request?
-          session = create_session_for(user, reauthenticated: true)
+          session = create_session_for(user, via: "saml", reauthenticated: true)
           render json: { token: session.raw_token, user: UserSerializer.new(user).to_h }
         else
           redirect_to web_callback_url(login_ticket_for(user)), allow_other_host: true
@@ -145,7 +145,7 @@ module Api
         end
 
         user = User.find(payload["user_id"])
-        session = create_session_for(user, reauthenticated: true)
+        session = create_session_for(user, via: "saml", reauthenticated: true)
         render json: { token: session.raw_token, user: UserSerializer.new(user).to_h }
       end
 

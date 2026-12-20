@@ -16,6 +16,7 @@ class SaasAuditLog < ApplicationRecord
   ACTION_ORG_MEMBER_ADD = "org.member.add".freeze
   ACTION_ORG_MEMBER_REMOVE = "org.member.remove".freeze
   ACTION_USER_RESET_PASSWORD = "user.reset_password".freeze
+  ACTION_USER_RESET_SECOND_FACTOR = "user.reset_second_factor".freeze
   ACTION_USER_DISABLE = "user.disable".freeze
   ACTION_USER_ENABLE = "user.enable".freeze
   ACTION_USER_OFFBOARD = "user.offboard".freeze

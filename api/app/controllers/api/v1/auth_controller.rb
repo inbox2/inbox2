@@ -35,7 +35,7 @@ module Api
           if typed_email
             BillingEmailMailerService.send_confirmation(user, typed_email, user.begin_billing_email_change!(typed_email))
           end
-          session = create_session_for(user)
+          session = create_session_for(user, via: "signup")
           render json: {
             user: UserSerializer.new(user).to_h,
             token: session.raw_token
@@ -63,25 +63,39 @@ module Api
         user = User.find_by(username: params[:username])
 
         unless user&.authenticate(params[:password])
+          security_event(SecurityEvent::SIGN_IN_FAILED, user: user, username: params[:username].to_s.first(50))
           return render json: ErrorSerializer.serialize("Invalid username or password", status: 401), status: :unauthorized
         end
 
-        # The password is right; now the second step. A TOTP code, when sent, settles
-        # it. Otherwise an account that requires a passkey is told to present one —
-        # the client then runs the ordinary passkey sign-in (webauthn#authenticate),
-        # which is a complete login on its own. `requires_2fa` rides along so a
-        # client that can't do WebAuthn (the mobile apps) falls back to the code.
-        if user.totp_enabled? && params[:totp_code].present?
+        # The password is right; now the second step, for a person who has one. A
+        # TOTP or recovery code sent along settles it. Otherwise the answer says
+        # what to show: a passkey (the client runs the ordinary passkey sign-in,
+        # webauthn#authenticate, a complete login on its own) or a code (send
+        # login again with it, or post it to auth/second-factor/verify with
+        # `second_factor_token` as the bearer). That token is a pending session:
+        # it can verify and sign out, nothing else.
+        enrolled = user.second_factor_enrolled?
+        if enrolled && params[:totp_code].present?
           unless user.verify_totp(params[:totp_code])
+            security_event(SecurityEvent::SECOND_FACTOR_FAILED, user: user, method: User::SECOND_FACTOR_TOTP)
             return render json: ErrorSerializer.serialize("Invalid 2FA code", status: 401), status: :unauthorized
           end
-        elsif user.passkey_required?
-          return render json: { requires_passkey: true, requires_2fa: user.totp_enabled?, user_id: user.key }
-        elsif user.totp_enabled?
-          return render json: { requires_2fa: true, user_id: user.key }
+        elsif enrolled && params[:recovery_code].present?
+          unless user.consume_recovery_code!(params[:recovery_code])
+            security_event(SecurityEvent::SECOND_FACTOR_FAILED, user: user, method: "recovery_code")
+            return render json: ErrorSerializer.serialize("Invalid recovery code", status: 401), status: :unauthorized
+          end
+        elsif enrolled
+          pending = create_session_for(user, via: "password", pending: true)
+          return render json: {
+            requires_passkey: user.passkey_required? || !user.totp_enabled?,
+            requires_2fa: user.totp_enabled?,
+            user_id: user.key,
+            second_factor_token: pending.raw_token
+          }
         end
 
-        session = create_session_for(user)
+        session = create_session_for(user, via: "password", second_factor: enrolled)
         render json: {
           user: UserSerializer.new(user).to_h,
           token: session.raw_token
@@ -91,6 +105,7 @@ module Api
       # POST /api/v1/auth/logout — spec 2.1.3, A1.3
       def logout
         token = bearer_token.presence || cookies[SESSION_COOKIE].presence
+        security_event(SecurityEvent::SIGN_OUT)
         Session.find_by_token(token)&.destroy
         # A linked device signs in with its own key: signing out ends that key.
         # A key the person made by hand (no device) stays until they delete it.
@@ -109,7 +124,7 @@ module Api
 
       # POST /api/v1/auth/password/reset — spec 2.1.3, A1.5
       def reset_password
-        user = params[:token].present? ? User.find_by(reset_token: params[:token]) : nil
+        user = User.find_by_reset_token(params[:token])
         invalid = -> { render json: ErrorSerializer.serialize("Invalid or expired reset token", status: 422), status: :unprocessable_content }
         return invalid.call unless user
 
@@ -117,10 +132,12 @@ module Api
         # write as the password: a second request with the same token waits,
         # then finds it gone. A refused password leaves the token usable.
         user.with_lock do
-          if user.reset_token != params[:token] || !user.reset_token_valid?
+          if !user.reset_token_matches?(params[:token])
             invalid.call
-          elsif user.update(password: params[:password], reset_token: nil, reset_token_expires_at: nil)
+          elsif user.update(password: params[:password], reset_token_digest: nil, reset_token_expires_at: nil,
+                            User::LEGACY_RESET_TOKEN_COLUMN => nil)
             SessionRevoker.revoke_user!(user, reason: "password_reset")
+            security_event(SecurityEvent::PASSWORD_RESET, user: user)
             render json: { message: "Password reset successfully" }
           else
             render json: ErrorSerializer.serialize(user.errors.full_messages, status: 422), status: :unprocessable_content
@@ -131,6 +148,8 @@ module Api
       # GET /api/v1/auth/sessions — spec 2.1.4, A1.6
       def sessions
         sessions = current_user.sessions.active.order(last_active_at: :desc)
+        # A session still waiting for its second factor is not a signed-in device.
+        sessions = sessions.where.not(second_factor_at: nil) if current_user.second_factor_enrolled?
         render json: { sessions: sessions.map { |s| SessionSerializer.new(s).to_h } }
       end
 

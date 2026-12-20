@@ -57,6 +57,12 @@ Rack::Attack.throttle("auth/totp-verify", limit: 5, period: 300) do |req|
   req.ip if req.path == "/api/v1/auth/2fa/totp/verify" && req.post?
 end
 
+# Codes for a pending session (C14). SecondFactorController also counts wrong
+# codes per person, whatever address they come from.
+Rack::Attack.throttle("auth/second-factor-verify", limit: 5, period: 300) do |req|
+  req.ip if req.path == "/api/v1/auth/second-factor/verify" && req.post?
+end
+
 Rack::Attack.throttle("auth/webauthn", limit: 5, period: 300) do |req|
   req.ip if req.path&.start_with?("/api/v1/auth/webauthn/authenticate") && req.post?
 end

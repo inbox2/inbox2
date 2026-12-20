@@ -119,7 +119,7 @@ module Api
           activate_pending_invites(user)
         end
 
-        session = create_session_for(user)
+        session = create_session_for(user, via: "invite")
         render json: { user: UserSerializer.new(user).to_h, token: session.raw_token, admin: admin_anywhere?(user) }
       rescue ActiveRecord::RecordInvalid => e
         render json: ErrorSerializer.serialize(e.record.errors.full_messages, status: 422), status: :unprocessable_content
@@ -162,6 +162,10 @@ module Api
         if full
           render json: ErrorSerializer.serialize("Upgrade required to add collaborators", status: 403), status: :forbidden
         elsif saved
+          if (roles = membership.saved_change_to_role)
+            security_event(SecurityEvent::ROLE_CHANGED, user: membership.user, organization: current_organization,
+                           from: roles.first, to: roles.last, by: current_user.username)
+          end
           render json: { member: MembershipSerializer.new(membership).to_h }
         else
           render json: ErrorSerializer.serialize(membership.errors.full_messages, status: 422), status: :unprocessable_content
@@ -179,6 +183,28 @@ module Api
         membership.mint_invite_token!
         InviteMailerService.send_invite(email: membership.user.billing_email, inviter: current_user, invites: [membership])
         render json: { member: MembershipSerializer.new(membership).to_h }
+      end
+
+      # DELETE /orgs/:org_id/members/:id/second-factor: an owner takes away the
+      # second factor of a member who lost theirs, so they can sign in with the
+      # password and set one up again. Not for a person who is also in another
+      # organization: this owner does not speak for that one.
+      def reset_second_factor
+        require_role!(Membership::ROLE_OWNER)
+
+        membership = current_organization.memberships.find_by!(key: params[:id])
+        user = membership.user
+        if user == current_user
+          return render json: ErrorSerializer.serialize("You cannot reset your own second factor", status: 422), status: :unprocessable_content
+        end
+        if user.accessible_organizations.where.not(id: current_organization.id).exists?
+          return render json: ErrorSerializer.serialize("This person is in another organization too. Ask support to reset their second factor.", status: 422),
+            status: :unprocessable_content
+        end
+
+        user.reset_second_factor!
+        security_event(SecurityEvent::SECOND_FACTOR_RESET, user: user, organization: current_organization, by: current_user.username)
+        head :no_content
       end
 
       # spec 5.1.4, A4.5

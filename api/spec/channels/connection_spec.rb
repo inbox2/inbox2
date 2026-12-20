@@ -5,7 +5,7 @@ RSpec.describe ApplicationCable::Connection, type: :channel do
 
   it "connects with a valid session token" do
     session = user.sessions.create!(ip_address: "127.0.0.1", user_agent: "RSpec", last_active_at: Time.current)
-    connect params: { token: session.token }
+    connect params: { token: session.raw_token }
     expect(connection.current_user).to eq(user)
   end
 

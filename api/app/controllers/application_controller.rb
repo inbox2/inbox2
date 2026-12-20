@@ -20,6 +20,21 @@ class ApplicationController < ActionController::Base # nosemgrep: ruby.lang.secu
   # blocks cross-site CSRF).
   SESSION_COOKIE = :inbox2_session
 
+  # ── Second factor (C14) ────────────────────────────────────────────────
+  # A session passes its second factor at sign-in (a code, a passkey, a
+  # recovery code, a provider or SSO) or later through second_factor#verify.
+  # Until then it may call only what is listed here, as "controller#action".
+  SECOND_FACTOR_REQUIRED = "second_factor_required".freeze
+  # The person has a factor and has not shown it: verify, or sign out.
+  SECOND_FACTOR_VERIFY_ACTIONS = %w[auth#logout second_factor#show second_factor#verify].freeze
+  # An owner or admin with no factor yet: reads, and what it takes to set one up.
+  SECOND_FACTOR_ENROL_ACTIONS = (SECOND_FACTOR_VERIFY_ACTIONS + %w[
+    totp#enroll totp#verify webauthn#registration_options webauthn#register cable_tickets#create
+  ]).freeze
+  # An owner or admin makes a new key or links a device from a verified
+  # session only, never with another key. Keys that exist keep working.
+  SECOND_FACTOR_SESSION_ACTIONS = %w[api_keys#create device_link#authorize].freeze
+
   rescue_from ActiveRecord::RecordNotFound, with: :not_found
   rescue_from ActiveRecord::RecordInvalid, with: :unprocessable
   rescue_from ActionController::ParameterMissing, with: :bad_request
@@ -71,7 +86,31 @@ class ApplicationController < ActionController::Base # nosemgrep: ruby.lang.secu
   def authenticate_user!
     return render json: ErrorSerializer.serialize("Forbidden", status: 403), status: :forbidden unless cookie_origin_ok?
 
-    render json: ErrorSerializer.serialize("Unauthorized", status: 401), status: :unauthorized unless current_user
+    return render json: ErrorSerializer.serialize("Unauthorized", status: 401), status: :unauthorized unless current_user
+
+    enforce_second_factor!
+  end
+
+  # The one second-factor gate for every signed-in request.
+  def enforce_second_factor!
+    action = "#{controller_path.delete_prefix('api/v1/')}##{action_name}"
+    allowed =
+      if current_api_key
+        SECOND_FACTOR_SESSION_ACTIONS.exclude?(action) || !current_user.second_factor_required?
+      elsif current_session.second_factor_passed?
+        true
+      elsif current_user.second_factor_enrolled?
+        SECOND_FACTOR_VERIFY_ACTIONS.include?(action)
+      else
+        request.get? || request.head? || SECOND_FACTOR_ENROL_ACTIONS.include?(action) ||
+          !current_user.second_factor_required?
+      end
+    render_second_factor_required unless allowed
+  end
+
+  def render_second_factor_required
+    message = current_user.second_factor_enrolled? ? "Confirm your second factor to continue." : "Owners and admins must set up a second factor first."
+    render json: ErrorSerializer.serialize(message, status: 403, code: SECOND_FACTOR_REQUIRED), status: :forbidden
   end
 
   def authenticate_user
@@ -111,18 +150,35 @@ class ApplicationController < ActionController::Base # nosemgrep: ruby.lang.secu
   # The web/native session that authenticated this request, or nil for API keys.
   attr_reader :current_session
 
+  # One row in the security event trail (H8). No secret goes into the metadata.
+  def security_event(kind, user: current_user, organization: nil, **metadata)
+    SecurityEvent.record(kind, user: user, organization: organization, request: request, **metadata)
+  end
+
+  # via: how the person signed in ("password", "passkey", "saml", a provider name).
   # reauthenticated: the sign-in itself proved who this is without a password
-  # (provider, SSO or passkey). Account deletion accepts a recent one as proof.
-  def create_session_for(user, reauthenticated: false)
+  # (provider, SSO or passkey). Account deletion accepts a recent one as proof,
+  # and it counts as a passed second factor: the identity provider carries it.
+  # second_factor: a code or a recovery code came with the password.
+  # pending: the password was right and the factor is still owed. The token goes
+  # back in the body only, and is good for verifying and signing out (C14).
+  def create_session_for(user, via:, reauthenticated: false, second_factor: false, pending: false)
+    passed = reauthenticated || second_factor
     session = user.sessions.create!(
       ip_address: request.remote_ip,
       user_agent: request.user_agent,
       last_active_at: Time.current,
-      reauthenticated_at: (Time.current if reauthenticated)
+      reauthenticated_at: (Time.current if reauthenticated),
+      second_factor_at: (Time.current if passed)
     )
+    return session if pending
+
+    # Sessions still waiting for the factor are of no use once one has passed.
+    user.sessions.where(second_factor_at: nil).delete_all if passed && user.second_factor_enrolled?
     # The Pushleft Admin page lists people on this, newest first.
     user.update_column(:last_sign_in_at, Time.current)
     set_session_cookie(session.raw_token)
+    security_event(SecurityEvent::SIGN_IN, user: user, method: via)
     session
   end
 

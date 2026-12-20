@@ -61,7 +61,8 @@ module Api
           expires_at: params[:expires_at]
         )
 
-        session = create_session_for(user, reauthenticated: true)
+        session = create_session_for(user, via: provider, reauthenticated: true)
+        security_event(SecurityEvent::OAUTH_CONNECTED, user: user, provider: provider, purpose: "sign_in") if identity.previously_new_record?
         render json: {
           token: session.raw_token,
           user: UserSerializer.new(user).to_h,
@@ -85,6 +86,7 @@ module Api
         end
 
         identity.destroy!
+        security_event(SecurityEvent::OAUTH_DISCONNECTED, provider: identity.provider, purpose: "sign_in")
         head :no_content
       end
 

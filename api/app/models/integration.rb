@@ -24,6 +24,8 @@ class Integration < ApplicationRecord
   SECRET_CONFIG_KEY_PATTERN = /url|token|secret|key|password|signature/i
   REDACTED = "••••••".freeze
 
+  include EncryptedConfig # incoming-webhook URLs and tokens
+
   belongs_to :organization
 
   validates :name, presence: true

@@ -13,7 +13,9 @@
 # Usage in models:
 #   encrypts :body_plain, :body_html  (on Message)
 #   encrypts :secret                   (on Webhook)
-#   encrypts :config                   (on DeliveryChannel — contains SMTP passwords)
+#   encrypts :encrypted_config         (DeliveryChannel and Integration, through
+#                                       EncryptedConfig: `config` is jsonb, so the
+#                                       hash is kept as encrypted JSON beside it)
 
 primary_key      = Rails.application.credentials.dig(:active_record_encryption, :primary_key)
 deterministic_key = Rails.application.credentials.dig(:active_record_encryption, :deterministic_key)

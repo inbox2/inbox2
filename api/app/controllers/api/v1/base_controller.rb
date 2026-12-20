@@ -6,6 +6,11 @@ module Api
       class Forbidden < StandardError; end
       rescue_from(Forbidden) { render json: ErrorSerializer.serialize("Forbidden", status: 403), status: :forbidden }
 
+      # A session without its second factor on an admin screen (see
+      # ApplicationController#enforce_second_factor! for the gate itself).
+      class SecondFactorRequired < StandardError; end
+      rescue_from(SecondFactorRequired) { render_second_factor_required }
+
       before_action :authenticate_user!
       before_action :forbid_caching
       before_action :enforce_api_key_scope!
@@ -22,6 +27,32 @@ module Api
       SYNC_MAIL_CONTROLLERS = %w[conversations messages notes assignment attachments].freeze
 
       private
+
+      # What the clients route on: set up, verify, or carry on.
+      def second_factor_state
+        {
+          enrolled: current_user.second_factor_enrolled?,
+          methods: current_user.second_factor_methods,
+          required: current_user.second_factor_required?,
+          satisfied: current_api_key.present? || current_session&.second_factor_passed? || false,
+          recovery_codes_remaining: current_user.recovery_code_digests.size
+        }
+      end
+
+      LAST_FACTOR_MESSAGE = "Owners and admins need a second factor. Add another one before you remove this one.".freeze
+
+      # Whether taking `method` away would leave an owner or admin with none.
+      def last_required_factor?(method)
+        current_user.second_factor_methods == [method] && current_user.second_factor_required?
+      end
+
+      # Enrolment just finished on this session: it has shown the factor. The
+      # first factor also gets the recovery codes, returned once.
+      def complete_second_factor_enrolment!(method)
+        current_session&.pass_second_factor!
+        security_event(SecurityEvent::SECOND_FACTOR_ENROLLED, method: method)
+        current_user.generate_recovery_codes! if current_user.recovery_code_digests.empty?
+      end
 
       # What a signed-in person reads is kept by no browser and no proxy (C15).
       # Set before the action, so a refusal or an error carries it too; an
@@ -83,7 +114,10 @@ module Api
       # Raises, so a call inside an action stops it: a check that only rendered let the
       # action run on unless every caller remembered to `return if performed?`.
       def require_role!(*roles)
-        raise Forbidden unless current_membership && roles.map(&:to_s).include?(current_membership.role)
+        roles = roles.map(&:to_s)
+        raise Forbidden unless current_membership && roles.include?(current_membership.role)
+        # An admin screen, its reads included, is closed until the factor is shown.
+        raise SecondFactorRequired if current_session && !current_session.second_factor_passed? && (roles - Membership::ADMIN_ROLES).empty?
       end
 
       # Nudge the org's other devices to pull after any successful write, so a

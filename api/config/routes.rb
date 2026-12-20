@@ -147,6 +147,7 @@ Rails.application.routes.draw do
             get "activity", to: "member_activity#show"
             # Re-send the invite email to a still-pending (`invited`) member.
             post "resend-invite", to: "members#resend_invite"
+            delete "second-factor", to: "members#reset_second_factor"
           end
         end
 
@@ -360,6 +361,7 @@ Rails.application.routes.draw do
         # A15. Spam & Security — spec 11
         resources :mail_filters, controller: "mail_filters", only: %i[index create destroy], path: "filters"
         get "audit-log", to: "audit_logs#index"
+        get "security-events", to: "security_events#index"
 
         # A10.6 Search — spec 6.3
         get "search", to: "search#index"
@@ -632,6 +634,11 @@ Rails.application.routes.draw do
       put "auth/webauthn/requirement", to: "webauthn#requirement"
 
       # A1.8 TOTP 2FA (P1)
+      # Second factor (C14): its state, verifying it on a pending session, new recovery codes
+      get "auth/second-factor", to: "second_factor#show"
+      post "auth/second-factor/verify", to: "second_factor#verify"
+      post "auth/second-factor/recovery-codes", to: "second_factor#recovery_codes"
+      get "account/security-events", to: "security_events#mine"
       post "auth/2fa/totp/enroll", to: "totp#enroll"
       post "auth/2fa/totp/verify", to: "totp#verify"
       delete "auth/2fa/totp", to: "totp#disable"

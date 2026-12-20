@@ -16,8 +16,9 @@ class WaitlistMailerService
   end
 
   # Email the prospect their single-use account-creation link.
-  def self.send_invite(signup)
-    body = render("invite", signup: signup, invite_url: invite_url(signup.invite_token))
+  # token: the raw one generate_invite_token! returned (the row has its digest only).
+  def self.send_invite(signup, token)
+    body = render("invite", signup: signup, invite_url: invite_url(token))
     MessyTriggerJob.perform_later(
       "send_message",
       to: signup.email,

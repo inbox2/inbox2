@@ -52,20 +52,23 @@ class WaitlistSignup < ApplicationRecord
 
   # Mint (or re-mint) a single-use invite token and move to "invited". Idempotent
   # enough to support re-inviting (re-sends a fresh link).
+  # Returns the raw token for the mail; only its digest is stored.
   def generate_invite_token!(invited_by: nil)
+    raw = SecureRandom.urlsafe_base64(32)
     update!(
-      invite_token: SecureRandom.urlsafe_base64(32),
+      invite_token_digest: self.class.digest_invite_token(raw),
+      LEGACY_INVITE_TOKEN_COLUMN => nil,
       invited_at: Time.current,
       invited_by: invited_by,
       status: STATUS_INVITED
     )
-    invite_token
+    raw
   end
 
   # An invite is redeemable only while it is the active outstanding invite and
   # the prospect has not already registered.
   def invite_redeemable?
-    status == STATUS_INVITED && invite_token.present?
+    status == STATUS_INVITED && (invite_token_digest.present? || self[LEGACY_INVITE_TOKEN_COLUMN].present?)
   end
 
   def industry_label
@@ -81,17 +84,27 @@ class WaitlistSignup < ApplicationRecord
       user: user,
       status: STATUS_REGISTERED,
       registered_at: Time.current,
-      invite_token: nil
+      invite_token_digest: nil,
+      LEGACY_INVITE_TOKEN_COLUMN => nil
     )
   end
 
   # An invitation link works this long. Inviting again mints a new one.
   INVITE_TTL = 14.days
 
+  # waitlist_signups.invite_token held the clear token before 2026-12-20.
+  # Nothing writes it now; it is read only for a link an old pod mailed during
+  # the rollout. Remove the fallback and drop the column in the next release
+  # (C7, D12).
+  LEGACY_INVITE_TOKEN_COLUMN = :invite_token
+
+  def self.digest_invite_token(raw) = Digest::SHA256.hexdigest(raw.to_s)
+
   def self.find_redeemable_by_token(token)
     return nil if token.blank?
 
-    invited.where(invited_at: INVITE_TTL.ago..).find_by(invite_token: token)
+    live = invited.where(invited_at: INVITE_TTL.ago..)
+    live.find_by(invite_token_digest: digest_invite_token(token)) || live.find_by(LEGACY_INVITE_TOKEN_COLUMN => token)
   end
 
   # Whether direct signups are gated behind an invite. Flipped off (open signups)

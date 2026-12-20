@@ -74,6 +74,7 @@ module Api
             ::Disk::ImportSource.adapter(provider)&.identify(connection, tokens)
           end
           connection.save!
+          security_event(SecurityEvent::OAUTH_CONNECTED, user: m.user, organization: m.organization, provider: provider, purpose: "import")
           redirect_to web_url(slug, provider, "connected"), allow_other_host: true
         rescue OauthProvider::Error, ::Disk::Refused => e
           Rails.logger.warn("[Disk import] #{provider} connect failed: #{e.message}")
@@ -86,6 +87,7 @@ module Api
           raise ::Disk::Refused.new("Not found", status: 404) unless ::Disk::ImportSource.known?(provider)
 
           Connection.find_by!(membership: membership, provider: provider, reach: reach_param).destroy!
+          security_event(SecurityEvent::OAUTH_DISCONNECTED, organization: current_organization, provider: provider, purpose: "import")
           head :no_content
         end
 

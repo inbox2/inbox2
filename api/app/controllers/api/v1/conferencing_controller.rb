@@ -65,6 +65,8 @@ module Api
         connection.refresh_token = tokens["refresh_token"]
         connection.account_email = OauthProvider.fetch_email(provider, tokens["access_token"])
         connection.save!
+        security_event(SecurityEvent::OAUTH_CONNECTED, user: membership.user, organization: membership.organization,
+                       provider: provider, purpose: "conferencing")
 
         redirect_to settings_url(org_slug, "connected"), allow_other_host: true
       rescue OauthProvider::Error => e
@@ -79,6 +81,7 @@ module Api
         return unless provider
 
         ConferencingConnection.find_by!(membership: current_active_membership!, provider: provider).destroy!
+        security_event(SecurityEvent::OAUTH_DISCONNECTED, organization: current_organization, provider: provider, purpose: "conferencing")
         head :no_content
       end
 

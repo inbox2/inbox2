@@ -20,7 +20,7 @@ module Api
         memberships = current_user.memberships.includes(mailboxes: :domain).index_by(&:organization_id)
         first_org = orgs.first
         render json: {
-          account: UserSerializer.new(current_user).to_h,
+          account: UserSerializer.new(current_user).to_h.merge(second_factor: second_factor_state),
           organizations: orgs.map { |o|
             OrganizationSerializer.new(o, params: { membership: memberships[o.id] }).to_h.merge(
               mailbox: memberships[o.id]&.primary_email_address,
@@ -82,6 +82,7 @@ module Api
         if current_user.update(password: params[:password])
           # Every other browser session ends; this one and the linked devices stay.
           current_user.sessions.where.not(id: current_session&.id).delete_all
+          security_event(SecurityEvent::PASSWORD_CHANGED)
           head :no_content
         else
           render json: ErrorSerializer.serialize(current_user.errors.full_messages, status: 422), status: :unprocessable_content
@@ -99,7 +100,13 @@ module Api
           return render json: ErrorSerializer.serialize(message, status: 403, code: "reauthentication_required"), status: :forbidden
         end
 
+        # The person's own events go with the account. Their organizations keep one line.
+        username = current_user.username
+        org_ids = current_user.accessible_organizations.ids
         AccountDeleter.new(current_user).call
+        Organization.where(id: org_ids).find_each do |org|
+          security_event(SecurityEvent::ACCOUNT_DELETED, user: nil, organization: org, username: username)
+        end
         clear_session_cookie
         head :no_content
       rescue AccountDeleter::Refused => e

@@ -12,6 +12,9 @@ RSpec.describe "E2E: per-domain pool access", type: :request do
   def login(username, password = "password12345")
     post "/api/v1/auth/login", params: { username: username, password: password }
     expect(response).to have_http_status(:ok), "login failed for #{username}: #{response.body}"
+    # An owner's writes need a second factor (C14). It is not this journey's
+    # subject: the session counts as having passed it.
+    Session.update_all(second_factor_at: Time.current)
     { "Authorization" => "Bearer #{response.parsed_body['token']}" }
   end
 

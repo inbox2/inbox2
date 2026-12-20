@@ -204,7 +204,10 @@ RSpec.describe "Api::V1::Auth", type: :request do
       user = create(:user, billing_email: "owner@external.com")
       post "/api/v1/auth/password/reset-request", params: { email: "owner@external.com" }
       expect(response).to have_http_status(:accepted)
-      expect(user.reload.reset_token).to be_present
+      allow(MessyClient).to receive(:new).and_return(instance_double(MessyClient, trigger: true))
+      perform_enqueued_jobs
+      # C7: only the digest is stored, the clear column stays empty.
+      expect(user.reload).to have_attributes(reset_token: nil, reset_token_digest: be_present)
     end
 
     # C6: job arguments are stored in the queue table and logged.
@@ -212,15 +215,18 @@ RSpec.describe "Api::V1::Auth", type: :request do
       user = create(:user, billing_email: "owner@external.com")
       post "/api/v1/auth/password/reset-request", params: { email: "owner@external.com" }
 
-      token = user.reload.reset_token
       expect(enqueued_jobs.size).to eq(1)
-      expect(enqueued_jobs.to_json).not_to include(token)
       expect(enqueued_jobs.first["arguments"]).to eq([user.id])
 
+      # The job makes the token: the mail has it, the database has its digest.
       messy = instance_double(MessyClient)
       allow(MessyClient).to receive(:new).and_return(messy)
-      expect(messy).to receive(:trigger).with(hash_including(to: "owner@external.com", data: hash_including(token: token)))
+      mailed = nil
+      expect(messy).to receive(:trigger).with(hash_including(to: "owner@external.com")) { |args| mailed = args[:data][:token] }
       perform_enqueued_jobs
+      expect(mailed).to be_present
+      expect(User.find_by_reset_token(mailed)).to eq(user)
+      expect(User.connection.select_value("SELECT row_to_json(users)::text FROM users WHERE id = #{user.id}")).not_to include(mailed)
     end
 
     it "does not log the arguments of the jobs that carry mail, links or a password" do

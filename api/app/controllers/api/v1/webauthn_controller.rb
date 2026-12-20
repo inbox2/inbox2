@@ -58,7 +58,10 @@ module Api
           sign_count: webauthn_credential.sign_count
         )
 
-        render json: WebauthnCredentialSerializer.new(credential).to_h, status: :created
+        # recovery_codes: present only when this was the first factor. Shown once.
+        codes = complete_second_factor_enrolment!(User::SECOND_FACTOR_PASSKEY)
+        render json: WebauthnCredentialSerializer.new(credential).to_h
+          .merge(recovery_codes: codes, second_factor: second_factor_state).compact, status: :created
       rescue WebAuthn::Error => e
         render json: ErrorSerializer.serialize(e.message, status: 422), status: :unprocessable_content
       end
@@ -91,7 +94,7 @@ module Api
         stored.update!(sign_count: webauthn_credential.sign_count)
 
         # Create session
-        api_session = create_session_for(stored.user, reauthenticated: true)
+        api_session = create_session_for(stored.user, via: User::SECOND_FACTOR_PASSKEY, reauthenticated: true)
         render json: { token: api_session.raw_token, user: UserSerializer.new(stored.user).to_h }
       rescue WebAuthn::Error => e
         render json: ErrorSerializer.serialize(e.message, status: 422), status: :unprocessable_content
@@ -125,6 +128,9 @@ module Api
       # Delete credential
       def destroy
         credential = current_user.webauthn_credentials.find_by!(external_id: params[:id])
+        if current_user.webauthn_credentials.count == 1 && last_required_factor?(User::SECOND_FACTOR_PASSKEY)
+          return render json: ErrorSerializer.serialize(LAST_FACTOR_MESSAGE, status: 422), status: :unprocessable_content
+        end
         if current_user.passkey_required? && !current_user.passkey_fallback?(current_user.webauthn_credentials.count - 1)
           return render json: ErrorSerializer.serialize(
             "Turn off \"Don't allow password-only sign-in\" before removing this passkey.", status: 422
@@ -132,6 +138,7 @@ module Api
         end
 
         credential.destroy!
+        security_event(SecurityEvent::SECOND_FACTOR_REMOVED, method: User::SECOND_FACTOR_PASSKEY)
         head :no_content
       end
 

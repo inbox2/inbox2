@@ -49,10 +49,11 @@ RSpec.describe "Auth hardening", type: :request do
       post "/api/v1/auth/signup", params: { username: "twelvechars", password: "a" * 12 }
       expect(response).to have_http_status(:created)
 
-      post "/api/v1/auth/password/reset", params: { token: user.generate_reset_token!, password: "b" * 11 }
+      token = user.generate_reset_token!
+      post "/api/v1/auth/password/reset", params: { token: token, password: "b" * 11 }
       expect(response).to have_http_status(:unprocessable_content)
       # The refused password did not use the token up.
-      post "/api/v1/auth/password/reset", params: { token: user.reload.reset_token, password: "b" * 12 }
+      post "/api/v1/auth/password/reset", params: { token: token, password: "b" * 12 }
       expect(response).to have_http_status(:ok)
 
       headers = auth_headers(user)

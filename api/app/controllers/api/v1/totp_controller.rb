@@ -4,6 +4,11 @@ module Api
       # spec 2.1.5, A1.8 — TOTP enrollment + verification
 
       def enroll
+        # A session must not swap the secret of a factor that is in use.
+        if current_user.totp_enabled?
+          return render json: ErrorSerializer.serialize("An authenticator app is already set up", status: 422), status: :unprocessable_content
+        end
+
         totp = ROTP::TOTP.new(ROTP::Base32.random, issuer: "Inbox2")
         current_user.update!(totp_secret: totp.secret)
 
@@ -28,8 +33,11 @@ module Api
         if verified_at
           # Record the consumed timestep so the same enrollment code can't be
           # replayed as the first login factor.
+          enrolling = !current_user.totp_enabled?
           current_user.update!(totp_enabled: true, totp_last_verified_at: Time.at(verified_at).utc)
-          render json: { enabled: true }
+          # recovery_codes: present only when this was the first factor. Shown once.
+          codes = complete_second_factor_enrolment!(User::SECOND_FACTOR_TOTP) if enrolling
+          render json: { enabled: true, recovery_codes: codes, second_factor: second_factor_state }.compact
         else
           render json: ErrorSerializer.serialize("Invalid code", status: 422), status: :unprocessable_content
         end
@@ -38,6 +46,10 @@ module Api
       # Disabling 2FA is a security-downgrade, so it requires re-proving both
       # factors — a stolen session token alone must not be able to turn it off.
       def disable
+        if last_required_factor?(User::SECOND_FACTOR_TOTP)
+          return render json: ErrorSerializer.serialize(LAST_FACTOR_MESSAGE, status: 422), status: :unprocessable_content
+        end
+
         unless current_user.authenticate(params[:password])
           return render json: ErrorSerializer.serialize("Invalid password", status: 401), status: :unauthorized
         end
@@ -55,6 +67,7 @@ module Api
         end
 
         current_user.update!(totp_enabled: false, totp_secret: nil, totp_last_verified_at: nil)
+        security_event(SecurityEvent::SECOND_FACTOR_REMOVED, method: User::SECOND_FACTOR_TOTP)
         render json: { enabled: false }
       end
     end

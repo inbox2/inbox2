@@ -29,6 +29,9 @@ RSpec.describe "E2E: domain onboarding", type: :request do
                 password_confirmation: "a-long-password-4", billing_email: "founder@external.com" }
     expect(response).to have_http_status(:created)
     headers = { "Authorization" => "Bearer #{response.parsed_body['token']}" }
+    # Once the org exists its owner needs a second factor for writes (C14). It is
+    # not this journey's subject: the session counts as having passed it.
+    Session.update_all(second_factor_at: Time.current)
 
     # 2. Create the org + first domain; it starts pending DNS on the Free plan.
     post "/api/v1/orgs", params: { name: "Startup", domain: "startup.test" }, headers: headers

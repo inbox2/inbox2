@@ -35,6 +35,7 @@ class User < ApplicationRecord
   has_many :created_oauth_apps, class_name: "OauthApp", foreign_key: :created_by_id, dependent: :nullify
   has_many :owned_agencies, class_name: "Agency", foreign_key: :owner_id
   has_one :waitlist_signup, dependent: :nullify
+  has_many :security_events, dependent: :delete_all
 
   # The avatar is the one stored object that is the person's own (users/usr_x/).
   after_destroy_commit { PurgeStoragePrefixJob.perform_later("users/#{key}") }
@@ -184,20 +185,87 @@ class User < ApplicationRecord
   def personal_organization = @personal_organization ||= Organization.personal_for(self)
   def personal_membership = @personal_membership ||= personal_organization.memberships.find_by!(user_id: id)
 
-  def generate_reset_token!
-    update!(
-      reset_token: SecureRandom.hex(32),
-      reset_token_expires_at: 1.hour.from_now
-    )
-    reset_token
+  # users.reset_token held the clear token before 2026-12-20. Nothing writes it
+  # now; it is read only for a link an old pod mailed during the rollout.
+  # Remove the fallback and drop the column in the next release (C7, D12).
+  LEGACY_RESET_TOKEN_COLUMN = :reset_token
+
+  def self.digest_reset_token(raw) = Digest::SHA256.hexdigest(raw.to_s)
+
+  def self.find_by_reset_token(raw)
+    return if raw.blank?
+
+    find_by(reset_token_digest: digest_reset_token(raw)) || find_by(LEGACY_RESET_TOKEN_COLUMN => raw)
   end
 
-  def reset_token_valid?
-    reset_token.present? && reset_token_expires_at&.future?
+  # Returns the raw token for the mail; only its digest is stored.
+  def generate_reset_token!
+    raw = SecureRandom.hex(32)
+    update!(reset_token_digest: self.class.digest_reset_token(raw), LEGACY_RESET_TOKEN_COLUMN => nil,
+            reset_token_expires_at: 1.hour.from_now)
+    raw
+  end
+
+  def reset_token_matches?(raw)
+    return false if raw.blank? || !reset_token_expires_at&.future?
+
+    stored = reset_token_digest.presence || self[LEGACY_RESET_TOKEN_COLUMN].presence&.then { |t| self.class.digest_reset_token(t) }
+    stored.present? && ActiveSupport::SecurityUtils.secure_compare(stored, self.class.digest_reset_token(raw))
   end
 
   def clear_reset_token!
-    update!(reset_token: nil, reset_token_expires_at: nil)
+    update!(reset_token_digest: nil, LEGACY_RESET_TOKEN_COLUMN => nil, reset_token_expires_at: nil)
+  end
+
+  # ── Second factor (C14) ───────────────────────────────────────────────────
+  SECOND_FACTOR_TOTP = "totp".freeze
+  SECOND_FACTOR_PASSKEY = "passkey".freeze
+  RECOVERY_CODE_COUNT = 10
+
+  def second_factor_methods
+    [(SECOND_FACTOR_TOTP if totp_enabled?), (SECOND_FACTOR_PASSKEY if webauthn_credentials.exists?)].compact
+  end
+
+  def second_factor_enrolled? = second_factor_methods.any?
+
+  # Owners and admins of a team must have one (personal workspaces do not count).
+  def second_factor_required?
+    memberships.where(status: Membership::STATUS_ACTIVE, role: Membership::ADMIN_ROLES,
+                      organization_id: Organization.teams.select(:id)).exists?
+  end
+
+  def self.digest_recovery_code(code) = Digest::SHA256.hexdigest(code.to_s.downcase.delete("^a-z0-9"))
+
+  # A new set replaces the old one. The raw codes are returned once; only
+  # digests are stored (80 random bits each, so a plain digest is enough).
+  def generate_recovery_codes!
+    codes = Array.new(RECOVERY_CODE_COUNT) { SecureRandom.hex(10).scan(/.{5}/).join("-") }
+    update!(recovery_code_digests: codes.map { |c| self.class.digest_recovery_code(c) })
+    codes
+  end
+
+  # True once per code: it is removed under the row lock.
+  def consume_recovery_code!(code)
+    return false if code.blank?
+
+    digest = self.class.digest_recovery_code(code)
+    with_lock do
+      next false unless recovery_code_digests.include?(digest)
+
+      update!(recovery_code_digests: recovery_code_digests - [digest])
+      true
+    end
+  end
+
+  # Takes every factor away, for a person who lost theirs. Their sessions stop
+  # counting as verified, so an owner or admin must set one up again.
+  def reset_second_factor!
+    transaction do
+      webauthn_credentials.destroy_all
+      update!(totp_enabled: false, totp_secret: nil, totp_last_verified_at: nil, passkey_required: false,
+              recovery_code_digests: [])
+      sessions.update_all(second_factor_at: nil)
+    end
   end
 
   def totp_enabled?

@@ -9,7 +9,7 @@ RSpec.describe "DELETE /api/v1/account", type: :request do
   def provider_session(at)
     session = user.sessions.create!(ip_address: "127.0.0.1", user_agent: "RSpec", last_active_at: Time.current,
                                     reauthenticated_at: at)
-    { "Authorization" => "Bearer #{session.token}" }
+    { "Authorization" => "Bearer #{session.raw_token}" }
   end
 
   it "refuses a wrong password and keeps the account" do
@@ -76,7 +76,9 @@ RSpec.describe "DELETE /api/v1/account", type: :request do
                               start_at: 1.hour.from_now, end_at: 2.hours.from_now)
     user.webauthn_credentials.create!(external_id: "cred-1", public_key: "pk", sign_count: 0)
 
-    post "/api/v1/auth/login", params: { username: "leaver", password: password }, as: :json
+    # A person with a passkey shows a second factor at sign-in: here a recovery code.
+    post "/api/v1/auth/login", params: { username: "leaver", password: password,
+                                         recovery_code: user.generate_recovery_codes!.first }, as: :json
     cookie = response.cookies[ApplicationController::SESSION_COOKIE.to_s]
     expect(cookie).to be_present
 

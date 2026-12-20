@@ -8,7 +8,7 @@ RSpec.describe "Sync API (spec 16.7)", type: :request do
   let(:owner) { create(:user, username: "sync_owner") }
   let(:org) { create(:organization, owner: owner, domain: "sync-test.com") }
   let!(:membership) { create(:membership, user: owner, organization: org, role: Membership::ROLE_OWNER, status: Membership::STATUS_ACTIVE) }
-  let(:headers) { { "Authorization" => "Bearer #{create(:session, user: owner).token}" } }
+  let(:headers) { { "Authorization" => "Bearer #{create(:session, user: owner).raw_token}" } }
   let(:base) { "/api/v1/orgs/#{org.key}/sync" }
 
   def pull(since: nil, limit: nil, as: headers)
@@ -62,7 +62,7 @@ RSpec.describe "Sync API (spec 16.7)", type: :request do
       member = create(:membership, organization: org, user: user,
         status: Membership::STATUS_ACTIVE, member_type: Membership::TYPE_HUMAN,
         send_as_addresses: ["sales@team.example"])
-      as = { "Authorization" => "Bearer #{create(:session, user: user).token}" }
+      as = { "Authorization" => "Bearer #{create(:session, user: user).raw_token}" }
       attrs = { organization: org, domain: dom, status: Conversation::STATUS_OPEN }
       inbox = create(:conversation, **attrs, to_address: "sales@team.example")  # reply-as: in Inbox
       folder = create(:conversation, **attrs, to_address: "info@team.example")  # read only: a folder, bell off
@@ -84,7 +84,7 @@ RSpec.describe "Sync API (spec 16.7)", type: :request do
       member = create(:membership, organization: org, user: user,
         status: Membership::STATUS_ACTIVE, member_type: Membership::TYPE_HUMAN,
         send_as_addresses: ["sales@team.example"])
-      as = { "Authorization" => "Bearer #{create(:session, user: user).token}" }
+      as = { "Authorization" => "Bearer #{create(:session, user: user).raw_token}" }
       attrs = { organization: org, domain: dom, status: Conversation::STATUS_OPEN }
       inbox = create(:conversation, **attrs, to_address: "sales@team.example")
       folder = create(:conversation, **attrs, to_address: "info@team.example")
@@ -203,7 +203,7 @@ RSpec.describe "Sync API (spec 16.7)", type: :request do
     describe "visibility (E3)" do
       let(:member_user) { create(:user, username: "sync_member") }
       let!(:member) { create(:membership, user: member_user, organization: org, role: Membership::ROLE_MEMBER, status: Membership::STATUS_ACTIVE, all_domains: false) }
-      let(:member_headers) { { "Authorization" => "Bearer #{create(:session, user: member_user).token}" } }
+      let(:member_headers) { { "Authorization" => "Bearer #{create(:session, user: member_user).raw_token}" } }
       let(:conv) { create(:conversation, organization: org, domain: org.default_domain) }
 
       it "never ships a thread the member can't see, nor its messages or notes" do

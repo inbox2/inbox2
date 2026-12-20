@@ -22,6 +22,8 @@ class DeliveryChannel < ApplicationRecord
   STATUS_ERROR = "error".freeze
   STATUS_DISABLED = "disabled".freeze
 
+  include EncryptedConfig # ESP keys and SMTP passwords
+
   belongs_to :organization
   has_many :delivery_statuses, dependent: :nullify
 

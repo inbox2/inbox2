@@ -10,6 +10,7 @@ module Api
       def create
         key = current_user.api_keys.build(api_key_params)
         if key.save
+          security_event(SecurityEvent::API_KEY_CREATED, api_key: key.key, name: key.name)
           render json: {
             api_key: ApiKeySerializer.new(key).to_h,
             token: key.raw_token  # Only shown once at creation
@@ -22,6 +23,7 @@ module Api
       def destroy
         key = current_user.api_keys.find_by!(key: params[:id])
         key.destroy!
+        security_event(SecurityEvent::API_KEY_REVOKED, api_key: key.key, name: key.name, device_platform: key.device_platform)
         head :no_content
       end
 

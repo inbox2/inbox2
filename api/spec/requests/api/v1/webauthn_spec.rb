@@ -199,6 +199,12 @@ RSpec.describe "Api::V1::Webauthn", type: :request do
       expect(response).to have_http_status(:ok)
       delete "/api/v1/auth/webauthn/credentials/one", headers: headers
       expect(response).to have_http_status(:no_content)
+      # A passkey that is left is still a second factor: the password alone
+      # gives a pending session (C14). With none left it signs in.
+      login
+      expect(response.parsed_body).to include("requires_passkey" => true, "second_factor_token" => be_present)
+      expect(response.parsed_body).not_to have_key("token")
+      delete "/api/v1/auth/webauthn/credentials/two", headers: headers
       login
       expect(response.parsed_body["token"]).to be_present
     end

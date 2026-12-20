@@ -455,6 +455,22 @@ RSpec.describe "Pushleft admin", type: :request do
       end
     end
 
+    # C14: the way back in for an owner who lost their second factor.
+    it "reset_second_factor takes every factor away, with an audit entry" do
+      user = create(:user, totp_secret: ROTP::Base32.random, totp_enabled: true)
+      user.webauthn_credentials.create!(external_id: "cred-lantern", public_key: "pk", sign_count: 0)
+      user.generate_recovery_codes!
+      session = create(:session, user: user)
+
+      body = call("POST", "/users/#{user.key}/actions/reset_second_factor", { input: {} })
+      expect(response).to have_http_status(:ok)
+      expect(body["message"]).to include("has no second factor now")
+      expect(user.reload).to have_attributes(second_factor_enrolled?: false, recovery_code_digests: [], totp_secret: nil)
+      expect(session.reload.second_factor_at).to be_nil
+      expect(last_audit).to have_attributes(action: SaasAuditLog::ACTION_USER_RESET_SECOND_FACTOR, target_key: user.key)
+      expect(SecurityEvent.where(kind: SecurityEvent::SECOND_FACTOR_RESET, user: user)).to exist
+    end
+
     it "reset_password mails a reset link and does not return it" do
       user = create(:user, billing_email: "reset@me.test")
 
@@ -465,7 +481,10 @@ RSpec.describe "Pushleft admin", type: :request do
       expect(body).to include("message" => "A reset link was mailed to reset@me.test")
       expect(body).not_to have_key("reveal")
       expect(body["item"]["id"]).to eq(user.key)
-      expect(user.reload.reset_token).to be_present
+      # The job makes the token; the row keeps its digest only (C7).
+      allow(MessyClient).to receive(:new).and_return(instance_double(MessyClient, trigger: true))
+      perform_enqueued_jobs
+      expect(user.reload).to have_attributes(reset_token: nil, reset_token_digest: be_present)
       expect(last_audit).to have_attributes(action: SaasAuditLog::ACTION_USER_RESET_PASSWORD, target_key: user.key)
       expect(last_audit.metadata).to include("operator" => "ops@example.com")
     end
@@ -919,7 +938,9 @@ RSpec.describe "Pushleft admin", type: :request do
       expect(signup).to have_attributes(status: WaitlistSignup::STATUS_INVITED, invited_by: "ops@example.com")
       expect(body["message"]).to eq("An invitation was mailed to pat@bakery.test")
       expect(body).not_to have_key("reveal")
-      expect(response.body).not_to include(signup.invite_token)
+      expect(response.body).not_to include("invite=")
+      # The row keeps the token's digest only (C7).
+      expect(signup).to have_attributes(invite_token: nil, invite_token_digest: be_present)
       expect(body["item"]["values"]).to include("status" => "invited", "invited_by" => "ops@example.com")
       expect(last_audit).to have_attributes(action: SaasAuditLog::ACTION_WAITLIST_INVITE, target_key: signup.key)
       expect(last_audit.metadata).to include("email" => "pat@bakery.test", "operator" => "ops@example.com")

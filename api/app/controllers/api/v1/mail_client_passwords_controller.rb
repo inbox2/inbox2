@@ -27,6 +27,7 @@ module Api
       def create
         password = current_active_membership!.mail_client_passwords.new(name: params[:name].to_s.strip)
         if password.save
+          security_event(SecurityEvent::MAIL_CLIENT_PASSWORD_CREATED, organization: current_organization, name: password.name)
           render json: { password: MailClientPasswordSerializer.new(password).to_h, token: password.raw_token }, status: :created
         else
           render json: ErrorSerializer.serialize(password.errors.full_messages, status: 422), status: :unprocessable_content

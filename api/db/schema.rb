@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_20_100002) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_20_100003) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_trgm"
@@ -464,6 +464,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_100002) do
   create_table "delivery_channels", force: :cascade do |t|
     t.jsonb "config", default: {}, null: false
     t.datetime "created_at", null: false
+    t.text "encrypted_config"
     t.boolean "is_default", default: false, null: false
     t.string "key", null: false
     t.string "kind", default: "builtin", null: false
@@ -1086,6 +1087,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_100002) do
     t.string "access_token_digest"
     t.jsonb "config", default: {}
     t.datetime "created_at", null: false
+    t.text "encrypted_config"
     t.jsonb "events", default: []
     t.string "key", null: false
     t.string "name", null: false
@@ -1797,12 +1799,28 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_100002) do
     t.index ["user_id"], name: "index_saml_identities_on_user_id"
   end
 
+  create_table "security_events", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.string "ip_address"
+    t.string "key", null: false
+    t.string "kind", null: false
+    t.jsonb "metadata", default: {}, null: false
+    t.bigint "organization_id"
+    t.string "user_agent"
+    t.bigint "user_id"
+    t.index ["created_at"], name: "index_security_events_on_created_at"
+    t.index ["key"], name: "index_security_events_on_key", unique: true
+    t.index ["organization_id", "created_at"], name: "index_security_events_on_organization_id_and_created_at"
+    t.index ["user_id", "created_at"], name: "index_security_events_on_user_id_and_created_at"
+  end
+
   create_table "sessions", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.string "ip_address"
     t.datetime "last_active_at"
     t.datetime "reauthenticated_at"
-    t.string "token", null: false
+    t.datetime "second_factor_at"
+    t.string "token"
     t.string "token_digest"
     t.datetime "updated_at", null: false
     t.string "user_agent"
@@ -2029,7 +2047,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_100002) do
     t.boolean "passkey_required", default: false, null: false
     t.string "password_digest", null: false
     t.string "pending_billing_email"
+    t.string "recovery_code_digests", default: [], null: false, array: true
     t.string "reset_token"
+    t.string "reset_token_digest"
     t.datetime "reset_token_expires_at"
     t.boolean "totp_enabled", default: false, null: false
     t.datetime "totp_last_verified_at"
@@ -2045,6 +2065,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_100002) do
     t.index ["key"], name: "index_users_on_key", unique: true
     t.index ["last_sign_in_at", "id"], name: "index_users_on_last_sign_in_at_and_id", order: { last_sign_in_at: "DESC NULLS LAST", id: :desc }
     t.index ["reset_token"], name: "index_users_on_reset_token", unique: true
+    t.index ["reset_token_digest"], name: "index_users_on_reset_token_digest", unique: true, where: "(reset_token_digest IS NOT NULL)"
     t.index ["username"], name: "index_users_on_username", unique: true
   end
 
@@ -2073,6 +2094,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_100002) do
     t.string "industry"
     t.text "industry_note"
     t.string "invite_token"
+    t.string "invite_token_digest"
     t.datetime "invited_at"
     t.string "invited_by"
     t.string "key", null: false
@@ -2085,6 +2107,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_20_100002) do
     t.bigint "user_id"
     t.index ["email"], name: "index_waitlist_signups_on_email", unique: true
     t.index ["invite_token"], name: "index_waitlist_signups_on_invite_token", unique: true
+    t.index ["invite_token_digest"], name: "index_waitlist_signups_on_invite_token_digest", unique: true, where: "(invite_token_digest IS NOT NULL)"
     t.index ["key"], name: "index_waitlist_signups_on_key", unique: true
     t.index ["status"], name: "index_waitlist_signups_on_status"
     t.index ["user_id"], name: "index_waitlist_signups_on_user_id"

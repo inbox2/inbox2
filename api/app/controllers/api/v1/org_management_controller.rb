@@ -27,6 +27,8 @@ module Api
         new_owner_membership = current_organization.memberships.find_by!(key: params[:member_id], status: Membership::STATUS_ACTIVE)
         new_owner_membership.update!(role: Membership::ROLE_OWNER)
         current_organization.update!(owner: new_owner_membership.user)
+        security_event(SecurityEvent::OWNER_CHANGED, user: new_owner_membership.user, organization: current_organization,
+                       by: current_user.username)
 
         render json: { message: "Ownership transferred" }
       end

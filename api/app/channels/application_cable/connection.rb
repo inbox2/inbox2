@@ -39,7 +39,8 @@ module ApplicationCable
       end
 
       session = Session.find_by_token(token)
-      return session.user if session&.active?
+      # A session still waiting for its second factor opens no socket (C14).
+      return session.user if session&.active? && !session.second_factor_pending?
 
       # A personal API key (ink_…) for standalone clients, legacy path only:
       # the cookie never holds one. Mirrors ApplicationController#authenticate_user.

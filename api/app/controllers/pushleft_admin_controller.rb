@@ -111,6 +111,11 @@ class PushleftAdminController < ActionController::API
         { name: "reset_password", label: "Reset password", on: "item",
           confirm: "Mails this person a reset link.",
           available: ->(u) { u.billing_email.present? } },
+        { name: "reset_second_factor", label: "Reset second factor", on: "item",
+          confirm: "Removes this person's authenticator app, passkeys and recovery codes. They sign in with their password and set one up again.",
+          # Columns only, so the list costs no query per row: a passkey was at
+          # least started when webauthn_id is set.
+          available: ->(u) { u.totp_enabled || u.webauthn_id.present? } },
         { name: "disable", label: "Disable", on: "item",
           confirm: "Blocks this person in every organization and signs them out.",
           available: ->(u) { u.memberships.any? { |m| m.status != Membership::STATUS_DISABLED } } },
@@ -466,6 +471,11 @@ class PushleftAdminController < ActionController::API
         PasswordResetService.call(record) or refuse!(409, "conflict", "This user has no email address")
         audit!(SaasAuditLog::ACTION_USER_RESET_PASSWORD, target: record)
         "A reset link was mailed to #{record.billing_email}"
+      when "reset_second_factor"
+        record.reset_second_factor!
+        audit!(SaasAuditLog::ACTION_USER_RESET_SECOND_FACTOR, target: record)
+        SecurityEvent.record(SecurityEvent::SECOND_FACTOR_RESET, user: record, request: request, by: "operator")
+        "#{NAME.call(record)} has no second factor now"
       when "disable"
         Membership.transaction do
           Membership.where(user: record).update_all(status: Membership::STATUS_DISABLED, updated_at: Time.current)
@@ -490,8 +500,7 @@ class PushleftAdminController < ActionController::API
         gone = true
         "#{NAME.call(user)} was removed from #{organization.name}"
       when "invite"
-        record.generate_invite_token!(invited_by: @claims["sub"])
-        WaitlistMailerService.send_invite(record)
+        WaitlistMailerService.send_invite(record, record.generate_invite_token!(invited_by: @claims["sub"]))
         audit!(SaasAuditLog::ACTION_WAITLIST_INVITE, target: record, metadata: { email: record.email })
         # Mailed only, like the reset link: a returned link would let the operator
         # sign up as the invited person.

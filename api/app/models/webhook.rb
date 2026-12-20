@@ -13,6 +13,10 @@ class Webhook < ApplicationRecord
 
   belongs_to :organization
 
+  # The signing secret is the customer's: encrypted at rest (C7). Rows from
+  # before 2026-12-20 still read (support_unencrypted_data in encryption.rb).
+  encrypts :secret
+
   validates :url, presence: true
   validate :events_valid
 

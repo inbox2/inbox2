@@ -1,6 +1,8 @@
 class Organization < ApplicationRecord
   key_prefix "org"
 
+  has_many :security_events, dependent: :delete_all
+
   # Rspamd score at/above which inbound mail is filed as spam. Rspamd is the only
   # thing that files to the Spam folder (the LLM triage classifier never does),
   # so this one number carries the whole load. Untrained Bayes rarely clears 7.0

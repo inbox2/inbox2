@@ -52,6 +52,7 @@ module Api
             status: :bad_request
         end
 
+        security_event(SecurityEvent::DEVICE_LINKED, user: req.user, api_key: key.key, name: key.name, device_platform: key.device_platform)
         render json: {
           token: key.raw_token, # shown once
           api_key: ApiKeySerializer.new(key).to_h,
