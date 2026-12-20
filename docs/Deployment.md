@@ -141,7 +141,7 @@ Server switches, read by Rails. Each is off when unset, and none is set in `.pl.
 
 Gmail push needs both `GMAIL_PUBSUB_VERIFICATION_TOKEN` and `GMAIL_PUBSUB_SERVICE_ACCOUNT` in production.
 With either one unset, `GmailPushVerifier` refuses every push.
-`.pl.yaml` lists the token and does not list `GMAIL_PUBSUB_SERVICE_ACCOUNT` yet (2026-12-20).
+`.pl.yaml` lists the token. The line for `GMAIL_PUBSUB_SERVICE_ACCOUNT` is written and waits until the secret is set (2026-12-20).
 
 `.pl.yaml` still holds an `operator` role, a leftover of the retired `/api/v1/saas` plane.
 It serves nothing the `api` role does not, and it goes with the next deploy change.

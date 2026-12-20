@@ -78,7 +78,7 @@ This doc covers the feature surface and — primarily — the **deployment / ops
 | `INVITE_ENABLED` | `.pl.yaml` `env:` | Gate `auth#signup` to invite-only | `true` |
 | `TURNSTILE_SITE_KEY` | **secret**, written by Pushleft (`turnstile:` in `.pl.yaml`) | Public Turnstile key, served via `/waitlist/config` | `""` = no challenge |
 | `TURNSTILE_SECRET` | **secret**, written by Pushleft (`turnstile:` in `.pl.yaml`) | Turnstile server-verify secret | unset = no challenge |
-| `WAITLIST_NOTIFY_EMAIL` | `.pl.yaml` `env:` | New-signup notification recipient | set in `.pl.yaml` |
+| `WAITLIST_NOTIFY_EMAIL` | secret (`pl secrets set`) | New-signup notification recipient. Unset: no notice is sent. | the code reads it since 2026-12-20; `.pl.yaml` still carries the value until the secret is set |
 | `WEB_APP_URL` | `.pl.yaml` `env:` (reused) | Base for the invite link (`…/signup?invite=`) | `https://app.inbox2.com` |
 | `MESSY_API_KEY` | **secret** (reused) | Messy transactional-email key (already set for password reset) | — |
 
@@ -103,7 +103,7 @@ Managed) and put its keys in `api/.env`.
 Prod is the Pushleft project `inbox2` (`api.inbox2.com` is the `api` role;
 `mail.inbox2.com` web on Cloudflare Pages). See [Deployment.md](Deployment.md).
 
-- `INVITE_ENABLED` and `WAITLIST_NOTIFY_EMAIL` are plain env in `.pl.yaml` `env:`.
+- `INVITE_ENABLED` is plain env in `.pl.yaml` `env:`. `WAITLIST_NOTIFY_EMAIL` moves to a secret; the `.pl.yaml` change waits until the secret is set.
 - `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` are written by Pushleft from the
   `turnstile:` block in `.pl.yaml`.
 - The `waitlist_signups` table comes from the migrations, which the `release`
