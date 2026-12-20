@@ -1,0 +1,12 @@
+# gitleaks configuration for .github/workflows/security.yml.
+# Every entry here has a row in .github/security-exceptions.md.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fixed crypto test vectors and spec values (SEC-EX-001)"
+paths = [
+  '''^ui/desktop/core/testdata/.*\.json$''',
+  '''^ui/web/src/lib/(.*/)?__tests__/.*\.json$''',
+  '''^api/spec/requests/api/v1/push_subscriptions_spec\.rb$''',
+]

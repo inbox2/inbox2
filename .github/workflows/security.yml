@@ -1,0 +1,131 @@
+name: Security
+
+# Dependency, code and secret scans. A separate workflow: it never holds or
+# blocks the deploy in ci.yml. Each job fails on a high or critical finding.
+# A tool that gives no severity fails on every finding: cargo audit and
+# govulncheck (vulnerabilities, not warnings), and gitleaks.
+#
+# Accepted findings are listed in .github/security-exceptions.md with a reason
+# and an expiry date. Add a row there in the same change as any tool ignore.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # api/: gem advisories (Gemfile.lock only) and Rails static analysis.
+  # ---------------------------------------------------------------------------
+  scan-ruby:
+    name: scan:ruby
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          working-directory: api
+      - run: gem install bundler-audit brakeman --no-document
+      - name: bundler-audit (fails on High and Critical)
+        run: |
+          bundle-audit check --update --format json --output "$RUNNER_TEMP/gems.json" || true
+          jq -r '.results[] | "\(.advisory.criticality // "unknown")\t\(.gem.name) \(.gem.version)\t\(.advisory.id)\t\(.advisory.title)"' "$RUNNER_TEMP/gems.json" | sort
+          bad=$(jq '[.results[] | select((.advisory.criticality // "") | ascii_downcase | IN("high", "critical"))] | length' "$RUNNER_TEMP/gems.json")
+          echo "high or critical: $bad"
+          test "$bad" -eq 0
+      # Brakeman gives a confidence, not a severity: -w3 keeps High confidence only.
+      # It reads api/config/brakeman.ignore by itself.
+      - name: brakeman (fails on High confidence)
+        if: always()
+        run: brakeman --no-pager -q -w3
+
+  # ---------------------------------------------------------------------------
+  # ui/web: the packages that ship (dependencies). Build and test tooling
+  # (devDependencies) does not reach a user and is left to the audit report.
+  # ---------------------------------------------------------------------------
+  scan-js:
+    name: scan:js
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: ui/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: corepack enable
+      # Yarn 1 exit code is a bit mask: 8 = high, 16 = critical.
+      - name: yarn audit (fails on high and critical)
+        run: |
+          code=0
+          yarn audit --level high --groups dependencies || code=$?
+          test $((code & 24)) -eq 0
+
+  # ---------------------------------------------------------------------------
+  # ui/desktop: the one Cargo.lock (desktop shell and the core in the mobile apps).
+  # Reads the lockfile, builds nothing of ours.
+  # ---------------------------------------------------------------------------
+  scan-rust:
+    name: scan:rust
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo install cargo-audit --locked --version 0.22.2
+      - run: cargo audit --file ui/desktop/Cargo.lock
+
+  # ---------------------------------------------------------------------------
+  # mta/: only vulnerabilities whose code is called. The Go release comes from
+  # mta/go.mod, the same patch release the image builds with.
+  # ---------------------------------------------------------------------------
+  scan-go:
+    name: scan:go
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: mta
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: mta/go.mod
+          cache-dependency-path: mta/go.sum
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  # ---------------------------------------------------------------------------
+  # Secrets in the commits of this push or pull request.
+  # ---------------------------------------------------------------------------
+  scan-secrets:
+    name: scan:secrets
+    runs-on: ubuntu-24.04
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      # In env, not in the script text: a ref name must never become shell code.
+      BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+      - name: gitleaks on the pushed range
+        run: |
+          # A forced push has no usable "before": scan the head commit alone.
+          if git cat-file -e "${BASE}^{commit}" 2>/dev/null; then range="${BASE}..${HEAD}"; else range="-1 ${HEAD}"; fi
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --config .github/gitleaks.toml --log-opts="$range" .
