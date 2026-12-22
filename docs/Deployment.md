@@ -139,9 +139,9 @@ Server switches, read by Rails. Each is off when unset, and none is set in `.pl.
 | `MAIL_IMPORT_GOOGLE_ENABLED` | The server-side Gmail import (`MailImport`). |
 | `DISK_IMPORT_GOOGLE_ENABLED` | The Google Drive source of the Disk importer (`Disk::ImportSource`). |
 
-Gmail push needs both `GMAIL_PUBSUB_VERIFICATION_TOKEN` and `GMAIL_PUBSUB_SERVICE_ACCOUNT` in production.
-With either one unset, `GmailPushVerifier` refuses every push.
-`.pl.yaml` lists the token. The line for `GMAIL_PUBSUB_SERVICE_ACCOUNT` is written and waits until the secret is set (2026-12-20).
+`GmailPushVerifier` checks `GMAIL_PUBSUB_VERIFICATION_TOKEN` and `GMAIL_PUBSUB_SERVICE_ACCOUNT`, each when it is set.
+Production needs at least one of them. With both unset every Gmail push is refused.
+`.pl.yaml` lists the token and does not list `GMAIL_PUBSUB_SERVICE_ACCOUNT`. The OIDC check starts only after the secret is set and its name is added to `.pl.yaml`.
 
 `.pl.yaml` still holds an `operator` role, a leftover of the retired `/api/v1/saas` plane.
 It serves nothing the `api` role does not, and it goes with the next deploy change.

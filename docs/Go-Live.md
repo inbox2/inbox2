@@ -169,10 +169,10 @@ Realtime delivery for local Gmail/Office365 channels. The webhook base is now
     (Microsoft is immune — its `notificationUrl` is supplied per-subscription by the
     client from `PUSH_WEBHOOK_BASE_URL`, so it follows the host automatically.)
 - **4.2 (P1, code DONE, secrets open):** `GmailPushVerifier` checks the shared `?token=` and the OIDC token
-  (Google signature, expiry, issuer, audience, service-account email). In production it fails closed:
-  with `GMAIL_PUBSUB_VERIFICATION_TOKEN` or `GMAIL_PUBSUB_SERVICE_ACCOUNT` unset it refuses every push.
-  Set both values before the deploy, or Gmail push stops. `.pl.yaml` does not list
-  `GMAIL_PUBSUB_SERVICE_ACCOUNT` yet (2026-12-20).
+  (Google signature, expiry, issuer, audience, service-account email). Each check runs when its value is set.
+  Production needs at least one of the two values; with both unset it refuses every push.
+  With only `GMAIL_PUBSUB_SERVICE_ACCOUNT` unset the OIDC check is skipped (decided 2026-12-22).
+  `.pl.yaml` does not list `GMAIL_PUBSUB_SERVICE_ACCOUNT` yet.
 - **4.3 (P1, code DONE):** Push gating. `User#push_enabled?` is true when one of the person's
   organizations is on a paid plan, or when `PUSH_FREE_FOR_ALL` is set.
 - **4.4 (P2):** Microsoft needs no console setup (the client supplies

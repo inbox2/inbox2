@@ -1,5 +1,5 @@
-# Verifies inbound Gmail Pub/Sub push requests (TODO 45.6). Two layers, both
-# required in production; outside it each is checked only when configured:
+# Verifies inbound Gmail Pub/Sub push requests (TODO 45.6). Two layers, each
+# checked when its value is configured:
 #
 #   1. Shared verification token appended to the push subscription URL
 #      (?token=...) — GMAIL_PUBSUB_VERIFICATION_TOKEN. Cheap first gate.
@@ -10,14 +10,15 @@
 #      GMAIL_PUBSUB_SERVICE_ACCOUNT names the expected SA.
 #
 # When neither is configured (dev/test), requests are accepted — the dev path
-# is a Tailscale Funnel tunnel, not the public internet. Production needs both:
-# with either one unset every push is refused.
+# is a Tailscale Funnel tunnel, not the public internet.
+# Production needs at least one of the two: with both unset every push is
+# refused. One unset value skips only its own layer (owner decision 2026-12-22).
 class GmailPushVerifier
   def self.verify(request)
     if Rails.env.production? &&
-       (PushConfig.gmail_verification_token.nil? || PushConfig.gmail_push_service_account.nil?)
-      Rails.logger.warn("[GmailPushVerifier] refused: GMAIL_PUBSUB_VERIFICATION_TOKEN and " \
-                        "GMAIL_PUBSUB_SERVICE_ACCOUNT must both be set in production")
+       PushConfig.gmail_verification_token.nil? && PushConfig.gmail_push_service_account.nil?
+      Rails.logger.warn("[GmailPushVerifier] refused: set GMAIL_PUBSUB_VERIFICATION_TOKEN or " \
+                        "GMAIL_PUBSUB_SERVICE_ACCOUNT in production")
       return false
     end
 

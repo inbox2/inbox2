@@ -77,8 +77,8 @@ device can (re)register idempotently.
 ### Webhook verification
 - **Gmail** (`GmailPushVerifier`): the shared verification token on the Pub/Sub push URL
   (`?token=…`, env `GMAIL_PUBSUB_VERIFICATION_TOKEN`) and the OIDC bearer JWT
-  (`GMAIL_PUBSUB_SERVICE_ACCOUNT`). In development and test an unset value skips its check.
-  Production fails closed: with either value unset every push gets 401.
+  (`GMAIL_PUBSUB_SERVICE_ACCOUNT`). An unset value skips its check.
+  Production needs at least one of the two: with both unset every push gets 401.
 - **Microsoft**: the subscription-creation handshake echoes `validationToken` as
   `text/plain`; each notification's `clientState` is `secure_compare`d against the stored
   secret.
