@@ -58,6 +58,11 @@ func main() {
 			cfg.MaxConnections = n
 		}
 	}
+	if mb := os.Getenv("MX_MAX_MESSAGE_MB"); mb != "" {
+		if n, err := strconv.Atoi(mb); err == nil && n > 0 {
+			cfg.MaxMessageSize = int64(n) * 1024 * 1024
+		}
+	}
 	// E2EE threading HMAC secret (docs/E2EE.md) — shared with Rails
 	// (INBOX2_THREADING_HMAC_KEY). Unset ⇒ E2EE domains fall back to plaintext.
 	if hk := os.Getenv("MX_THREADING_HMAC_KEY"); hk != "" {

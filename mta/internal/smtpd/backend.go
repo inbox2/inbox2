@@ -32,7 +32,7 @@ type Config struct {
 	RcptFailWindow time.Duration
 	ReadTimeout    time.Duration
 	WriteTimeout   time.Duration
-	MaxMessageSize int64 // Advertised SIZE (bytes), defaults to 100MB
+	MaxMessageSize int64 // Advertised SIZE and DATA cap (bytes), defaults to 22MB
 	// ThreadingHMACKey keys the threading HMACs (msgid/refs/subject) computed at
 	// seal time for E2EE domains (docs/E2EE.md). Shared with Rails via
 	// INBOX2_THREADING_HMAC_KEY so both sides derive identical values. Empty ⇒
@@ -60,6 +60,10 @@ type Config struct {
 	GreylistEnabled bool
 }
 
+// DefaultMaxMessageSize is the SIZE the MX announces and the DATA cap. Override
+// with MX_MAX_MESSAGE_MB.
+const DefaultMaxMessageSize = 22 * 1024 * 1024
+
 // DefaultConfig returns sensible defaults for local development.
 func DefaultConfig() Config {
 	return Config{
@@ -72,7 +76,11 @@ func DefaultConfig() Config {
 		RcptFailWindow: 10 * time.Minute,
 		ReadTimeout:    5 * time.Minute,
 		WriteTimeout:   5 * time.Minute,
-		MaxMessageSize: 100 * 1024 * 1024, // 100MB (largest plan limit)
+		// 22MB: the queue carries the message base64-encoded (×4/3) in one
+		// payload of at most queue.MaxPayloadBytes (31 MiB), with the extracted
+		// body beside it. A plan limit above this is capped here until raw mail
+		// moves to object storage.
+		MaxMessageSize: DefaultMaxMessageSize,
 		ConnRateLimit:   60, // new connections per IP per window
 		ConnRateWindow:  10 * time.Minute,
 		GreylistEnabled: true,

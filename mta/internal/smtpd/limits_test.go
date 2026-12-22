@@ -1,8 +1,14 @@
 package smtpd
 
 import (
+	"context"
+	"fmt"
 	"testing"
 	"time"
+
+	"github.com/inbox2/mta/internal/queue"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 )
 
 func limitBackend() *Backend {
@@ -76,4 +82,44 @@ func TestRcptFailureBudget(t *testing.T) {
 	if _, ok := b.rcptFails["9.9.9.9"]; ok {
 		t.Fatal("sweep should drop expired windows")
 	}
+}
+
+func TestPublishErrorTooLargeIsPermanent(t *testing.T) {
+	for _, e := range []error{
+		&jetstream.APIError{Code: 503, ErrorCode: 10077, Description: "message too large"},
+		&jetstream.APIError{Code: 400, ErrorCode: 10054},
+		queue.ErrPayloadTooLarge,
+	} {
+		if got := publishError(fmt.Errorf("publish to x: %w", e), 0); got.Code != 552 {
+			t.Fatalf("%v gave %d, want 552", e, got.Code)
+		}
+	}
+	// After an earlier domain was queued, too large stays temporary.
+	if got := publishError(queue.ErrPayloadTooLarge, 1); got.Code != 451 {
+		t.Fatalf("late too-large gave %d, want 451", got.Code)
+	}
+	// Any other store failure is temporary.
+	if got := publishError(&jetstream.APIError{Code: 503, ErrorCode: 10077, Description: "insufficient resources"}, 0); got.Code != 451 {
+		t.Fatalf("store failure gave %d, want 451", got.Code)
+	}
+	if got := publishError(nats.ErrMaxPayload, 0); got.Code != 552 {
+		t.Fatalf("max payload gave %d, want 552", got.Code)
+	}
+	if got := publishError(context.DeadlineExceeded, 0); got.Code != 451 {
+		t.Fatalf("timeout gave %d, want 451", got.Code)
+	}
+}
+
+func TestLargeSlotAdmitsOneAtATime(t *testing.T) {
+	if !acquireLargeSlot(time.Second) {
+		t.Fatal("free slot should be taken at once")
+	}
+	if acquireLargeSlot(20 * time.Millisecond) {
+		t.Fatal("second large message must wait while the slot is held")
+	}
+	<-largeSlot
+	if !acquireLargeSlot(time.Second) {
+		t.Fatal("slot should free up after release")
+	}
+	<-largeSlot
 }

@@ -2,6 +2,7 @@
 package queue
 
 import (
+	"errors"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -23,6 +24,12 @@ const (
 	// (Long-term fix: offload the raw to object storage — TODO 41 — and drop the
 	// base64 blob from the payload.)
 	DefaultMaxMsgSize     = 260 * 1024 * 1024
+	// MaxPayloadBytes is what one publish can really carry. The JetStream file
+	// store refuses a record over 32 MiB (rlBadThresh in nats-server's
+	// filestore.go) with err_code 10077 "message too large", whatever
+	// MaxMsgSize and max_payload say. 31 MiB leaves room for the subject and
+	// the headers.
+	MaxPayloadBytes = 31 * 1024 * 1024
 	DefaultStreamMaxAge   = 72 * time.Hour
 	DefaultStreamMaxBytes = 1 * 1024 * 1024 * 1024 // 1GB (dev JetStream store auto-caps ~4.6GB; a 10GB WorkQueue reservation fails with err 10047)
 	// DuplicateWindow is the JetStream duplicate-tracking window for
@@ -306,10 +313,17 @@ func (p *Publisher) ensureTriageStream() error {
 // sender retrying after a partial multi-domain publish failure (session.go
 // returns 451) doesn't duplicate the domains that already published. Dedupe
 // only holds within the stream's DuplicateWindow.
+// ErrPayloadTooLarge: the encoded message is over MaxPayloadBytes. It fails on
+// every retry, so the MX answers with a permanent error.
+var ErrPayloadTooLarge = errors.New("payload too large for the queue")
+
 func (p *Publisher) Publish(ctx context.Context, domain, msgID string, msg *InboundMessage) error {
 	data, err := json.Marshal(msg)
 	if err != nil {
 		return fmt.Errorf("marshal message: %w", err)
+	}
+	if len(data) > MaxPayloadBytes {
+		return fmt.Errorf("%w: %d bytes", ErrPayloadTooLarge, len(data))
 	}
 
 	var opts []jetstream.PublishOpt

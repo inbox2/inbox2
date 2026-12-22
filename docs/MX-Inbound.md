@@ -54,7 +54,7 @@ Or use `bin/dev` which starts everything in tmux.
 | 550 5.1.3 | RCPT TO | Malformed recipient address |
 | 450 4.1.2 | RCPT TO | Domain not yet verified (DNS pending) |
 | 451 4.4.3 | RCPT TO | Domain lookup timeout (NATS unreachable) |
-| 552 5.3.4 | DATA | Message exceeds plan size limit |
+| 552 5.3.4 | MAIL FROM, DATA | Message exceeds the plan size limit, the 22 MB cap, or the size the queue accepts |
 | 550 5.7.1 | DATA | DMARC policy=reject and authentication failed |
 | 451 4.3.0 | DATA | NATS publish failed (temporary, sender retries) |
 | 503 5.5.1 | DATA | No valid recipients (DATA before RCPT TO) |
@@ -63,10 +63,14 @@ Or use `bin/dev` which starts everything in tmux.
 
 ### Size limits
 
-The MX server advertises `SIZE 104857600` (100 MB, the paid plan limit). The actual per-message limit is the **strictest plan limit** across all recipients:
+The MX server advertises `SIZE 23068672` (22 MB, override with `MX_MAX_MESSAGE_MB`). A larger `MAIL FROM SIZE=` gets 552 before any data is read, and the DATA reader stops at the same cap with 552. The per-message limit is the **strictest plan limit** across all recipients, and never more than the cap:
 
 - Free plan: 20 MB
-- Paid plan: 100 MB
+- Paid plan: 100 MB by plan, 22 MB in practice
+
+The cap follows from the queue. A message travels base64-encoded (×4/3) in one NATS payload, with the extracted body beside it. The JetStream file store refuses a record over 32 MiB (`rlBadThresh` in nats-server's `filestore.go`) with `err_code=10077 "message too large"`, whatever the stream's `max_msg_size` (260 MB) and the server's `max_payload` (64 MB) say. `queue.MaxPayloadBytes` is 31 MiB. The MX checks the payload size before the first publish and answers a permanent 552, so the sender stops retrying; the same reply covers a too-large answer from NATS. Raw mail in object storage (TODO 41) is the way to the full 100 MB.
+
+**Memory.** A message in flight is held several times over (read buffer, decoded parts, the copy with the `Received` header, base64, the JSON payload). Messages over 4 MB are handled one at a time (`largeSlot` in `session.go`): the slot is taken before the bytes past 4 MB are buffered, and a second message waits up to 2 minutes, then gets 451. At most 32 messages are read and queued at once (`dataSlots`); the next one waits the same way. The mail role has 1 GiB and `GOMEMLIMIT=700MiB` (`.pl.yaml`). On 2026-12-22 one sender retrying a large message over two connections had the role killed three times at 512 MiB.
 
 Enforcement happens at SMTP time — oversized messages never enter the system.
 
@@ -354,7 +358,7 @@ All tests use an **embedded NATS server** (no external dependencies). Auth tests
 - **No TLS in development** — STARTTLS works when `MX_TLS_CERT` and `MX_TLS_KEY` are set, but dev mode runs plain SMTP on :4025
 - **Connection cap** — concurrent SMTP connections are bounded (`MaxConnections`, default 1024, override with `MX_MAX_CONNECTIONS`) via a `netutil.LimitListener`, since each in-flight message holds several times its size in memory. Still front with a firewall/LB in production.
 - **No Prometheus metrics** — logging provides observability but no scrape endpoint yet
-- **Attachment content not stored** — metadata only until S3/Garage integration (TODO 41) is built. The raw message is still carried base64-encoded **and** the parsed body is duplicated in the payload, so the NATS stream `MaxMsgSize` is budgeted at 260 MB to keep a 100 MB message publishable; offloading the raw to object storage is the long-term fix.
+- **Attachment content not stored** — metadata only until S3/Garage integration (TODO 41) is built. The raw message is still carried base64-encoded **and** the parsed body is duplicated in the payload, so the NATS stream `MaxMsgSize` is budgeted at 260 MB. The file store's 32 MiB record limit is the real one, which is why the MX caps mail at 22 MB; offloading the raw to object storage is the long-term fix.
 - **SPF/DKIM/DMARC use real DNS** — no internal caching beyond the OS resolver
 - **Single NATS subscriber process** — no horizontal scaling of the Rails consumer yet
 

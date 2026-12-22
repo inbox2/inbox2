@@ -232,7 +232,12 @@ roles:
     # api role. It restarts in place like smtp.
     command: inbox2-run sh -c 'while :; do imap; echo "imap exited $?, restarting" >&2; sleep 5; done & until ruby -rsocket -e "TCPSocket.new(ENV.fetch(%q(PUSHLEFT_ROLE_NATS_HOST)), 4222).close" 2>/dev/null; do sleep 2; done; while :; do smtp; echo "smtp exited $?, restarting" >&2; sleep 5; done & exec mx'
     startup_timeout: 300
+    # mx holds a large message several times over while it checks and queues
+    # it: 512MiB was killed three times on 2026-12-22 (docs/MX-Inbound.md).
+    resources: { cpu: 0.5, memory: 1GiB }
     env:
+      # The Go runtime collects harder near this, before the role's 1GiB.
+      GOMEMLIMIT: 700MiB
       MX_LISTEN: ":2525"
       MX_DOMAIN: mx.inbox2.com
       SMTP_DOMAIN: mx.inbox2.com

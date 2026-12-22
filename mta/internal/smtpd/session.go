@@ -7,6 +7,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/mail"
@@ -21,6 +23,8 @@ import (
 	"github.com/inbox2/mta/internal/mxlog"
 	"github.com/inbox2/mta/internal/parser"
 	"github.com/inbox2/mta/internal/queue"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 )
 
 // recipient tracks a validated RCPT TO address and its domain info.
@@ -40,11 +44,87 @@ type Session struct {
 	heloDomain string
 	mailFrom   string
 	recipients []recipient
+	// declaredSize is the SIZE= of MAIL FROM, 0 when the sender gave none.
+	declaredSize int64
+}
+
+// A message in flight holds several times its size (the read buffer, the
+// decoded parts, the copy with our Received header, base64, the JSON payload).
+// Messages over largeMessageBytes go through largeSlot one at a time, so a
+// burst of large mail cannot exhaust the role's memory (2026-12-22: three
+// kills at the 512 MiB limit from one sender retrying over two connections).
+const (
+	largeMessageBytes = 4 * 1024 * 1024
+	largeSlotWait     = 2 * time.Minute
+)
+
+var largeSlot = make(chan struct{}, 1)
+
+// dataSlots bounds the messages being read and queued at once. Each holds up
+// to largeMessageBytes before it needs largeSlot, a few times over: 32 keeps
+// that near 400 MiB at worst, whatever the connection count.
+var dataSlots = make(chan struct{}, 32)
+
+// acquireLargeSlot waits for the slot. False means the wait ran out.
+func acquireLargeSlot(wait time.Duration) bool { return acquire(largeSlot, wait) }
+
+func acquire(slots chan struct{}, wait time.Duration) bool {
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case slots <- struct{}{}:
+		return true
+	case <-t.C:
+		return false
+	}
+}
+
+var errBusy = &smtp.SMTPError{
+	Code:         451,
+	EnhancedCode: smtp.EnhancedCode{4, 3, 1},
+	Message:      "Busy, try later",
+}
+
+// queueTooLarge reports that the queue refused the payload for its size. The
+// same message fails on every retry, so the sender gets a permanent 552.
+func queueTooLarge(err error) bool {
+	var api *jetstream.APIError
+	if errors.As(err, &api) {
+		// 10054: over the stream's max_msg_size. 10077 is any store failure;
+		// only its "message too large" (a record over 32 MiB) is permanent.
+		if api.ErrorCode == 10054 || (api.ErrorCode == 10077 && strings.Contains(api.Description, "message too large")) {
+			return true
+		}
+	}
+	return errors.Is(err, queue.ErrPayloadTooLarge) || errors.Is(err, nats.ErrMaxPayload)
+}
+
+// publishError maps a queue error to the SMTP reply. published is the number
+// of domains already queued in this transaction: after the first one a
+// too-large refusal stays temporary, so the sender is not told "refused" for a
+// message that was partly delivered (its retries dedupe on Nats-Msg-Id).
+func publishError(err error, published int) *smtp.SMTPError {
+	if queueTooLarge(err) && published == 0 {
+		return &smtp.SMTPError{
+			Code:         552,
+			EnhancedCode: smtp.EnhancedCode{5, 3, 4},
+			Message:      "Message too large for this mail system",
+		}
+	}
+	return &smtp.SMTPError{
+		Code:         451,
+		EnhancedCode: smtp.EnhancedCode{4, 3, 0},
+		Message:      "Mail system temporarily unavailable",
+	}
 }
 
 // Mail handles the MAIL FROM command.
 func (s *Session) Mail(from string, opts *smtp.MailOptions) error {
 	s.mailFrom = from
+	s.declaredSize = 0
+	if opts != nil {
+		s.declaredSize = opts.Size
+	}
 	s.backend.log.MailFrom(s.clientIP, from)
 	return nil
 }
@@ -151,10 +231,61 @@ func (s *Session) Data(r io.Reader) error {
 	if maxSize <= 0 {
 		maxSize = 20 * 1024 * 1024 // fallback to 20MB
 	}
+	if !acquire(dataSlots, largeSlotWait) {
+		s.backend.log.DataReject(s.clientIP, s.mailFrom, 451, "data slots busy")
+		return errBusy
+	}
+	defer func() { <-dataSlots }()
+
+	// The server-wide cap is what the queue can carry; a larger plan limit
+	// cannot raise it.
+	if limit := s.backend.config.MaxMessageSize; limit > 0 && maxSize > limit {
+		maxSize = limit
+		maxSizeMB = limit / (1024 * 1024)
+	}
 	limitedReader := io.LimitReader(r, maxSize+1) // +1 to detect oversized
 
+	// A sender that announced a large SIZE waits for the slot before we buffer.
+	holdsSlot := false
+	if s.declaredSize > largeMessageBytes {
+		if !acquireLargeSlot(largeSlotWait) {
+			s.backend.log.DataReject(s.clientIP, s.mailFrom, 451, "large-message slot busy")
+			return errBusy
+		}
+		holdsSlot = true
+	}
+	defer func() {
+		if holdsSlot {
+			<-largeSlot
+		}
+	}()
+
 	var buf bytes.Buffer
-	n, err := io.Copy(&buf, limitedReader)
+	if s.declaredSize > 0 && s.declaredSize <= maxSize {
+		buf.Grow(int(s.declaredSize)) // one allocation, not a doubling chain
+	}
+	// Read up to the large-message threshold. A message that goes on past it
+	// takes the slot before the rest is buffered, whatever SIZE said.
+	n, err := io.CopyN(&buf, limitedReader, largeMessageBytes+1)
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		err = nil // the message ended before the threshold
+	} else if err == nil {
+		if !holdsSlot {
+			if !acquireLargeSlot(largeSlotWait) {
+				s.backend.log.DataReject(s.clientIP, s.mailFrom, 451, "large-message slot busy")
+				return errBusy
+			}
+			holdsSlot = true
+		}
+		var rest int64
+		rest, err = io.Copy(&buf, limitedReader)
+		n += rest
+	}
+	if errors.Is(err, smtp.ErrDataTooLarge) {
+		// Over the announced SIZE: permanent, or the sender retries for days.
+		s.backend.log.DataReject(s.clientIP, s.mailFrom, 552, "size exceeds the server limit")
+		return smtp.ErrDataTooLarge
+	}
 	if err != nil {
 		s.backend.log.DataReject(s.clientIP, s.mailFrom, 451, fmt.Sprintf("read error: %v", err))
 		return &smtp.SMTPError{
@@ -228,9 +359,61 @@ func (s *Session) Data(r io.Reader) error {
 		infoByDomain[rcpt.domain] = rcpt.info
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// plainMsg builds the plaintext payload of one domain.
+	plainMsg := func(addrs []string, receivedAt time.Time, raw string) *queue.InboundMessage {
+		return &queue.InboundMessage{
+			Version:    1,
+			ReceivedAt: receivedAt,
+			Envelope: queue.Envelope{
+				MailFrom:   s.mailFrom,
+				RcptTo:     addrs,
+				ClientIP:   s.clientIP,
+				HeloDomain: s.heloDomain,
+			},
+			Headers: queue.Headers{
+				MessageID:   parsed.MessageID,
+				InReplyTo:   parsed.InReplyTo,
+				References:  parsed.References,
+				From:        parsed.From,
+				To:          parsed.To,
+				CC:          parsed.CC,
+				Subject:     parsed.Subject,
+				Date:        parsed.Date,
+				ContentType: parsed.ContentType,
+			},
+			Body: queue.Body{
+				Plain: parsed.BodyPlain,
+				HTML:  parsed.BodyHTML,
+			},
+			Attachments:    convertAttachments(parsed.Attachments),
+			Authentication: authResults,
+			RawSizeBytes:   n,
+			RawMessageB64:  raw,
+		}
+	}
+
+	// Measure every plaintext domain's payload before the first publish: a 552
+	// after an earlier domain was queued would leave the message half
+	// delivered. The size is exact: the payload without the raw, plus the raw
+	// (base64 needs no JSON escaping). A sealed domain's payload is known only
+	// after sealing; publishError keeps its late refusal temporary.
+	const tsSlack = 64 // the real received_at encodes longer than the zero one
+	for domain, addrs := range byDomain {
+		if infoByDomain[domain].E2EE && !isReport(parsed.ContentType) && s.backend.sealer.available() {
+			continue
+		}
+		rest, err := json.Marshal(plainMsg(addrs, time.Time{}, ""))
+		if err == nil && len(rest)+len(rawB64)+tsSlack > queue.MaxPayloadBytes {
+			s.backend.log.DataReject(s.clientIP, s.mailFrom, 552, fmt.Sprintf("payload for %d raw bytes exceeds the queue limit", n))
+			return publishError(queue.ErrPayloadTooLarge, 0)
+		}
+	}
+
+	// 5s, plus a second per MB: a 30MB payload does not publish in 5s.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second+time.Duration(n>>20)*time.Second)
 	defer cancel()
 
+	published := 0
 	for domain, addrs := range byDomain {
 		info := infoByDomain[domain]
 		receivedAt := time.Now().UTC()
@@ -295,11 +478,7 @@ func (s *Session) Data(r io.Reader) error {
 				pubStart := time.Now()
 				if err := s.backend.publisher.Publish(ctx, domain, msgID, msg); err != nil {
 					s.backend.log.NATSPublishError(domain, err)
-					return &smtp.SMTPError{
-						Code:         451,
-						EnhancedCode: smtp.EnhancedCode{4, 3, 0},
-						Message:      "Mail system temporarily unavailable",
-					}
+					return publishError(err, published)
 				}
 				// Transient plaintext excerpt for the triage worker — strictly
 				// best-effort; the seal already stands.
@@ -307,50 +486,20 @@ func (s *Session) Data(r io.Reader) error {
 					s.backend.log.Warn("seal.triage_publish_failed", "domain", domain, "error", err.Error())
 				}
 				s.backend.log.NATSPublish(domain, parsed.MessageID, len(finalRaw), mxlog.DurationMs(time.Since(pubStart)))
+				published++
 				continue
 			}
 		}
 
-		msg := &queue.InboundMessage{
-			Version:    1,
-			ReceivedAt: receivedAt,
-			Envelope: queue.Envelope{
-				MailFrom:   s.mailFrom,
-				RcptTo:     addrs,
-				ClientIP:   s.clientIP,
-				HeloDomain: s.heloDomain,
-			},
-			Headers: queue.Headers{
-				MessageID:   parsed.MessageID,
-				InReplyTo:   parsed.InReplyTo,
-				References:  parsed.References,
-				From:        parsed.From,
-				To:          parsed.To,
-				CC:          parsed.CC,
-				Subject:     parsed.Subject,
-				Date:        parsed.Date,
-				ContentType: parsed.ContentType,
-			},
-			Body: queue.Body{
-				Plain: parsed.BodyPlain,
-				HTML:  parsed.BodyHTML,
-			},
-			Attachments:    convertAttachments(parsed.Attachments),
-			Authentication: authResults,
-			RawSizeBytes:   n,
-			RawMessageB64:  rawB64,
-		}
+		msg := plainMsg(addrs, receivedAt, rawB64)
 
 		pubStart := time.Now()
 		if err := s.backend.publisher.Publish(ctx, domain, msgID, msg); err != nil {
 			s.backend.log.NATSPublishError(domain, err)
-			return &smtp.SMTPError{
-				Code:         451,
-				EnhancedCode: smtp.EnhancedCode{4, 3, 0},
-				Message:      "Mail system temporarily unavailable",
-			}
+			return publishError(err, published)
 		}
 		s.backend.log.NATSPublish(domain, parsed.MessageID, len(finalRaw), mxlog.DurationMs(time.Since(pubStart)))
+		published++
 	}
 
 	// The subject is mail content: it never goes in the acceptance log.
