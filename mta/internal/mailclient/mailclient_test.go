@@ -904,3 +904,58 @@ func TestByteCacheEvictsOldest(t *testing.T) {
 		t.Errorf("size %d over max %d", c.size, c.max)
 	}
 }
+
+// Ten wrong passwords for one login from one address: the next sign-in for
+// that login is refused without a backend call, the right password included.
+// Another login from the same address still signs in.
+func TestFailedSignInsBlockTheAddressAndLogin(t *testing.T) {
+	r := newRig(t)
+	g := r.backend.guard
+	for i := 0; i < loginFailLimit; i++ {
+		wantNo(t, r.smtpClient(t).Auth(smtp.PlainAuth("", "nobody@acme.test", "wrong", "127.0.0.1")), "535 5.7.8")
+	}
+	wantNo(t, r.smtpClient(t).Auth(smtp.PlainAuth("", "nobody@acme.test", "wrong", "127.0.0.1")), "454 4.7.0")
+	if _, ok := g.attempt("127.0.0.1", " NOBODY@acme.test "); ok {
+		t.Fatal("the pair should be blocked for IMAP too, whatever the letter case and the spaces around it")
+	}
+	if err := r.smtpClient(t).Auth(smtp.PlainAuth("", janeLogin, janePass, "127.0.0.1")); err != nil {
+		t.Fatalf("another login from the same address: %v", err)
+	}
+	// A right password leaves no count behind.
+	if w := g.fails[guardKey("127.0.0.1", janeLogin)]; w == nil || w.count != 0 {
+		t.Fatalf("a good sign-in should refund its try, got %+v", w)
+	}
+	if got := g.fails["127.0.0.1"].count; got != loginFailLimit {
+		t.Fatalf("address count = %d, want %d", got, loginFailLimit)
+	}
+
+	// The block ends with the window, and a late refund of the old window
+	// does not touch the new one.
+	old, _ := g.attempt("127.0.0.1", "late@acme.test")
+	for _, w := range g.fails {
+		w.start = time.Now().Add(-loginFailWindow)
+	}
+	if _, ok := g.attempt("127.0.0.1", "nobody@acme.test"); !ok {
+		t.Fatal("the pair should be free after the window")
+	}
+	g.refund(old)
+	if got := g.fails["127.0.0.1"].count; got != 1 {
+		t.Fatalf("new address window count = %d after a late refund, want 1", got)
+	}
+}
+
+// One address cannot walk through logins: the count across logins stops it.
+func TestFailedSignInsAcrossLogins(t *testing.T) {
+	g := newLoginGuard()
+	for i := 0; i < ipFailLimit; i++ {
+		if _, ok := g.attempt("203.0.113.9", fmt.Sprintf("user%d@acme.test", i)); !ok {
+			t.Fatalf("try %d should pass", i)
+		}
+	}
+	if _, ok := g.attempt("203.0.113.9", "one-more@acme.test"); ok {
+		t.Fatal("the address should be stopped after ipFailLimit tries")
+	}
+	if _, ok := g.attempt("203.0.113.10", "user0@acme.test"); !ok {
+		t.Fatal("another address is not affected")
+	}
+}
