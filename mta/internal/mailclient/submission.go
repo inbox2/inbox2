@@ -32,12 +32,13 @@ type submissionBackend struct {
 func (b *submissionBackend) NewSession(c *gosmtp.Conn) (gosmtp.Session, error) {
 	log := b.log.With("remote", c.Conn().RemoteAddr().String())
 	log.Info("submission.connect")
-	return &submitSession{b: b.b, log: log}, nil
+	return &submitSession{b: b.b, log: log, ip: remoteIP(c.Conn().RemoteAddr())}, nil
 }
 
 type submitSession struct {
 	b      *Backend
 	log    *slog.Logger
+	ip     string
 	creds  Creds
 	authed bool
 	from   string
@@ -60,9 +61,17 @@ func (s *submitSession) Auth(mech string) (sasl.Server, error) {
 }
 
 func (s *submitSession) login(username, password string) error {
+	try, ok := s.b.guard.attempt(s.ip, username)
+	if !ok {
+		s.log.Warn("submission.login_blocked", "login", username)
+		return smtpErr(454, gosmtp.EnhancedCode{4, 7, 0}, "Too many failed sign-ins, try again later")
+	}
 	c := Creds{Login: username, Password: password}
 	if _, err := s.b.Session(c); err != nil {
 		s.log.Warn("submission.login_failed", "login", username, "error", err.Error())
+		if !errors.Is(err, ErrAuth) {
+			s.b.guard.refund(try)
+		}
 		var refused *RefusedError
 		switch {
 		case errors.Is(err, ErrAuth):
@@ -72,6 +81,7 @@ func (s *submitSession) login(username, password string) error {
 		}
 		return smtpErr(454, gosmtp.EnhancedCode{4, 7, 0}, "Temporary authentication failure")
 	}
+	s.b.guard.refund(try)
 	s.creds, s.authed = c, true
 	s.log.Info("submission.login", "login", username)
 	return nil

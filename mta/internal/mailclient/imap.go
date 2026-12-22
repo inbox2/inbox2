@@ -38,7 +38,7 @@ func (s *IMAP) Server() *imapserver.Server {
 		NewSession: func(c *imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
 			log := s.Log.With("remote", c.NetConn().RemoteAddr().String())
 			log.Info("imap.connect")
-			return &imapSession{srv: s, b: s.Backend, log: log}, &imapserver.GreetingData{}, nil
+			return &imapSession{srv: s, b: s.Backend, log: log, ip: remoteIP(c.NetConn().RemoteAddr())}, &imapserver.GreetingData{}, nil
 		},
 		Caps: imap.CapSet{
 			imap.CapIMAP4rev1:  {},
@@ -56,6 +56,7 @@ type imapSession struct {
 	srv   *IMAP
 	b     *Backend
 	log   *slog.Logger
+	ip    string
 	creds Creds
 
 	// Idle runs on its own goroutine, so the selected state has a lock.
@@ -137,11 +138,20 @@ func imapFlags(flags []string) []imap.Flag {
 func (s *imapSession) Close() error { return nil }
 
 func (s *imapSession) Login(username, password string) error {
+	try, ok := s.b.guard.attempt(s.ip, username)
+	if !ok {
+		s.log.Warn("imap.login_blocked", "login", username)
+		return no(imap.ResponseCodeUnavailable, "Too many failed sign-ins, try again later")
+	}
 	c := Creds{Login: username, Password: password}
 	if _, err := s.b.Session(c); err != nil {
 		s.log.Warn("imap.login_failed", "login", username, "error", err.Error())
+		if !errors.Is(err, ErrAuth) {
+			s.b.guard.refund(try)
+		}
 		return s.fail("session", err)
 	}
+	s.b.guard.refund(try)
 	s.creds = c
 	s.log.Info("imap.login", "login", username)
 	return nil

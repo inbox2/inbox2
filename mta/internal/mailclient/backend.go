@@ -78,6 +78,7 @@ type Backend struct {
 	baseURL string
 	http    *http.Client
 	cache   *byteCache
+	guard   *loginGuard // failed sign-ins per IP (guard.go)
 }
 
 func NewBackend(baseURL string) *Backend {
@@ -85,6 +86,7 @@ func NewBackend(baseURL string) *Backend {
 		baseURL: strings.TrimRight(baseURL, "/"),
 		http:    &http.Client{Timeout: 2 * time.Minute}, // raw messages with attachments are slow
 		cache:   &byteCache{max: 64 << 20, items: map[string]*list.Element{}},
+		guard:   newLoginGuard(),
 	}
 }
 

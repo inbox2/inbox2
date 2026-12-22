@@ -124,6 +124,13 @@ Errors are the API's usual shape: `{"errors": [{"message": "…"}], "status": 42
   every poll. Fine to tens of thousands of messages.
 - There is no screen yet for the admin switch or for app passwords; both are
   API-only.
+- Ten wrong passwords for one login from one IP address in 15 minutes block
+  that login from that address until the 15 minutes end
+  (`mailclient/guard.go`). IMAP and submission share the count; submission
+  answers `454 4.7.0`, IMAP `NO [UNAVAILABLE]`. Other logins behind the same
+  address still sign in, and nobody can lock a person out from elsewhere. One
+  address is also stopped after 100 wrong passwords across all logins in the
+  same 15 minutes. The counts live in memory and start at zero after a restart.
 
 ## Production (switched on 2026-11-11)
 
