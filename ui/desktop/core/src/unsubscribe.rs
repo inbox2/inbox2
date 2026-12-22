@@ -230,6 +230,12 @@ pub fn plan_from(from: &str, source: &str, html: &str, plain: &str) -> Plan {
     if plan.link.is_none() {
         plan.link = body_link(html, plain);
     }
+    // The body is fetched when a thread is first opened. Before that the stored
+    // bodies are empty, and the link comes from the source's own body.
+    if plan.link.is_none() && html.is_empty() && plain.is_empty() && !source.is_empty() {
+        let parsed = crate::sync::mime::parse_message(source.as_bytes());
+        plan.link = body_link(parsed.body_html.as_deref().unwrap_or(""), parsed.body_plain.as_deref().unwrap_or(""));
+    }
     plan
 }
 
@@ -396,29 +402,52 @@ const FOOTER_SQL: &str = "(m.body_html LIKE '%unsubscribe%' OR m.body_plain LIKE
             OR m.body_html LIKE '%opt out%' OR m.body_html LIKE '%opt-out%'
             OR m.body_html LIKE '%abmelden%' OR m.body_html LIKE '%sabonner%')";
 
-/// The newest mail from someone else in one thread of a connected mailbox that
-/// carries an unsubscribe footer: what a thread's menu unsubscribes from.
-pub fn in_thread(engine: &SyncEngine, conversation_key: &str) -> Result<Option<Newsletter>, String> {
-    let conn = engine.store().connection();
-    let conn = conn.lock();
-    in_thread_conn(&conn, conversation_key).map_err(|e| e.to_string())
+/// What a thread's menu unsubscribes from: the newest mail from someone else in
+/// one thread of a connected mailbox that carries an unsubscribe footer.
+///
+/// A body is stored only once a thread has been opened. With no footer on
+/// record, the newest messages with no stored body are the candidates, and
+/// their real source decides: the thread offers the action for the first one
+/// where [`plan`] finds a route (a provider call each, when the menu opens).
+// ponytail: at most IN_THREAD_CANDIDATES sources per menu; a longer thread of
+// unopened mail is not searched further.
+pub async fn in_thread(engine: &SyncEngine, conversation_key: &str) -> Result<Option<Newsletter>, String> {
+    let found = {
+        let conn = engine.store().connection();
+        let conn = conn.lock();
+        in_thread_conn(&conn, conversation_key).map_err(|e| e.to_string())?
+    };
+    for (newsletter, has_footer) in found {
+        if has_footer {
+            return Ok(Some(newsletter));
+        }
+        let plan = plan(engine, &newsletter.account_key, &newsletter.message_key).await?;
+        if plan.one_click.is_some() || plan.link.is_some() || plan.mailto.is_some() {
+            return Ok(Some(newsletter));
+        }
+    }
+    Ok(None)
 }
 
-fn in_thread_conn(conn: &Connection, conversation_key: &str) -> rusqlite::Result<Option<Newsletter>> {
-    use rusqlite::OptionalExtension;
-    conn.query_row(
+const IN_THREAD_CANDIDATES: usize = 3;
+
+/// The candidates, each with whether its stored body has a footer. A message
+/// with a footer comes before a newer one whose body is not stored.
+fn in_thread_conn(conn: &Connection, conversation_key: &str) -> rusqlite::Result<Vec<(Newsletter, bool)>> {
+    conn.prepare(
         &format!(
-            "SELECT m.key, m.account_key, m.from_address, coalesce(m.subject,''), coalesce(m.created_at,'')
+            "SELECT m.key, m.account_key, m.from_address, coalesce(m.subject,''), coalesce(m.created_at,''),
+                    {FOOTER_SQL} AS has_footer
              FROM messages m
              WHERE m.conversation_key = ?1 AND m.is_inbound = 1 AND m.is_draft = 0 AND m.channel IS NULL
-               AND m.account_key IS NOT NULL AND m.from_address IS NOT NULL AND {FOOTER_SQL}
-             ORDER BY m.created_at DESC LIMIT 1"
-        ),
-        params![conversation_key],
-        |r| {
+               AND m.account_key IS NOT NULL AND m.from_address IS NOT NULL
+               AND ({FOOTER_SQL} OR (m.body_html IS NULL AND m.body_plain IS NULL))
+             ORDER BY has_footer DESC, m.created_at DESC LIMIT {IN_THREAD_CANDIDATES}"
+        ))?
+        .query_map(params![conversation_key], |r| {
             let (account_key, from): (String, String) = (r.get(1)?, r.get(2)?);
             let address = bare_address(&from);
-            Ok(Newsletter {
+            let newsletter = Newsletter {
                 id: subscription_id(&account_key, &address),
                 address,
                 name: display_name(&from),
@@ -427,10 +456,10 @@ fn in_thread_conn(conn: &Connection, conversation_key: &str) -> rusqlite::Result
                 account_key,
                 subject: r.get(3)?,
                 last_at: r.get(4)?,
-            })
-        },
-    )
-    .optional()
+            };
+            Ok((newsletter, r.get::<_, Option<bool>>(5)?.unwrap_or(false)))
+        })?
+        .collect()
 }
 
 fn scan_conn(conn: &Connection) -> rusqlite::Result<Vec<Newsletter>> {
@@ -541,6 +570,16 @@ Subject: Apples\r\n\r\nbody";
     }
 
     #[test]
+    fn plan_reads_the_link_from_the_source_when_no_body_is_stored() {
+        let source = "From: Orchard <news@orchard.test>\r\nContent-Type: text/html\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<a href=3D\"https://orchard.test/leave?u=3D1\">Unsub=\r\nscribe</a>\r\n";
+        let plan = plan_from("Orchard <news@orchard.test>", source, "", "");
+        assert_eq!(plan.link.as_deref(), Some("https://orchard.test/leave?u=1"));
+        // A stored body wins: the source body is not read.
+        let plan = plan_from("Orchard <news@orchard.test>", source, "<p>hello</p>", "");
+        assert_eq!(plan.link, None);
+    }
+
+    #[test]
     fn scan_groups_inbox_senders_with_a_footer() {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(crate::SCHEMA_SQL).unwrap();
@@ -557,6 +596,7 @@ Subject: Apples\r\n\r\nbody";
             )
             .unwrap();
         };
+        let keys = |found: Vec<(Newsletter, bool)>| found.into_iter().map(|(n, footer)| (n.message_key, footer)).collect::<Vec<_>>();
         add("m1", "c1", "open", "Orchard <news@orchard.test>", "<a>Unsubscribe</a>", "2026-01-01");
         add("m2", "c2", "open", "Orchard <NEWS@orchard.test>", "click to UNSUBSCRIBE", "2026-01-03");
         add("m3", "c3", "open", "Shipyard <hi@shipyard.test>", "Uitschrijven kan hier", "2026-01-02");
@@ -571,8 +611,29 @@ Subject: Apples\r\n\r\nbody";
         )
         .unwrap();
 
-        assert_eq!(in_thread_conn(&conn, "c2").unwrap().map(|n| n.message_key).as_deref(), Some("m2"));
-        assert_eq!(in_thread_conn(&conn, "c4").unwrap(), None);
+        assert_eq!(keys(in_thread_conn(&conn, "c2").unwrap()), [("m2".to_string(), true)]);
+        assert_eq!(in_thread_conn(&conn, "c4").unwrap(), []);
+        // A body that is not stored yet is a candidate, without a footer on record.
+        conn.execute("INSERT INTO conversations (key, organization_id, status) VALUES ('c7', 'o', 'open')", []).unwrap();
+        conn.execute(
+            "INSERT INTO messages (key, conversation_key, organization_id, from_address, account_key, created_at)
+             VALUES ('m7', 'c7', 'o', 'news@orchard.test', 'acc', '2026-01-04')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(keys(in_thread_conn(&conn, "c7").unwrap()), [("m7".to_string(), false)]);
+        // An older message with a footer comes before a newer one with no stored body.
+        conn.execute(
+            "INSERT INTO messages (key, conversation_key, organization_id, from_address, account_key, created_at)
+             VALUES ('m8', 'c2', 'o', 'news@orchard.test', 'acc', '2026-01-09')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(keys(in_thread_conn(&conn, "c2").unwrap()), [("m2".to_string(), true), ("m8".to_string(), false)]);
+        // A fetched, empty body is not a candidate.
+        conn.execute("UPDATE messages SET body_plain = '' WHERE key = 'm7'", []).unwrap();
+        assert_eq!(in_thread_conn(&conn, "c7").unwrap(), []);
+        conn.execute("DELETE FROM messages WHERE key IN ('m7', 'm8')", []).unwrap();
 
         let found = scan_conn(&conn).unwrap();
         assert_eq!(found.len(), 3);

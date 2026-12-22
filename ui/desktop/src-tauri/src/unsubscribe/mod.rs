@@ -129,10 +129,7 @@ pub async fn unsubscribe_scan(sync: State<'_, SyncState>) -> Result<Vec<Newslett
 /// menu offers Unsubscribe.
 #[tauri::command]
 pub async fn unsubscribe_in_thread(sync: State<'_, SyncState>, conversation_key: String) -> Result<Option<Newsletter>, String> {
-    let engine = sync.engine.clone();
-    tauri::async_runtime::spawn_blocking(move || core::in_thread(&engine, &conversation_key))
-        .await
-        .map_err(|e| e.to_string())?
+    core::in_thread(&sync.engine, &conversation_key).await
 }
 
 /// Queue subscriptions and start working them if nothing is running.
