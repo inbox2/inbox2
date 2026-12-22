@@ -6,7 +6,8 @@ import SwiftUI
 /// Cold-launch splash. Which animation plays follows the app icon the user picked
 /// in Settings › Theme, so opening the app looks like the icon they tapped:
 ///
-///   classic    the brand turntable cube on near-black
+///   classic    the brand turntable cube over drifting brand-ring colour, the
+///              wordmark (INBOX + the classic app icon) above it
 ///   graffiti   the wildstyle mural, rotated a quarter turn to run top-to-bottom
 ///   vennlight  the three discs sliding together along bezier arcs
 ///   sun        the 16-bit rising-sun bathhouse mural
@@ -46,7 +47,7 @@ struct LaunchSplash: View {
                 } else {
                     switch icon {
                     case .classic:
-                        SpinningCubeBadge(diameter: 132, spinDelay: 1.0, badge: false)
+                        AuroraLaunch(ground: theme.background)
                     case .graffiti:
                         LaunchArtwork(resource: "launch-graffiti")
                     case .sun:
@@ -114,6 +115,74 @@ struct LaunchTheme {
         case .vennlight: LaunchTheme(background: .white, onLight: true)
         case .groovebox: LaunchTheme(background: GrooveboxScene.ground, onLight: false)
         }
+    }
+}
+
+/// The classic splash: three blurred brand-ring blobs drifting behind the cube, a
+/// vignette so the edges stay the app's near-black, and the wordmark above.
+private struct AuroraLaunch: View {
+    let ground: Color
+
+    private static let ring = ThemePalette.dark.ringColors
+    /// White "INBOX" letters (brand/inbox2-letters-light.svg at 168 px tall).
+    private static let letters = loose("launch-wordmark")
+    /// The classic app icon stands in for the wordmark's dark "2" tile, which
+    /// vanished on the black ground.
+    private static let icon = loose("AppIcon-classic@3x")
+
+    private static func loose(_ name: String) -> UIImage? {
+        Bundle.main.path(forResource: name, ofType: "png").flatMap(UIImage.init(contentsOfFile:))
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drift = false
+
+    var body: some View {
+        ZStack {
+            blob(Self.ring[0], size: 300, at: CGSize(width: -105, height: -22),
+                 by: CGSize(width: 60, height: 40), period: 9)
+            blob(Self.ring[1], size: 260, at: CGSize(width: 105, height: 38),
+                 by: CGSize(width: -50, height: -30), period: 11)
+            blob(Self.ring[2], size: 220, at: CGSize(width: 5, height: 168),
+                 by: CGSize(width: 30, height: -60), period: 13)
+            RadialGradient(colors: [.clear, .clear, ground], center: .center,
+                           startRadius: 0, endRadius: 460)
+                .ignoresSafeArea()
+
+            VStack(spacing: 44) {
+                HStack(spacing: 6) {
+                    if let letters = Self.letters {
+                        Image(uiImage: letters).resizable().scaledToFit().frame(height: 56)
+                    }
+                    if let icon = Self.icon {
+                        Image(uiImage: icon)
+                            .resizable()
+                            .frame(width: 50, height: 50)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .shadow(color: Self.ring[0].opacity(0.45), radius: 16)
+                    }
+                }
+                .accessibilityElement()
+                .accessibilityLabel("inbox2")
+                SpinningCubeBadge(diameter: 150, spinDelay: 1.0, badge: false)
+            }
+            .padding(.bottom, 40)
+        }
+        .onAppear { if !reduceMotion { drift = true } }
+    }
+
+    private func blob(_ color: Color, size: CGFloat, at rest: CGSize, by move: CGSize,
+                      period: Double) -> some View {
+        Circle()
+            .fill(color)
+            .frame(width: size, height: size)
+            .blur(radius: 64)
+            .opacity(0.75)
+            .scaleEffect(drift ? 1.18 : 1)
+            .offset(x: rest.width + (drift ? move.width : 0),
+                    y: rest.height + (drift ? move.height : 0))
+            .animation(.easeInOut(duration: period / 2).repeatForever(autoreverses: true),
+                       value: drift)
     }
 }
 

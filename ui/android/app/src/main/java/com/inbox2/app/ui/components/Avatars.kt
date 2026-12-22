@@ -175,9 +175,24 @@ fun ChannelAvatar(
  */
 @Composable
 private fun UnifiedTurntable(selected: Boolean, modifier: Modifier = Modifier) {
+    val frames = rememberCubeFrames()
+    if (frames.isEmpty()) {
+        Image(painterResource(R.drawable.ch_unified), "Unified", modifier)
+        return
+    }
+    // animateIntAsState seeds at the first target with no initial animation (primes the
+    // pose), then spins forward/back through the frames when `selected` flips.
+    val target = if (selected) frames.lastIndex else 0
+    val idx by animateIntAsState(target, tween(360, easing = FastOutSlowInEasing), label = "turntable")
+    Image(frames[idx.coerceIn(0, frames.lastIndex)], "Unified", modifier)
+}
+
+/** The 6×5 cube turntable sheet sliced into its 30 frames, once per composition;
+ *  empty if the sheet can't be decoded. Shared by the inbox tab and the launch splash. */
+@Composable
+fun rememberCubeFrames(): List<androidx.compose.ui.graphics.ImageBitmap> {
     val ctx = LocalContext.current
-    // Slice the sheet once and share it across recompositions/instances.
-    val frames = remember {
+    return remember {
         val sheet = android.graphics.BitmapFactory.decodeResource(ctx.resources, R.drawable.inbox2_rotate_sheet)
         if (sheet == null) emptyList()
         else {
@@ -190,15 +205,6 @@ private fun UnifiedTurntable(selected: Boolean, modifier: Modifier = Modifier) {
             }
         }
     }
-    if (frames.isEmpty()) {
-        Image(painterResource(R.drawable.ch_unified), "Unified", modifier)
-        return
-    }
-    // animateIntAsState seeds at the first target with no initial animation (primes the
-    // pose), then spins forward/back through the frames when `selected` flips.
-    val target = if (selected) frames.lastIndex else 0
-    val idx by animateIntAsState(target, tween(360, easing = FastOutSlowInEasing), label = "turntable")
-    Image(frames[idx.coerceIn(0, frames.lastIndex)], "Unified", modifier)
 }
 
 /** Maps an account's provider to its bundled brand logo (iOS ChannelAvatar.brandLogo). */

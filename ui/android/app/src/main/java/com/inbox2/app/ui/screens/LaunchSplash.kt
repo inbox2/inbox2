@@ -1,5 +1,14 @@
 package com.inbox2.app.ui.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.keyframes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -47,8 +56,8 @@ import com.inbox2.app.theme.theme
  * Cold-launch splash (iOS LaunchSplash): follows the selected app icon — the cube on
  * its near-black, the graffiti mural, the 8-bit sun stage, or the venn discs on white
  * — under a shared scrim and an indeterminate ring-gradient loading bar. The host
- * (MainActivity) drops it once the engine is up. The classic cube is a flat tile here
- * (iOS renders a SceneKit cube); the venn assembles with a plain scale-in.
+ * (MainActivity) drops it once the engine is up. The classic cube turns from the sprite
+ * sheet (iOS renders a SceneKit cube); the venn assembles with a plain scale-in.
  */
 @Composable
 fun LaunchSplash() {
@@ -67,10 +76,7 @@ fun LaunchSplash() {
     Box(Modifier.fillMaxSize().background(background)) {
         Box(Modifier.fillMaxSize().alpha(contentAlpha), contentAlignment = Alignment.Center) {
             when (icon) {
-                AppIconOption.CLASSIC -> Box(
-                    Modifier.size(132.dp).scale(settle).clip(CircleShape).background(ThemePalette.unifiedLogoTile),
-                    contentAlignment = Alignment.Center,
-                ) { Image(painterResource(R.drawable.ch_unified), "inbox2", modifier = Modifier.size(82.dp)) }
+                AppIconOption.CLASSIC -> AuroraLaunch(background)
                 AppIconOption.GRAFFITI -> Image(painterResource(R.drawable.launch_graffiti), null,
                     contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 AppIconOption.SUN -> Image(painterResource(R.drawable.launch_sun), null,
@@ -86,6 +92,73 @@ fun LaunchSplash() {
                 .background(Brush.verticalGradient(listOf(Color.Transparent, background.copy(alpha = 0.5f), background.copy(alpha = 0.9f)))),
             contentAlignment = Alignment.BottomCenter,
         ) { LaunchLoadingBar(onLight, Modifier.padding(bottom = 74.dp).width(132.dp).height(5.dp)) }
+    }
+}
+
+/** The classic splash (iOS AuroraLaunch): three soft brand-ring blobs drifting behind the
+ *  turning cube, a vignette back to the near-black, and the wordmark (INBOX + the classic
+ *  app icon) above. Blobs are radial gradients, not `Modifier.blur` (API 31+ only). */
+@Composable
+private fun AuroraLaunch(ground: Color) {
+    val ring = ThemePalette.Dark.ringColors
+    val t = rememberInfiniteTransition(label = "aurora")
+    val d = listOf(9000, 11000, 13000).map { period ->
+        t.animateFloat(
+            0f, 1f, infiniteRepeatable(tween(period / 2, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "drift",
+        ).value
+    }
+    // Same ping-pong as the web cube: hold the "2", turn, hold, turn back.
+    val frames = com.inbox2.app.ui.components.rememberCubeFrames()
+    val frame by t.animateFloat(
+        0f, 1f,
+        infiniteRepeatable(keyframes {
+            durationMillis = 3600
+            0f at 0; 0f at 790; 1f at 1870; 1f at 2660; 0f at 3600
+        }),
+        label = "cube",
+    )
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val blobs = listOf(
+            Triple(ring[0], 300.dp, listOf(-105f, -22f, 60f, 40f)),
+            Triple(ring[1], 260.dp, listOf(105f, 38f, -50f, -30f)),
+            Triple(ring[2], 220.dp, listOf(5f, 168f, 30f, -60f)),
+        )
+        blobs.forEachIndexed { i, (color, size, m) ->
+            val k = d[i]
+            Box(
+                Modifier.offset(x = (m[0] + m[2] * k).dp, y = (m[1] + m[3] * k).dp)
+                    .size(size).scale(1.5f + 0.27f * k)
+                    .background(Brush.radialGradient(listOf(color.copy(alpha = 0.7f), color.copy(alpha = 0.25f), Color.Transparent))),
+            )
+        }
+        Box(Modifier.fillMaxSize().background(Brush.radialGradient(
+            0f to Color.Transparent, 0.55f to Color.Transparent, 1f to ground,
+            radius = with(androidx.compose.ui.platform.LocalDensity.current) { 460.dp.toPx() },
+        )))
+        Column(
+            Modifier.padding(bottom = 40.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(44.dp),
+        ) {
+            Row(
+                Modifier.semantics(mergeDescendants = true) { contentDescription = "inbox2" },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Image(painterResource(R.drawable.launch_wordmark), null, Modifier.height(56.dp))
+                Image(
+                    painterResource(R.drawable.app_icon_classic), null,
+                    Modifier.size(50.dp)
+                        .shadow(16.dp, RoundedCornerShape(12.dp), ambientColor = ring[0], spotColor = ring[0])
+                        .clip(RoundedCornerShape(12.dp)),
+                )
+            }
+            if (frames.isNotEmpty()) Image(
+                frames[(frame * frames.lastIndex).roundToInt().coerceIn(0, frames.lastIndex)],
+                "inbox2 cube", Modifier.size(150.dp),
+            ) else Image(painterResource(R.drawable.ch_unified), "inbox2", Modifier.size(110.dp))
+        }
     }
 }
 
