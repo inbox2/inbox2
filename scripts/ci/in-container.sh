@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs inside the ruby:3.4.10-bookworm container that scripts/ci/tests.sh starts.
+# Runs inside the ruby:3.4.13-bookworm container that scripts/ci/tests.sh starts.
 #   all                          every lane; a failing lane does not stop the others
 #   rerun <file> <class> <name>  one test, picked by its JUnit attributes
 set -uo pipefail

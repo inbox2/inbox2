@@ -82,7 +82,15 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: cargo install cargo-audit --locked --version 0.22.2
-      - run: cargo audit --file ui/desktop/Cargo.lock
+      # Each --ignore has a row in .github/security-exceptions.md (SEC-EX-007 to 011).
+      - run: >
+          cargo audit --file ui/desktop/Cargo.lock
+          --ignore RUSTSEC-2026-0367 --ignore RUSTSEC-2026-0368 --ignore RUSTSEC-2026-0369
+          --ignore RUSTSEC-2026-0429 --ignore RUSTSEC-2026-0545 --ignore RUSTSEC-2026-0548
+          --ignore RUSTSEC-2026-0459
+          --ignore RUSTSEC-2026-0235
+          --ignore RUSTSEC-2023-0071
+          --ignore RUSTSEC-2026-0620
 
   # ---------------------------------------------------------------------------
   # mta/: only vulnerabilities whose code is called. The Go release comes from

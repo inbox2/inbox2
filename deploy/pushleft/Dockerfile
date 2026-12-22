@@ -12,7 +12,7 @@
 #
 # api/Dockerfile and mta/Dockerfile stay for local builds only.
 
-ARG RUBY_VERSION=3.4.10
+ARG RUBY_VERSION=3.4.13
 
 FROM golang:1.26.12-alpine AS mta
 WORKDIR /src

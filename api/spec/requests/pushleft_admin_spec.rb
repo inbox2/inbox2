@@ -65,7 +65,10 @@ RSpec.describe "Pushleft admin", type: :request do
     end
 
     it "refuses a symmetric algorithm keyed with the public key" do
-      forged = JWT.encode(claims("GET", "#{prefix}/schema"), signing_key.public_to_pem, "HS256", { kid: "k1" })
+      # Built by hand: the jwt gem (3.5) refuses to sign HS256 with a public key.
+      b64 = ->(value) { Base64.urlsafe_encode64(value, padding: false) }
+      unsigned = [ { alg: "HS256", kid: "k1" }, claims("GET", "#{prefix}/schema") ].map { |part| b64.(part.to_json) }.join(".")
+      forged = "#{unsigned}.#{b64.(OpenSSL::HMAC.digest("SHA256", signing_key.public_to_pem, unsigned))}"
       call("GET", "/schema", token: forged)
       expect(response).to have_http_status(:unauthorized)
     end

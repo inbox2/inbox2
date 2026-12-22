@@ -44,7 +44,7 @@ in_container() {
   docker run --rm --network host --shm-size 2g \
     -v "$ROOT:/src" -w /src \
     -e CI_UID="$(id -u)" \
-    ruby:3.4.10-bookworm bash scripts/ci/in-container.sh "$@"
+    ruby:3.4.13-bookworm bash scripts/ci/in-container.sh "$@"
 }
 
 services
