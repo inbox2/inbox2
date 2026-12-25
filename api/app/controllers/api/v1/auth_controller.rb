@@ -22,6 +22,10 @@ module Api
           attrs[:billing_email] = waitlist.email # the invite reached it, so it counts as confirmed
           attrs[:display_name] = waitlist.name if attrs[:display_name].blank?
         else
+          # No invite: the sign-up form is public, so it passes the bot check first.
+          unless TurnstileVerifier.verify(params[:turnstile_token], remote_ip: request.remote_ip)
+            return render json: ErrorSerializer.serialize("Verification failed. Please try again.", status: 422), status: :unprocessable_content
+          end
           typed_email = attrs.delete(:billing_email).to_s.strip.downcase.presence
           if typed_email && !typed_email.match?(URI::MailTo::EMAIL_REGEXP)
             return render json: ErrorSerializer.serialize("Enter a valid email address", status: 422), status: :unprocessable_content

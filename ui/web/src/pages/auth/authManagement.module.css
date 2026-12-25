@@ -21,3 +21,6 @@
   padding: var(--space-0h);
 }
 .textBtn:hover { color: var(--m-char); }
+
+/* The Cloudflare check on a sign-up without an invite. */
+.turnstile { min-height: 65px; }

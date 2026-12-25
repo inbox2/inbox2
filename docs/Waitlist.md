@@ -51,6 +51,7 @@ This doc covers the feature surface and — primarily — the **deployment / ops
 |---|---|---|
 | `POST /api/v1/waitlist` | public | Submit the form (Turnstile-gated; always `202`) |
 | `GET /api/v1/waitlist/config` | public | `{ invite_enabled, turnstile_site_key }` for the SPA |
+| `POST /api/v1/auth/signup` | public | With `INVITE_ENABLED` it needs an invite token. Without it, the form passes Turnstile first (`turnstile_token`, widget from `hooks/useTurnstile.js`) |
 | `GET /api/v1/waitlist/invite?token=` | public | Prefill (`{ email, name }`) for the account-creation screen |
 | `GET /_pushleft/admin/waitlist?q=` | signed request | List/search prospects |
 | `GET /_pushleft/admin/waitlist/:id` | signed request | Show one + everything submitted |

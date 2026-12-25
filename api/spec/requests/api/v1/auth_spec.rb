@@ -49,6 +49,21 @@ RSpec.describe "Api::V1::Auth", type: :request do
       end
     end
 
+    context "bot check on a sign-up without an invite" do
+      it "creates nothing when the check fails" do
+        allow(TurnstileVerifier).to receive(:verify).and_return(false)
+        expect { post "/api/v1/auth/signup", params: valid_params }.not_to change(User, :count)
+        expect(response).to have_http_status(:unprocessable_content)
+      end
+
+      it "passes the token from the form to the check" do
+        allow(TurnstileVerifier).to receive(:verify).and_return(true)
+        post "/api/v1/auth/signup", params: valid_params.merge(turnstile_token: "tok")
+        expect(response).to have_http_status(:created)
+        expect(TurnstileVerifier).to have_received(:verify).with("tok", remote_ip: anything)
+      end
+    end
+
     context "when INVITE_ENABLED (invite-only)" do
       around do |ex|
         orig = ENV["INVITE_ENABLED"]

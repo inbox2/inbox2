@@ -3,6 +3,7 @@ import { PASSWORD_MIN_LENGTH, PASSWORD_HINT } from '../../lib/password';
 import { Link, useNavigate, useLocation } from 'react-router';
 import useAuth from '../../hooks/useAuth';
 import api from '../../lib/api';
+import useTurnstile from '../../hooks/useTurnstile';
 import { ManagementLayout, MgmtAuthCard, MgmtField, MgmtButton } from '../../components/management';
 import Icon from '../../components/Icon';
 import { safeNextPath } from '../../lib/safeNext';
@@ -29,6 +30,8 @@ export default function SignupPage() {
   // null = still resolving (avoid a flash of the wrong screen).
   const [inviteEnabled, setInviteEnabled] = useState(null);
   const [inviteValid, setInviteValid] = useState(false);
+  const [siteKey, setSiteKey] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -37,6 +40,7 @@ export default function SignupPage() {
         if (!active) return;
         const enabled = !!cfg?.invite_enabled;
         setInviteEnabled(enabled);
+        setSiteKey(cfg?.turnstile_site_key || null);
         if (enabled && inviteToken) {
           try {
             const { email } = await api.waitlistInviteLookup(inviteToken);
@@ -48,9 +52,15 @@ export default function SignupPage() {
           }
         }
       })
-      .catch(() => { if (active) setInviteEnabled(false); });
+      .catch(() => {
+        if (active) setLoadFailed(true);
+      });
     return () => { active = false; };
   }, [inviteToken]);
+
+  // An invite link is its own proof. A sign-up without one passes the bot check.
+  const needsCheck = inviteEnabled === false && !!siteKey;
+  const { ref: turnstileRef, token: turnstileToken, reset: resetTurnstile } = useTurnstile(siteKey, { active: needsCheck, theme: 'light' });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -58,6 +68,11 @@ export default function SignupPage() {
 
     if (password !== passwordConfirmation) {
       setError("Passwords don't match");
+      return;
+    }
+
+    if (needsCheck && !turnstileToken) {
+      setError('Complete the check first.');
       return;
     }
 
@@ -69,18 +84,30 @@ export default function SignupPage() {
         password_confirmation: passwordConfirmation,
         billing_email: billingEmail,
         ...(inviteToken ? { invite_token: inviteToken } : {}),
+        ...(needsCheck ? { turnstile_token: turnstileToken } : {}),
       });
       // New accounts land in the console to connect their first domain, unless a
       // ?next return path was supplied (device-link approval).
       navigate(next || consolePath());
     } catch (err) {
       setError(err.message || 'Signup failed');
+      resetTurnstile();
     } finally {
       setLoading(false);
     }
   };
 
   // Still resolving the gate — render nothing to avoid a flash.
+  if (loadFailed) {
+    return (
+      <ManagementLayout centered brand={false}>
+        <MgmtAuthCard title="Create your account" subtitle="The form did not load.">
+          <MgmtButton variant="primary" block onClick={() => window.location.reload()}>Try again</MgmtButton>
+        </MgmtAuthCard>
+      </ManagementLayout>
+    );
+  }
+
   if (inviteEnabled === null) {
     return <ManagementLayout centered brand={false}><span /></ManagementLayout>;
   }
@@ -160,6 +187,7 @@ export default function SignupPage() {
               required
             />
           )}
+          {needsCheck && <div ref={turnstileRef} className={styles.turnstile} />}
           <MgmtButton type="submit" variant="primary" block disabled={loading}>
             {loading ? 'Creating account…' : (<>Create account <Icon name="arrow.right" size={14} /></>)}
           </MgmtButton>

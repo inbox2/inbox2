@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import api from '../../lib/api';
+import useTurnstile from '../../hooks/useTurnstile';
 import { ManagementLayout, MgmtCard, MgmtField, MgmtSelect, MgmtStepper, MgmtButton, MgmtCheckbox } from '../../components/management';
 import Icon from '../../components/Icon';
 import styles from './WaitlistPage.module.css';
@@ -40,7 +41,6 @@ const SOCIAL_PROVIDERS = [
   { key: 'messenger', label: 'Facebook Messenger', icon: '/channels/messenger.svg' },
 ];
 
-const TURNSTILE_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // One provider row: icon + label + checkbox; ticking it reveals a +/- account
@@ -77,8 +77,6 @@ export default function WaitlistPage() {
   const [otherSocials, setOtherSocials] = useState([]);
 
   const [siteKey, setSiteKey] = useState(null);
-  const [turnstileToken, setTurnstileToken] = useState('');
-  const turnstileRef = useRef(null);
 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -93,39 +91,7 @@ export default function WaitlistPage() {
     return () => { active = false; };
   }, []);
 
-  // Render the Turnstile widget on step 2 once we have a site key.
-  useEffect(() => {
-    if (!siteKey || submitted || step !== 2) return undefined;
-
-    let widgetId;
-    const render = () => {
-      if (!window.turnstile || !turnstileRef.current) return;
-      widgetId = window.turnstile.render(turnstileRef.current, {
-        sitekey: siteKey,
-        theme: 'dark',
-        callback: (token) => setTurnstileToken(token),
-        'expired-callback': () => setTurnstileToken(''),
-        'error-callback': () => setTurnstileToken(''),
-      });
-    };
-
-    if (window.turnstile) {
-      render();
-    } else if (!document.querySelector(`script[src="${TURNSTILE_SRC}"]`)) {
-      const script = document.createElement('script');
-      script.src = TURNSTILE_SRC;
-      script.async = true;
-      script.defer = true;
-      script.onload = render;
-      document.head.appendChild(script);
-    } else {
-      document.querySelector(`script[src="${TURNSTILE_SRC}"]`).addEventListener('load', render);
-    }
-
-    return () => {
-      if (widgetId && window.turnstile) window.turnstile.remove(widgetId);
-    };
-  }, [siteKey, submitted, step]);
+  const { ref: turnstileRef, token: turnstileToken } = useTurnstile(siteKey, { active: step === 2 && !submitted });
 
   const addOther = (setter) => setter((list) => [...list, '']);
   const setOtherAt = (setter, i, value) => setter((list) => list.map((v, idx) => (idx === i ? value : v)));

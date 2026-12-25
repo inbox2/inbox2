@@ -148,7 +148,7 @@
 .actions > :first-child { flex: 0 0 auto; }
 .actions > :last-child { flex: 1 1 auto; justify-content: center; }
 
-.turnstile { display: flex; justify-content: center; margin-top: var(--space-4); min-height: 65px; }
+.turnstile { margin-top: var(--space-4); min-height: 65px; }
 
 .footer { margin-top: var(--space-4h); text-align: center; font-size: var(--text-xs); }
 .muted { color: var(--m-ink-soft); }
