@@ -362,7 +362,14 @@ struct MessageBodyWebView: UIViewRepresentable {
             function postHeight() {
               // __fitEmail scales elements in place and compensates the leftover layout
               // height, so the document height is the true rendered height.
-              try { webkit.messageHandlers.sizing.postMessage(document.documentElement.scrollHeight); } catch (e) {}
+              // A scaled element is never cut off: if its compensation went stale (its
+              // content changed height after the fit pass), its painted bottom wins.
+              var h = document.documentElement.scrollHeight;
+              var fitted = document.querySelectorAll('[data-fit]');
+              for (var i = 0; i < fitted.length; i++) {
+                h = Math.max(h, Math.ceil(fitted[i].getBoundingClientRect().bottom + window.scrollY) + 8);
+              }
+              try { webkit.messageHandlers.sizing.postMessage(h); } catch (e) {}
             }
             // The white canvas is the default and stays for the vast majority of
             // (light) emails. Only drop it — going transparent + edge-to-edge so the
@@ -378,6 +385,7 @@ struct MessageBodyWebView: UIViewRepresentable {
               // never empty viewport space below it.
               var H = Math.min(docEl.clientHeight, Math.max(1, Math.round(root.getBoundingClientRect().height)));
               function nearWhite(c) { var m = c.match(/(\\d+),\\s*(\\d+),\\s*(\\d+)/); return m ? (+m[1] >= 236 && +m[2] >= 236 && +m[3] >= 236) : false; }
+              function light(c) { var m = c.match(/(\\d+),\\s*(\\d+),\\s*(\\d+)/); return m ? (0.299 * m[1] + 0.587 * m[2] + 0.114 * m[3] >= 160) : false; }
               function bgAt(x, y) {
                 var el = document.elementFromPoint(Math.round(x), Math.round(Math.min(y, H - 1)));
                 while (el && el !== b && el !== docEl) {
@@ -397,10 +405,17 @@ struct MessageBodyWebView: UIViewRepresentable {
                   if (c && !(c !== 'img' && nearWhite(c))) counts[c] = (counts[c] || 0) + 1;
                 }
               }
-              var domV = 0;
-              for (var key in counts) { if (counts[key] > domV) domV = counts[key]; }
-              var transparent = total > 0 && domV / total >= 0.5;
-              var bg = transparent ? 'transparent' : '#ffffff';
+              var domV = 0, domK = null;
+              for (var key in counts) { if (counts[key] > domV) { domV = counts[key]; domK = key; } }
+              var covers = total > 0 && domV / total >= 0.5;
+              // A light mail background (a grey wrapper, #E6E6E6) becomes the page
+              // colour: the dark text above and below it stays readable, which it is
+              // not on the dark app surface. Only a dark or picture background goes
+              // transparent and edge to edge.
+              // A translucent colour is drawn over the white page, so the page stays.
+              var opaque = covers && !/^rgba/.test(domK);
+              var transparent = opaque && (domK === 'img' || !light(domK));
+              var bg = transparent ? 'transparent' : (opaque ? domK : '#ffffff');
               docEl.style.background = bg;
               b.style.background = bg;
               b.style.padding = transparent ? '0px' : '';

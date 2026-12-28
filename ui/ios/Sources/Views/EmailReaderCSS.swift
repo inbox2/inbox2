@@ -94,7 +94,10 @@ enum EmailReaderCSS {
         function scaleToFit(el) {
           var w = width(el);
           if (w <= avail + 1) return;
-          var s = avail / w, h = el.getBoundingClientRect().height;
+          // An element inside a quote starts to the right of the column's edge:
+          // fit it into the room that is left, or its right side is clipped.
+          var room = avail - Math.max(0, el.getBoundingClientRect().left - root.getBoundingClientRect().left);
+          var s = Math.max(0.1, room) / w, h = el.getBoundingClientRect().height;
           var mb = parseFloat(getComputedStyle(el).marginBottom) || 0;
           if (el.dataset.fitMb === undefined) el.dataset.fitMb = el.style.marginBottom || '';
           el.style.transformOrigin = 'top left';
