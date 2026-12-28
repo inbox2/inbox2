@@ -18,8 +18,11 @@ import { loadSignatures, signatureFor, signatureBlock, signatureText } from '../
 import { AuthContext } from '../../hooks/AuthProvider'
 import styles from './Composer.module.css'
 
+// Only the message the reply answers: it already holds the earlier ones as its
+// own quote. Quoting every message of the thread made each reply three times
+// the size of the one before.
 function buildQuotedHtml(messages) {
-  return (messages || []).map(msg => buildMessageQuote(msg)).join('')
+  return buildMessageQuote(messages?.[messages.length - 1])
 }
 
 export default function Composer({

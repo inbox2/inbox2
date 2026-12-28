@@ -82,6 +82,33 @@ RSpec.describe SnippetBuilder do
       expect(described_class.build(nil, html)).to eq("Meta & you – you've got 3 new updates…")
     end
 
+    it "reads only the start of a very long body" do
+      # The HTML parser needs several hundred times its input in memory.
+      expect(ActionController::Base.helpers).to receive(:strip_tags)
+        .with(satisfy { |html| html.length <= described_class::MAX_INPUT }).and_call_original
+      html = "<p>First line</p>" + ("<blockquote><div>quoted text</div></blockquote>" * 100_000)
+      expect(described_class.build(nil, html)).to start_with("First line")
+    end
+
+    it "finds the text after a long run of markup" do
+      html = ("<div><img src=\"x.png\"></div>" * 10_000) + "<p>Text at last</p>"
+      expect(described_class.build("stale stub", html)).to eq("Text at last")
+    end
+
+    it "uses the plain part when the markup is nested too deep to parse" do
+      expect(described_class.build("plain text", "<div>" * 5_000)).to eq("plain text")
+    end
+
+    it "keeps a comment out of the preview" do
+      html = ("<div><img src=\"x.png\"></div>" * 10_000) + "<!-- hidden > leaked --><p>Real message</p>"
+      expect(described_class.build(nil, html)).to eq("Real message")
+    end
+
+    it "keeps a > in an attribute out of the preview" do
+      html = ("<div title=\"é > b\"></div>" * 10_000) + "<p>Real message</p>"
+      expect(described_class.build(nil, html)).to eq("Real message")
+    end
+
     it "prefers the HTML part when both are present (Gmail-style)" do
       expect(described_class.build("plain loses", "<p>html wins</p>")).to eq("html wins")
     end

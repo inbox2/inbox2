@@ -149,7 +149,7 @@ roles:
       functions: /app/functions
   api:
     kind: web
-    command: inbox2-run bundle exec puma -C config/puma.rb
+    command: [inbox2-run, bundle, exec, puma, -C, config/puma.rb]
     port: 4000
     health: /up
     startup_timeout: 180
@@ -173,7 +173,7 @@ roles:
   # role serves nothing the api role does not. Remove it with the next deploy change.
   operator:
     kind: private
-    command: inbox2-run bundle exec puma -C config/puma.rb
+    command: [inbox2-run, bundle, exec, puma, -C, config/puma.rb]
     port: 4000
     health: /up
     startup_timeout: 180
@@ -183,14 +183,14 @@ roles:
     tmpfs: [{ path: /rails/tmp, size: 128MiB }, { path: /rails/log, size: 16MiB }]
   worker:
     kind: worker
-    command: inbox2-run bundle exec rake solid_queue:start
+    command: [inbox2-run, bundle, exec, rake, "solid_queue:start"]
     resources: { cpu: 1, memory: 1GiB }
     databases: [inbox2]
     secrets: *app_secrets
     tmpfs: [{ path: /rails/tmp, size: 128MiB }, { path: /rails/log, size: 16MiB }]
   nats-subscriber:
     kind: worker
-    command: inbox2-run bundle exec ruby lib/nats_subscriber.rb
+    command: [inbox2-run, bundle, exec, ruby, lib/nats_subscriber.rb]
     resources: { cpu: 0.5, memory: 1GiB }
     databases: [inbox2]
     secrets: *app_secrets

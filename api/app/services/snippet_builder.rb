@@ -23,6 +23,12 @@
 class SnippetBuilder
   MAX_LENGTH = 200
 
+  # The most body text a preview is built from. The HTML parser needs several
+  # hundred times the size of its input in memory: a 14.7 MB reply took the
+  # API past its 2 GiB limit (2026-12-28). The first text of a mail is well
+  # inside this.
+  MAX_INPUT = 100_000
+
   # Invisible format characters used as preview-pane padding: zero-width
   # (non-)joiners/spaces, word joiners, BOMs, soft hyphens and the combining
   # grapheme joiner. They aren't whitespace, so they'd survive the collapse
@@ -88,8 +94,11 @@ class SnippetBuilder
   class << self
     def build(body_plain, body_html = nil)
       # Close up wrapped references before anything parses them.
-      plain = join_wrapped_entities(body_plain.to_s)
-      body_html = join_wrapped_entities(body_html.to_s)
+      plain = join_wrapped_entities(body_plain.to_s[0, MAX_INPUT])
+      # Ten times the budget, so every pass below is bounded and a long
+      # stylesheet at the top still leaves text. A prefix with no text at all
+      # falls back to the plain part.
+      body_html = join_wrapped_entities(body_html.to_s[0, 10 * MAX_INPUT])
       text = strip_html(body_html)
       if text.strip.empty?
         # Some senders put their HTML *source* in the text/plain part (so the
@@ -176,7 +185,35 @@ class SnippetBuilder
     def strip_html(html)
       return "" if html.strip.empty?
 
-      ActionController::Base.helpers.strip_tags(html.gsub(%r{<(style|script)\b[^>]*>.*?</\1\s*>}im, " "))
+      # Style blocks go first, so a long stylesheet does not use up the budget.
+      # A block the cut left without its end tag goes whole.
+      html = html.gsub(%r{<(style|script)\b[^>]{0,500}>.*?(?:</\1\s*>|\z)}im, " ")
+      text = ActionController::Base.helpers.strip_tags(html[0, MAX_INPUT])
+      return text unless text.strip.empty? && html.length > MAX_INPUT
+
+      # No text in the first part: a long run of markup comes before it.
+      start = first_text_offset(html)
+      start ? ActionController::Base.helpers.strip_tags(html[start, MAX_INPUT]) : text
+    rescue ArgumentError
+      # The parser refuses markup nested past its depth limit: use the plain part.
+      ""
+    end
+
+    # Offset of the first character outside a tag, or nil when there is none
+    # or a tag is malformed. A `>` inside a quoted attribute does not end a tag.
+    def first_text_offset(html)
+      scanner = StringScanner.new(html)
+      until scanner.eos?
+        scanner.skip(/\s+/)
+        return scanner.charpos unless scanner.peek(1) == "<"
+        if scanner.match?(/<!--/)
+          return nil unless scanner.skip(/<!--.*?-->/m)
+
+          next
+        end
+        return nil unless scanner.skip(/<(?:[^>"']|"[^"]*"|'[^']*')*>/)
+      end
+      nil
     end
 
     # Single-pass entity decode. Unknown entities pass through unchanged.
