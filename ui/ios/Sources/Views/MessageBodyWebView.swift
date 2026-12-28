@@ -223,6 +223,15 @@ struct MessageBodyWebView: UIViewRepresentable {
             applyHeight(zoom: scrollView.zoomScale)
         }
 
+        /// At 1× the page never moves inside its frame: the thread scroll view owns
+        /// scrolling. WebKit can still shift it (a tap that reveals a focused element,
+        /// a frame that grew after the content did), which hides the top of the mail
+        /// with no way to drag it back.
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            guard scrollView.zoomScale <= 1.001, scrollView.contentOffset != .zero else { return }
+            scrollView.contentOffset = .zero
+        }
+
         /// Push `baseHeight × zoom` into the card's height binding (main thread only).
         private func applyHeight(zoom: CGFloat) {
             // A hair of slack while zoomed: rounding could otherwise leave the content a
@@ -364,7 +373,12 @@ struct MessageBodyWebView: UIViewRepresentable {
               // height, so the document height is the true rendered height.
               // A scaled element is never cut off: if its compensation went stale (its
               // content changed height after the fit pass), its painted bottom wins.
-              var h = document.documentElement.scrollHeight;
+              // Measured from the content, not `documentElement.scrollHeight`: that
+              // is never less than the frame, so each report depended on the frame the
+              // report before it had set, and a collapsed quote never gave its room back.
+              // `body.scrollHeight` adds content placed outside the flow (position:absolute).
+              var b = document.body;
+              var h = Math.ceil(Math.max(b.getBoundingClientRect().bottom + window.scrollY, b.offsetTop + b.scrollHeight));
               var fitted = document.querySelectorAll('[data-fit]');
               for (var i = 0; i < fitted.length; i++) {
                 h = Math.max(h, Math.ceil(fitted[i].getBoundingClientRect().bottom + window.scrollY) + 8);
