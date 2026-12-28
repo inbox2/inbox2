@@ -158,6 +158,10 @@ data class Message(
     val invite: ClientInvite? = null,
     /** A meet-link booking request (MX only) — Accept/Decline banner in the reader. */
     val meetingRequest: ClientMeetingRequest? = null,
+    /** From `messages.attachment_names`: 1 = the sync stored file names, 0 = it stored
+     *  none, 2 = not known yet (names are filled in later for some providers). The
+     *  reader holds a place for the attachments while they are fetched. */
+    val attachmentHint: Int = 0,
     /** Files on a domain (MX) message, as the API lists them; local-channel messages
      *  fetch theirs from the provider when the card opens. */
     val attachments: List<AttachmentInfo> = emptyList(),

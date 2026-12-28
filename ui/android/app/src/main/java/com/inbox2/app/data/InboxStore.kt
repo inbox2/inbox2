@@ -548,12 +548,14 @@ class InboxStore(private val dbPath: String) {
         val d = db ?: return emptyList()
         val sql = """
             SELECT key, from_address, to_address, cc_address, subject, body_plain, body_html,
-                   is_inbound, is_draft, created_at, sentiment_label, intent_label
+                   is_inbound, is_draft, created_at, sentiment_label, intent_label,
+                   CASE WHEN attachment_names IS NULL THEN 2 WHEN attachment_names = '' THEN 0 ELSE 1 END
             FROM messages WHERE conversation_key = ? ORDER BY created_at ASC
         """.trimIndent()
         mapAll(d, sql, listOf(conversationKey)) {
             Message(it.s(0), it.s(1), it.s(2), it.sn(3), it.s(4), it.sn(5), it.sn(6),
-                it.getInt(7) == 1, it.getInt(8) == 1, it.s(9), it.sn(10), it.sn(11))
+                it.getInt(7) == 1, it.getInt(8) == 1, it.s(9), it.sn(10), it.sn(11),
+                attachmentHint = it.getInt(12))
         }
     }
 

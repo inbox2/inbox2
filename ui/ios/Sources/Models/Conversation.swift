@@ -170,6 +170,10 @@ struct Message: Identifiable, Hashable {
     var invite: ClientInvite? = nil
     /// A meet-link booking request (MX only) — Accept/Decline banner in the reader.
     var meetingRequest: ClientMeetingRequest? = nil
+    /// From `messages.attachment_names`: 1 = the sync stored file names, 0 = it stored
+    /// none, 2 = not known yet (names are filled in later for some providers). The
+    /// reader holds a place for the attachments while they are fetched.
+    var attachmentHint = 0
 
     var sender: String { MailAddress.parse(fromAddress).name }
     var email: String { MailAddress.parse(fromAddress).email }

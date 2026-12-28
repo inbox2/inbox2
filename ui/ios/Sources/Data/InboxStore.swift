@@ -834,7 +834,8 @@ final class InboxStore: @unchecked Sendable {
             guard db != nil else { return [] }
             let sql = """
             SELECT key, from_address, to_address, cc_address, subject, body_plain, body_html,
-                   is_inbound, is_draft, created_at, sentiment_label, intent_label
+                   is_inbound, is_draft, created_at, sentiment_label, intent_label,
+                   CASE WHEN attachment_names IS NULL THEN 2 WHEN attachment_names = '' THEN 0 ELSE 1 END
             FROM messages WHERE conversation_key = ?1 ORDER BY created_at ASC
             """
             let rows = run(sql, binds: [conversationKey]) { stmt in
@@ -850,7 +851,8 @@ final class InboxStore: @unchecked Sendable {
                     isDraft: sqlite3_column_int(stmt, 8) == 1,
                     createdAt: text(stmt, 9),
                     sentimentLabel: textOrNil(stmt, 10),
-                    intentLabel: textOrNil(stmt, 11)
+                    intentLabel: textOrNil(stmt, 11),
+                    attachmentHint: Int(sqlite3_column_int(stmt, 12))
                 )
             }
             Log.store.info("loaded \(rows.count) messages for \(conversationKey, privacy: .public)")

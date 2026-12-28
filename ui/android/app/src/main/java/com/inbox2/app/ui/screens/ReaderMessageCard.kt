@@ -78,6 +78,9 @@ internal fun MessageCard(
     val proxyMode = (privacy.proxyEnabled || showImages) && hasToken
     val directMode = showImages && !hasToken
     var attachments by remember { mutableStateOf<List<com.inbox2.app.model.AttachmentInfo>>(emptyList()) }
+    // True while a local-channel message's attachments are fetched from the provider:
+    // the body shows first, so the row below holds their place.
+    var attachmentsLoading by remember { mutableStateOf(false) }
     var showSource by remember { mutableStateOf(false) }
     var showDetails by remember { mutableStateOf(false) }
     // Open tracking (docs/Open-Tracking.md): opens for a sent tracked message.
@@ -96,7 +99,12 @@ internal fun MessageCard(
     // a local-channel one is fetched live from the provider.
     LaunchedEffect(expanded, msg.id) {
         if (expanded && attachments.isEmpty()) {
-            attachments = if (convo.isDomain) msg.attachments else engine.fetchMessage(convo.accountKey, msg.id).attachments
+            attachmentsLoading = !convo.isDomain
+            try {
+                attachments = if (convo.isDomain) msg.attachments else engine.fetchMessage(convo.accountKey, msg.id).attachments
+            } finally {
+                attachmentsLoading = false
+            }
         }
     }
     // Meeting invite (docs/Meeting-Invites.md): MX messages carry a pre-parsed invite;
@@ -251,6 +259,19 @@ internal fun MessageCard(
                 }
                 // Attachments (fetched live) — tap to download + open with the system viewer.
                 // Sit below the recipients and above the details link, mirroring desktop.
+                if (attachmentsLoading && (msg.attachmentHint == 1 || (msg.attachmentHint == 2 && convo.hasAttachment))) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = Space.s2)
+                            .clip(RoundedCornerShape(Radius.md)).background(p.bgElevated).padding(Space.s2),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp), color = p.accentViolet, strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(Space.s2))
+                        Text("Loading attachments…", color = p.textTertiary, style = AppFont.xs)
+                    }
+                }
                 attachments.forEach { att ->
                     var attMenu by remember(att.attachmentId) { mutableStateOf(false) }
                     fun open() = scope.launch { openAttachment(ctx, engine, convo.accountKey, msg.id, att) }

@@ -149,6 +149,8 @@ struct MessageCard: View {
                 detailsBlock
                 if !attachments.isEmpty {
                     attachmentList
+                } else if enriching && (message.attachmentHint == 1 || (message.attachmentHint == 2 && mayHaveAttachments)) {
+                    attachmentsLoadingRow
                 }
                 detailsBar
                 if showDetails {
@@ -332,6 +334,21 @@ struct MessageCard: View {
     /// lazily from the provider the first time the message expands.
     /// Shown while the on-demand provider fetch is in flight and there's no stored
     /// body yet to render — keeps an image-heavy first-open from looking blank/broken.
+    /// Holds the attachments' place while the provider fetch runs: the body shows
+    /// first, and without this a mail with large files reads as having none.
+    private var attachmentsLoadingRow: some View {
+        HStack(spacing: Space.s2) {
+            ProgressView().controlSize(.small).tint(p.accentViolet)
+            Text("Loading attachments…").font(AppFont.xs).foregroundStyle(p.textTertiary)
+            Spacer()
+        }
+        .padding(.horizontal, Space.s3).padding(.vertical, Space.s2)
+        .background(p.bgRaised)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+        .padding(.horizontal, Space.s3)
+        .padding(.top, Space.s2)
+    }
+
     private var bodyLoadingIndicator: some View {
         HStack(spacing: Space.s2) {
             ProgressView()
